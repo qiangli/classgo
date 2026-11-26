@@ -397,16 +397,10 @@ func (a *App) HandleStudentTrackerItems(w http.ResponseWriter, r *http.Request) 
 		if item.OwnerType == "" {
 			item.OwnerType = "admin"
 		}
-		isNew := item.ID == 0
 		id, err := database.SaveStudentTrackerItem(a.DB, item)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Database error"})
 			return
-		}
-		// Notify via Memos on new item creation
-		if isNew && a.MemosSyncer != nil {
-			studentName := a.lookupStudentName(item.StudentID)
-			go a.MemosSyncer.Client().NotifyTaskAssigned(item.StudentID, studentName, item.Name, item.CreatedBy)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 
@@ -582,15 +576,6 @@ func (a *App) HandleTrackerBulkAssign(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, sid := range studentIDs {
 		a.InvalidateProgressCache(sid)
-	}
-	// Notify via Memos for each student
-	if a.MemosSyncer != nil {
-		go func() {
-			for _, sid := range studentIDs {
-				name := a.lookupStudentName(sid)
-				a.MemosSyncer.Client().NotifyTaskAssigned(sid, name, req.Name, createdBy)
-			}
-		}()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": len(studentIDs)})
 }
@@ -835,16 +820,132 @@ func (a *App) HandleAssignLibraryItem(w http.ResponseWriter, r *http.Request) {
 		database.DeleteTaskItem(a.DB, src.ID, assignedBy)
 	}
 
-	// Notify via Memos
-	if a.MemosSyncer != nil {
-		go func() {
-			for _, sid := range req.StudentIDs {
-				name := a.lookupStudentName(sid)
-				a.MemosSyncer.Client().NotifyTaskAssigned(sid, name, src.Name, src.CreatedBy)
-			}
-		}()
-	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": len(req.StudentIDs)})
+}
+
+// HandleAdminTaskOverride lets an admin flip a task's done/undone status with an optional note.
+// POST /api/v1/tracker/override  body: {task_id, status: "done"|"not_done", note?}
+func (a *App) HandleAdminTaskOverride(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		TaskID int    `json:"task_id"`
+		Status string `json:"status"`
+		Note   string `json:"note"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid request"})
+		return
+	}
+	if req.TaskID == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "task_id is required"})
+		return
+	}
+	if req.Status != "done" && req.Status != "not_done" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "status must be 'done' or 'not_done'"})
+		return
+	}
+	sess := a.GetSession(r)
+	if sess == nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Not authenticated"})
+		return
+	}
+	adminID := sess.EntityID
+	if adminID == "" {
+		adminID = sess.Username
+	}
+	if err := database.AdminSetTaskStatus(a.DB, req.TaskID, req.Status, adminID, req.Note); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if sid, err := database.GetStudentIDForResponseItem(a.DB, req.TaskID); err == nil && sid != "" {
+		a.InvalidateProgressCache(sid)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// HandleAdminUserTasks returns the full task picture for any user (student/teacher/parent).
+// GET /api/v1/admin/user-tasks?user_id=&user_type=[&start_date=&end_date=]
+//
+// Shape: { user_id, user_type, students: [{student_id, student_name, personal_items, due_items, global_items, latest_responses}] }
+// For user_type=student: one entry. For teacher/parent: fan out via existing helpers.
+func (a *App) HandleAdminUserTasks(w http.ResponseWriter, r *http.Request) {
+	userID := r.URL.Query().Get("user_id")
+	userType := r.URL.Query().Get("user_type")
+	startDate := r.URL.Query().Get("start_date")
+	endDate := r.URL.Query().Get("end_date")
+	if userID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "user_id is required"})
+		return
+	}
+	if userType == "" {
+		userType = "student"
+	}
+
+	var studentIDs []string
+	switch userType {
+	case "student":
+		studentIDs = []string{userID}
+	case "parent":
+		ids, _ := database.GetParentStudentIDs(a.DB, userID)
+		studentIDs = ids
+	case "teacher":
+		ids, _ := database.GetTeacherStudentIDs(a.DB, userID)
+		studentIDs = ids
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "user_type must be student, parent, or teacher"})
+		return
+	}
+
+	globalItems, err := database.ListTrackerItems(a.DB, false)
+	if err != nil {
+		globalItems = []models.TrackerItem{}
+	}
+	if globalItems == nil {
+		globalItems = []models.TrackerItem{}
+	}
+
+	type studentBlock struct {
+		StudentID       string                         `json:"student_id"`
+		StudentName     string                         `json:"student_name"`
+		PersonalItems   []models.StudentTrackerItem    `json:"personal_items"`
+		DueItems        []models.DueItem               `json:"due_items"`
+		LatestResponses map[int]models.TrackerResponse `json:"latest_responses"`
+	}
+	var blocks []studentBlock
+	for _, sid := range studentIDs {
+		personal, err := database.ListStudentTrackerItems(a.DB, sid)
+		if err != nil || personal == nil {
+			personal = []models.StudentTrackerItem{}
+		}
+		due, err := database.GetAllTasksForStudent(a.DB, sid)
+		if err != nil || due == nil {
+			due = []models.DueItem{}
+		}
+		latest, err := database.GetLatestResponseByItem(a.DB, sid, startDate, endDate)
+		if err != nil || latest == nil {
+			latest = map[int]models.TrackerResponse{}
+		}
+		blocks = append(blocks, studentBlock{
+			StudentID:       sid,
+			StudentName:     a.lookupStudentName(sid),
+			PersonalItems:   personal,
+			DueItems:        due,
+			LatestResponses: latest,
+		})
+	}
+	if blocks == nil {
+		blocks = []studentBlock{}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"user_id":      userID,
+		"user_type":    userType,
+		"students":     blocks,
+		"global_items": globalItems,
+	})
 }
 
 func splitSemicolon(s string) []string {

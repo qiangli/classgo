@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <base href="{{.BasePath}}/">
+    <base href="{{.BasePrefix}}">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{.AppName}} — Admin Login</title>
@@ -23,8 +23,7 @@
                 <img src="static/lern.png" alt="{{.AppName}}" class="h-12 mx-auto">
                 <p class="text-gray-500 dark:text-gray-400 text-sm mt-1">Admin Login</p>
             </div>
-            <form id="admin-login-form" class="space-y-4"
-                  action="admin/api/login" method="post"
+            <form id="admin-login-form" class="space-y-4" action="admin/api/login" method="post"
                   onsubmit="event.preventDefault(); submitAdminLogin();">
                 <div>
                     <label class="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">System Username</label>
@@ -89,19 +88,14 @@
             btn.textContent = 'Signing in...';
 
             try {
-                // URLs are resolved against document.baseURI so they
-                // honor the <base href> emitted from X-Forwarded-Prefix.
-                // Without this, fetch()/window.location use the document
-                // origin and absolute paths escape the proxied mount.
-                const res = await fetch(new URL('admin/api/login', document.baseURI), {
+                const res = await fetch('admin/api/login', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ username, password })
                 });
                 const result = await res.json();
                 if (result.ok) {
-                    const target = result.redirect || 'admin';
-                    window.location.href = new URL(target.replace(/^\/+/, ''), document.baseURI).href;
+                    window.location.href = result.redirect || 'admin';
                 } else {
                     errorEl.textContent = result.error || 'Login failed';
                     errorEl.classList.remove('hidden');

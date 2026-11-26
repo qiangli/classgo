@@ -141,10 +141,13 @@ test.describe('Schedule CRUD', () => {
       },
     });
 
-    // Update — change subject, time, teacher, room, and students
+    // Update — change subject, time, teacher, room, and students.
+    // original_id marks this as an edit; without it the data API treats a
+    // save of an existing id as a create and rejects it (409).
     const { data } = await dataCRUD(cookie, {
       action: 'save',
       type: 'schedules',
+      original_id: schedId,
       data: {
         id: schedId,
         day_of_week: 'Wednesday',

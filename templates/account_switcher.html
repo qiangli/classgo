@@ -104,6 +104,23 @@
 </div>
 
 <script>
+// Cloud-tunnel logout. Over outpost+cloudbox the session is minted from the
+// cloudbox SSO identity; classgo's local /logout can't (and shouldn't) end the
+// cloudbox session, so it would just re-authenticate on the next request.
+// Instead point "Sign out" at the cloudbox/periscope home (the origin root),
+// where the user can properly end their cloud session. Detected via the mount
+// prefix in <base href> ("/" only on direct LAN access).
+(function () {
+    var b = document.querySelector('base');
+    var base = b ? b.getAttribute('href') : '/';
+    if (!base || base === '/') return; // LAN session: keep the local logout
+    var lo = document.querySelector('#account-dropdown a[href="logout"]');
+    if (!lo) return;
+    lo.setAttribute('href', location.origin + '/');
+    lo.setAttribute('target', '_top');
+    var label = lo.querySelector('span');
+    if (label) label.textContent = 'Sign out (Cloud) →';
+})();
 function toggleAccountSwitcher() {
     const dd = document.getElementById('account-dropdown');
     dd.classList.toggle('hidden');
@@ -120,7 +137,7 @@ function closeAccountDropdown(e) {
     }
 }
 function switchAccount(index) {
-    fetch('/api/account/switch', {
+    fetch('api/account/switch', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({index})
@@ -130,7 +147,7 @@ function switchAccount(index) {
 }
 function removeAccount(index) {
     if (!confirm('Remove this account from the session?')) return;
-    fetch('/api/account/remove', {
+    fetch('api/account/remove', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({index})
@@ -174,7 +191,7 @@ function submitAddAccount() {
         body.username = document.getElementById('add-username').value;
         body.password = document.getElementById('add-admin-password').value;
     }
-    fetch('/api/account/add', {
+    fetch('api/account/add', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body)

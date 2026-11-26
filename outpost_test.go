@@ -1,0 +1,850 @@
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"classgo/internal/auth"
+	"classgo/internal/handlers"
+	"classgo/internal/models"
+)
+
+// setupOutpostTest builds a test App with a Sessions store and seeds
+// one student row that the SSO middleware can resolve by email. The
+// returned cleanup closes both the underlying DB and any caller-side
+// resources.
+func setupOutpostTest(t *testing.T) (*handlers.App, func()) {
+	t.Helper()
+	app, cleanup := setupTest(t)
+	app.Sessions = auth.NewSessionStore()
+	// The student S001 (created by setupTest) has no email. Seed one with
+	// an email so the SSO lookup-by-email path has something to find.
+	app.DB.Exec("INSERT OR REPLACE INTO students (id, first_name, last_name, email, active) VALUES ('S100', 'Carol', 'Diaz', 'carol@example.com', 1)")
+	app.DB.Exec("INSERT OR REPLACE INTO teachers (id, first_name, last_name, email) VALUES ('T100', 'Tina', 'Teacher', 'tina@example.com')")
+	return app, cleanup
+}
+
+// withSSO sets the app's Outpost.SSO toggle and returns a handler chain
+// matching production: OutpostSSO wrapping the protected route. The
+// real chain in main.go also includes AllowPrivateNetwork, but it
+// doesn't gate the SSO middleware behavior so we omit it in tests to
+// keep the request setup small.
+// testSSOSecret is the shared secret tests use to mint valid HMAC
+// signatures. Production gets a 32-byte hex value from `outpost apps
+// secret <name>`; tests don't care about entropy, only that classgo
+// and the test stamp use the same value.
+const testSSOSecret = "test-shared-secret-do-not-use-in-prod"
+
+func withSSO(app *handlers.App, next http.Handler) http.Handler {
+	on := true
+	app.Outpost.SSO = &on
+	app.Outpost.SSOSecret = testSSOSecret
+	return app.OutpostSSO(next)
+}
+
+// signOutpostHeaders stamps X-Outpost-Identity-Sig + Ts on req so the
+// classgo HMAC verifier accepts it. Mirrors the stamping outpost does
+// in its proxy Director (see outpost internal/agent/apps.go).
+func signOutpostHeaders(req *http.Request, secret string) {
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	payload := req.Header.Get("X-Periscope-User") + "\n" +
+		req.Header.Get("X-Periscope-Role") + "\n" +
+		req.Header.Get("X-Forwarded-Prefix") + "\n" +
+		ts
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(payload))
+	req.Header.Set("X-Outpost-Identity-Sig", hex.EncodeToString(mac.Sum(nil)))
+	req.Header.Set("X-Outpost-Identity-Ts", ts)
+}
+
+// TestOutpostSSO_DisabledIgnoresHeaders: when Outpost.SSO is off, the
+// Remote-User header is a no-op even when X-Forwarded-Prefix is set.
+// The downstream handler sees no session cookie injected.
+func TestOutpostSSO_DisabledIgnoresHeaders(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	// Toggle stays at its zero value (false).
+	var sawCookie string
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawCookie = auth.GetSessionToken(r)
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := app.OutpostSSO(next)
+
+	req := httptest.NewRequest("GET", "/dashboard", nil)
+	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+	req.Header.Set("Remote-User", "carol@example.com")
+	mw.ServeHTTP(httptest.NewRecorder(), req)
+	if sawCookie != "" {
+		t.Errorf("session cookie was injected with SSO off: %q", sawCookie)
+	}
+}
+
+// TestOutpostSSO_NoForwardedPrefixIgnoresHeaders is the spoof defense:
+// a request that arrives directly on the LAN (no X-Forwarded-Prefix)
+// must not be auto-logged-in even if Remote-User is set. Outpost
+// already strips Remote-* on inbound requests it forwards, so the only
+// way Remote-User without X-Forwarded-Prefix reaches classgo is a
+// local attacker. We refuse.
+func TestOutpostSSO_NoForwardedPrefixIgnoresHeaders(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	var sawCookie string
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawCookie = auth.GetSessionToken(r)
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := withSSO(app, next)
+
+	req := httptest.NewRequest("GET", "/dashboard", nil)
+	// No X-Forwarded-Prefix → request didn't come through the matrix
+	// tunnel. Headers below should be ignored.
+	req.Header.Set("Remote-User", "attacker@example.com")
+	req.Header.Set("Remote-Email", "attacker@example.com")
+	req.Header.Set("Remote-Groups", "admin")
+	mw.ServeHTTP(httptest.NewRecorder(), req)
+	if sawCookie != "" {
+		t.Errorf("spoof leaked a session: cookie=%q", sawCookie)
+	}
+}
+
+// TestOutpostSSO_UserSessionCreated: SSO on + cloud-origin + known
+// email → middleware mints a user session, sets it on the response,
+// and injects it into the inbound request so the downstream handler
+// sees it on this same request.
+func TestOutpostSSO_UserSessionCreated(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	var sess *auth.Session
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess = app.GetSession(r)
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := withSSO(app, next)
+
+	req := httptest.NewRequest("GET", "/dashboard", nil)
+	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+	req.Header.Set("X-Periscope-User", "carol@example.com")
+	req.Header.Set("X-Periscope-Role", "user")
+	req.Header.Set("Remote-User", "carol@example.com")
+	req.Header.Set("Remote-Email", "carol@example.com")
+	req.Header.Set("Remote-Name", "Carol Diaz")
+	req.Header.Set("Remote-Groups", "user")
+	signOutpostHeaders(req, testSSOSecret)
+	w := httptest.NewRecorder()
+	mw.ServeHTTP(w, req)
+
+	if sess == nil {
+		t.Fatal("downstream handler saw no session")
+	}
+	if sess.Role != "user" {
+		t.Errorf("role=%q, want user", sess.Role)
+	}
+	if sess.UserType != "student" {
+		t.Errorf("user_type=%q, want student (carol@example.com is S100)", sess.UserType)
+	}
+	if sess.EntityID != "S100" {
+		t.Errorf("entity_id=%q, want S100", sess.EntityID)
+	}
+	// Set-Cookie on the response so the browser sends it back next time.
+	gotCookie := false
+	for _, c := range w.Result().Cookies() {
+		if c.Name == auth.SessionCookie && c.Value != "" {
+			gotCookie = true
+		}
+	}
+	if !gotCookie {
+		t.Errorf("Set-Cookie missing on response: %v", w.Result().Cookies())
+	}
+}
+
+// TestOutpostSSO_RemoteGroupsAdminNotTrusted: a cloudbox-stamped
+// Remote-Groups=admin must NOT grant the admin role. cloudbox's HostShare
+// model stamps "admin" on every sharee, so trusting it would make every
+// shared user an app-admin. Admin comes solely from classgo's administrators
+// list. A roster teacher who is NOT in that list logs in as a plain "user"
+// (entity context kept; DisplayName falls back to the email local-part when
+// the name is blank).
+func TestOutpostSSO_RemoteGroupsAdminNotTrusted(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	if _, err := app.DB.Exec(
+		"INSERT INTO teachers (id, first_name, last_name, email, active) VALUES (?, ?, ?, ?, 1)",
+		"T55", "", "", "boss@example.com",
+	); err != nil {
+		t.Fatalf("seed teacher: %v", err)
+	}
+	var sess *auth.Session
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess = app.GetSession(r)
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := withSSO(app, next)
+
+	req := httptest.NewRequest("GET", "/admin", nil)
+	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+	req.Header.Set("X-Periscope-User", "boss@example.com")
+	req.Header.Set("X-Periscope-Role", "admin")
+	req.Header.Set("Remote-User", "boss@example.com")
+	req.Header.Set("Remote-Groups", "admin")
+	signOutpostHeaders(req, testSSOSecret)
+	mw.ServeHTTP(httptest.NewRecorder(), req)
+
+	if sess == nil {
+		t.Fatal("no session")
+	}
+	if sess.Role != "user" {
+		t.Errorf("role=%q, want user (Remote-Groups=admin must not grant admin)", sess.Role)
+	}
+	if sess.IsSuperAdmin {
+		t.Errorf("must not be SuperAdmin")
+	}
+	if sess.Active().DisplayName != "boss" {
+		t.Errorf("display_name=%q, want boss (email local-part fallback)", sess.Active().DisplayName)
+	}
+}
+
+// TestOutpostSSO_UnknownEmailReturns403: a cloud-origin request with
+// an email NOT in students/parents/teachers is rejected with 403. SSO
+// is authentication only; authorization is the local roster (same
+// model as the email+password login flow rejecting an unknown email).
+// The downstream handler never runs.
+func TestOutpostSSO_UnknownEmailReturns403(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	downstreamRan := false
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		downstreamRan = true
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := withSSO(app, next)
+
+	req := httptest.NewRequest("GET", "/dashboard", nil)
+	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+	req.Header.Set("X-Periscope-User", "ghost@nowhere.invalid")
+	req.Header.Set("X-Periscope-Role", "user")
+	req.Header.Set("Remote-User", "ghost@nowhere.invalid")
+	req.Header.Set("Remote-Groups", "user")
+	signOutpostHeaders(req, testSSOSecret)
+	w := httptest.NewRecorder()
+	mw.ServeHTTP(w, req)
+	if downstreamRan {
+		t.Errorf("downstream handler ran; SSO should reject unknown email before chaining")
+	}
+	if w.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want %d", w.Code, http.StatusForbidden)
+	}
+	if !strings.Contains(w.Body.String(), "ghost@nowhere.invalid") {
+		t.Errorf("403 body does not include the rejected email; got:\n%s", w.Body.String())
+	}
+}
+
+// TestOutpostSSO_RosterUserWithAdminGroupStaysUser: a roster teacher who is
+// NOT in classgo's administrators list logs in as a plain "user" with full
+// entity context, even though cloudbox stamped Remote-Groups=admin. The group
+// is not trusted for authorization; the roster row supplies the identity.
+func TestOutpostSSO_RosterUserWithAdminGroupStaysUser(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	// Seed a teacher whose email we'll also receive as Remote-User.
+	if _, err := app.DB.Exec(
+		"INSERT INTO teachers (id, first_name, last_name, email, active) VALUES (?, ?, ?, ?, 1)",
+		"T42", "Daria", "Petrov", "daria@example.org",
+	); err != nil {
+		t.Fatalf("seed teacher: %v", err)
+	}
+	var sess *auth.Session
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess = app.GetSession(r)
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := withSSO(app, next)
+
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+	req.Header.Set("X-Periscope-User", "daria@example.org")
+	req.Header.Set("X-Periscope-Role", "admin")
+	req.Header.Set("Remote-User", "daria@example.org")
+	req.Header.Set("Remote-Groups", "admin")
+	signOutpostHeaders(req, testSSOSecret)
+	mw.ServeHTTP(httptest.NewRecorder(), req)
+
+	if sess == nil {
+		t.Fatalf("no session minted for roster user")
+	}
+	if sess.Role != "user" {
+		t.Errorf("Role = %q, want %q (Remote-Groups=admin must not elevate a non-listed user)", sess.Role, "user")
+	}
+	if sess.EntityID != "T42" {
+		t.Errorf("EntityID = %q, want %q (roster row backs the session)", sess.EntityID, "T42")
+	}
+	if sess.UserType != "teacher" {
+		t.Errorf("UserType = %q, want %q", sess.UserType, "teacher")
+	}
+	if sess.Active().DisplayName != "Daria Petrov" {
+		t.Errorf("DisplayName = %q, want %q", sess.Active().DisplayName, "Daria Petrov")
+	}
+}
+
+// TestOutpostSSO_AnonymousCloudCallerStaysUnauthenticated: a cloud-origin
+// request with a valid HMAC but no Remote-User (cloudbox didn't stamp
+// identity, e.g. a require_login=false tile with an anonymous caller)
+// must fall through unauthenticated. The earlier "mint cloudbox-visitor"
+// path was retired because (a) the visitor session keyed user_preferences
+// to a shared row that leaked favorites/recents across all anon visitors,
+// and (b) it broke /logout: clearing the session was a no-op because the
+// next request just re-minted a fresh visitor. With no session minted,
+// HandleMobile / HandleHome render the login form and logout sticks.
+// Set-Cookie must NOT be emitted on this path.
+func TestOutpostSSO_AnonymousCloudCallerStaysUnauthenticated(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	var sess *auth.Session
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess = app.GetSession(r)
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := withSSO(app, next)
+
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+	// Note: no Remote-User, no X-Periscope-User, no Remote-Groups.
+	signOutpostHeaders(req, testSSOSecret)
+	w := httptest.NewRecorder()
+	mw.ServeHTTP(w, req)
+
+	if sess != nil {
+		t.Fatalf("anonymous cloud caller got a session %+v; expected no session", sess)
+	}
+	for _, c := range w.Result().Cookies() {
+		if c.Name == auth.SessionCookie {
+			t.Errorf("Set-Cookie emitted for anonymous cloud caller: %+v", c)
+		}
+	}
+}
+
+// TestOutpostSSO_ReusesExistingSession: if the inbound request
+// already carries a valid session whose username matches Remote-User,
+// the middleware leaves it alone (no extra cookie churn).
+func TestOutpostSSO_ReusesExistingSession(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	// Pre-create a session for carol.
+	tok := app.Sessions.CreateWithDisplayName("carol@example.com", "user", "student", "S100", "Carol Diaz")
+
+	var seenToken string
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenToken = auth.GetSessionToken(r)
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := withSSO(app, next)
+
+	req := httptest.NewRequest("GET", "/dashboard", nil)
+	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+	req.Header.Set("X-Periscope-User", "carol@example.com")
+	req.Header.Set("X-Periscope-Role", "user")
+	req.Header.Set("Remote-User", "carol@example.com")
+	signOutpostHeaders(req, testSSOSecret)
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: tok})
+	w := httptest.NewRecorder()
+	mw.ServeHTTP(w, req)
+
+	if seenToken != tok {
+		t.Errorf("downstream saw token %q, want pre-existing %q", seenToken, tok)
+	}
+	// No Set-Cookie on the response when reusing.
+	for _, c := range w.Result().Cookies() {
+		if c.Name == auth.SessionCookie {
+			t.Errorf("Set-Cookie emitted for already-authenticated request: %+v", c)
+		}
+	}
+}
+
+// TestOutpostSSO_SecretEmptyNoOps: when SSO is on but no SSOSecret has
+// been pasted in yet (operator hasn't run `outpost apps secret`), the
+// middleware must refuse to honor identity headers even with a valid
+// X-Forwarded-Prefix and Remote-User. Otherwise a default-on SSO with
+// no secret would be the spoof hole the secret was added to close.
+func TestOutpostSSO_SecretEmptyNoOps(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	on := true
+	app.Outpost.SSO = &on
+	app.Outpost.SSOSecret = "" // bootstrap incomplete
+	var sawSession bool
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawSession = app.GetSession(r) != nil
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := app.OutpostSSO(next)
+	req := httptest.NewRequest("GET", "/dashboard", nil)
+	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+	req.Header.Set("X-Periscope-User", "carol@example.com")
+	req.Header.Set("Remote-User", "carol@example.com")
+	// Sign with *some* secret — the verifier should reject because the
+	// configured secret is empty (constant-time compare on empty-key
+	// HMAC would otherwise be deterministic).
+	signOutpostHeaders(req, "any-key-not-the-empty-string")
+	mw.ServeHTTP(httptest.NewRecorder(), req)
+	if sawSession {
+		t.Errorf("middleware honored identity headers with empty SSOSecret")
+	}
+}
+
+// TestOutpostSSO_BadSignatureRejected: a request with X-Forwarded-Prefix
+// + Remote-User but signed with the WRONG secret (or no signature at
+// all) is the LAN-spoof scenario. Middleware must fall through.
+func TestOutpostSSO_BadSignatureRejected(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	var sawSession bool
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawSession = app.GetSession(r) != nil
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := withSSO(app, next)
+
+	// (a) No signature at all.
+	req := httptest.NewRequest("GET", "/dashboard", nil)
+	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+	req.Header.Set("Remote-User", "carol@example.com")
+	mw.ServeHTTP(httptest.NewRecorder(), req)
+	if sawSession {
+		t.Errorf("unsigned request was honored")
+	}
+
+	// (b) Wrong secret.
+	sawSession = false
+	req = httptest.NewRequest("GET", "/dashboard", nil)
+	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+	req.Header.Set("X-Periscope-User", "carol@example.com")
+	req.Header.Set("Remote-User", "carol@example.com")
+	signOutpostHeaders(req, "wrong-key")
+	mw.ServeHTTP(httptest.NewRecorder(), req)
+	if sawSession {
+		t.Errorf("request signed with wrong key was honored")
+	}
+}
+
+// TestOutpostSSO_StaleSignatureRejected: a valid signature with a
+// timestamp outside the 60s skew window is refused (replay defense).
+func TestOutpostSSO_StaleSignatureRejected(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	var sawSession bool
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawSession = app.GetSession(r) != nil
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := withSSO(app, next)
+
+	req := httptest.NewRequest("GET", "/dashboard", nil)
+	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+	req.Header.Set("X-Periscope-User", "carol@example.com")
+	req.Header.Set("Remote-User", "carol@example.com")
+	// Hand-craft a signature with a 10-minute-old timestamp. Re-sign so
+	// the HMAC itself is otherwise valid; only the staleness should
+	// trip the gate.
+	stale := strconv.FormatInt(time.Now().Add(-10*time.Minute).Unix(), 10)
+	payload := req.Header.Get("X-Periscope-User") + "\n" +
+		req.Header.Get("X-Periscope-Role") + "\n" +
+		req.Header.Get("X-Forwarded-Prefix") + "\n" +
+		stale
+	mac := hmac.New(sha256.New, []byte(testSSOSecret))
+	mac.Write([]byte(payload))
+	req.Header.Set("X-Outpost-Identity-Sig", hex.EncodeToString(mac.Sum(nil)))
+	req.Header.Set("X-Outpost-Identity-Ts", stale)
+	mw.ServeHTTP(httptest.NewRecorder(), req)
+	if sawSession {
+		t.Errorf("stale signature was honored (replay window broken)")
+	}
+}
+
+// fakeOutpost stands in for the local outpost relay. Captures every
+// inbound request so the provisioning tests can assert payloads.
+type fakeOutpost struct {
+	mu       sync.Mutex
+	posts    int32
+	deletes  int32
+	lastPath string
+	lastBody string
+	lastAuth string
+	status   int
+	srv      *httptest.Server
+}
+
+func newFakeOutpost() *fakeOutpost {
+	f := &fakeOutpost{status: http.StatusOK}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/_periscope/apps/", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.lastPath = r.URL.Path
+		f.lastAuth = r.Header.Get("Authorization")
+		if r.Method == http.MethodPost {
+			atomic.AddInt32(&f.posts, 1)
+			b, _ := io.ReadAll(r.Body)
+			f.lastBody = string(b)
+		} else if r.Method == http.MethodDelete {
+			atomic.AddInt32(&f.deletes, 1)
+		}
+		status := f.status
+		f.mu.Unlock()
+		w.WriteHeader(status)
+	})
+	f.srv = httptest.NewServer(mux)
+	return f
+}
+
+func (f *fakeOutpost) close() { f.srv.Close() }
+
+func (f *fakeOutpost) wait(t *testing.T, want int32, getter func() int32) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if getter() >= want {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for outpost relay count to reach %d (got %d)",
+		want, getter())
+}
+
+// TestProvisionUser_NoOpWhenUnwired: with Outpost config zeroed, the
+// push is a no-op — no goroutine fires.
+func TestProvisionUser_NoOpWhenUnwired(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	// Outpost.AdminURL + Token left empty.
+	fake := newFakeOutpost()
+	defer fake.close()
+	app.SetOutpostClient(fake.srv.Client())
+
+	app.ProvisionUser("alice@example.com", "Alice", "user")
+	// Give a stray goroutine a moment to fire — there shouldn't be one,
+	// but if there were, this assertion would catch it.
+	time.Sleep(50 * time.Millisecond)
+	if got := atomic.LoadInt32(&fake.posts); got != 0 {
+		t.Errorf("unwired ProvisionUser hit outpost %d times", got)
+	}
+}
+
+// TestProvisionUser_PushesToOutpost: when Outpost is wired, the user
+// payload (email lowercased, name, role) lands at outpost's relay
+// with the bearer token attached.
+func TestProvisionUser_PushesToOutpost(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	fake := newFakeOutpost()
+	defer fake.close()
+	app.SetOutpostClient(fake.srv.Client())
+	off := false
+	app.Outpost = models.OutpostConfig{
+		SSO:               &off, // not exercised in this test
+		AdminURL:          fake.srv.URL,
+		AppName:           "classgo",
+		ProvisioningToken: "test-bearer",
+	}
+
+	app.ProvisionUser("  Alice@example.com  ", "Alice", "user")
+	fake.wait(t, 1, func() int32 { return atomic.LoadInt32(&fake.posts) })
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.lastPath != "/_periscope/apps/classgo/users" {
+		t.Errorf("path = %q, want /_periscope/apps/classgo/users", fake.lastPath)
+	}
+	if fake.lastAuth != "Bearer test-bearer" {
+		t.Errorf("auth = %q, want Bearer test-bearer", fake.lastAuth)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(fake.lastBody), &got); err != nil {
+		t.Fatalf("body not JSON: %v (%q)", err, fake.lastBody)
+	}
+	if got["email"] != "alice@example.com" {
+		t.Errorf("email = %v, want alice@example.com (trimmed+lowered)", got["email"])
+	}
+	if got["name"] != "Alice" {
+		t.Errorf("name = %v, want Alice", got["name"])
+	}
+	if got["role"] != "user" {
+		t.Errorf("role = %v, want user", got["role"])
+	}
+}
+
+// TestProvisionRemoveUser_DeletesByEmail: ProvisionRemoveUser hits the
+// per-email DELETE path.
+func TestProvisionRemoveUser_DeletesByEmail(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	fake := newFakeOutpost()
+	defer fake.close()
+	app.SetOutpostClient(fake.srv.Client())
+	app.Outpost = models.OutpostConfig{
+		AdminURL:          fake.srv.URL,
+		AppName:           "classgo",
+		ProvisioningToken: "test-bearer",
+	}
+
+	app.ProvisionRemoveUser("alice@example.com")
+	fake.wait(t, 1, func() int32 { return atomic.LoadInt32(&fake.deletes) })
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	// net/http decodes %40 → @ in r.URL.Path; either form on the wire
+	// reaches the server as the decoded path.
+	if !strings.HasSuffix(fake.lastPath, "/users/alice@example.com") {
+		t.Errorf("delete path = %q, want suffix /users/alice@example.com", fake.lastPath)
+	}
+}
+
+// TestProvisionUser_EmptyEmailIsNoOp: pushing an empty email does not
+// hit outpost (entities without emails — common during signup-by-name
+// — would otherwise generate noisy 400s).
+func TestProvisionUser_EmptyEmailIsNoOp(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	fake := newFakeOutpost()
+	defer fake.close()
+	app.SetOutpostClient(fake.srv.Client())
+	app.Outpost = models.OutpostConfig{
+		AdminURL:          fake.srv.URL,
+		ProvisioningToken: "test-bearer",
+	}
+
+	app.ProvisionUser("   ", "Anon", "user")
+	time.Sleep(50 * time.Millisecond)
+	if got := atomic.LoadInt32(&fake.posts); got != 0 {
+		t.Errorf("empty email hit outpost %d times", got)
+	}
+}
+
+// TestProvisionUser_OutpostUnreachableDoesNotBlock: a failing outpost
+// must not block the caller. We point the client at a closed server
+// and confirm the goroutine completes without panicking.
+func TestProvisionUser_OutpostUnreachableDoesNotBlock(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	// Spin up a server and immediately close it; the address is now
+	// connection-refused-able.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	closedURL := srv.URL
+	srv.Close()
+	app.Outpost = models.OutpostConfig{
+		AdminURL:          closedURL,
+		AppName:           "classgo",
+		ProvisioningToken: "tk",
+	}
+	app.SetOutpostClient(&http.Client{Timeout: 200 * time.Millisecond})
+
+	// Should return promptly and not panic. The goroutine will fail
+	// to dial; we just want to make sure the API surface is safe.
+	app.ProvisionUser("alice@example.com", "Alice", "user")
+	time.Sleep(300 * time.Millisecond)
+	// (No assertion beyond not panicking — log noise is expected.)
+}
+
+// TestPrefixPath covers the four cases that matter for JSON redirect
+// fields returned by login/account handlers: cloud-routed request
+// (X-Forwarded-Prefix set), direct LAN request (no prefix), root-only
+// prefix, and an input that's already absolute.
+func TestPrefixPath(t *testing.T) {
+	cases := []struct {
+		name   string
+		prefix string
+		input  string
+		want   string
+	}{
+		{"cloud-prefixed", "/h/classroom/app/lern", "/home", "/h/classroom/app/lern/home"},
+		{"trailing slash trimmed", "/h/classroom/app/lern/", "/home", "/h/classroom/app/lern/home"},
+		{"no prefix → unchanged", "", "/home", "/home"},
+		{"root-only prefix → unchanged", "/", "/home", "/home"},
+		{"input missing leading slash", "/h/x/app/y", "home", "/h/x/app/y/home"},
+		{"deep path preserved", "/h/x/app/y", "/admin/export/csv", "/h/x/app/y/admin/export/csv"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/whatever", nil)
+			if tc.prefix != "" {
+				req.Header.Set("X-Forwarded-Prefix", tc.prefix)
+			}
+			if got := handlers.PrefixPath(req, tc.input); got != tc.want {
+				t.Errorf("PrefixPath(%q, %q) = %q, want %q", tc.prefix, tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
+// --- Email-aliased admin login over the cloud tunnel ---------------------
+//
+// An administrators[] entry may carry an optional email. When a cloud-origin
+// SSO request presents that email, classgo grants the admin role even if the
+// email isn't in the student/parent/teacher roster — but superadmin is never
+// granted over the tunnel.
+
+// ssoAdminReq builds a signed cloud-origin request carrying the given email.
+func ssoAdminReq(email string) *http.Request {
+	req := httptest.NewRequest("GET", "/admin", nil)
+	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+	req.Header.Set("Remote-User", email)
+	signOutpostHeaders(req, testSSOSecret)
+	return req
+}
+
+// TestOutpostSSO_AdminByEmailInConfig: an admin email in config (NOT in the
+// roster) yields an admin session over the cloud tunnel, never superadmin.
+func TestOutpostSSO_AdminByEmailInConfig(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	app.Administrators = []models.Administrator{
+		{Username: "alice", Email: "alice@example.org", Role: "admin"},
+	}
+	var sess *auth.Session
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess = app.GetSession(r)
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := withSSO(app, next)
+	mw.ServeHTTP(httptest.NewRecorder(), ssoAdminReq("alice@example.org"))
+
+	if sess == nil {
+		t.Fatal("no session minted for admin email")
+	}
+	if sess.Role != "admin" {
+		t.Errorf("role=%q, want admin", sess.Role)
+	}
+	if sess.IsSuperAdmin {
+		t.Error("email admin must not be SuperAdmin")
+	}
+	if sess.Active().Username != "alice" {
+		t.Errorf("username=%q, want alice (admin's configured username)", sess.Active().Username)
+	}
+}
+
+// TestOutpostSSO_SuperadminEmailBarredFromCloud: a superadmin email in config
+// that is NOT a roster entity is rejected (403) over the cloud tunnel — the
+// superadmin tier never logs in from the cloud.
+func TestOutpostSSO_SuperadminEmailBarredFromCloud(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	app.Administrators = []models.Administrator{
+		{Username: "root", Email: "root@example.org", Role: "superadmin"},
+	}
+	downstreamRan := false
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		downstreamRan = true
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := withSSO(app, next)
+	w := httptest.NewRecorder()
+	mw.ServeHTTP(w, ssoAdminReq("root@example.org"))
+
+	if downstreamRan {
+		t.Error("downstream ran; superadmin email must be barred from cloud")
+	}
+	if w.Code != http.StatusForbidden {
+		t.Errorf("status=%d, want 403", w.Code)
+	}
+}
+
+// TestOutpostSSO_SuperadminEmailWithRosterNotElevated: a superadmin email that
+// IS also a roster entity logs in as a plain user (entity context kept), never
+// elevated to admin/superadmin over the cloud.
+func TestOutpostSSO_SuperadminEmailWithRosterNotElevated(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	app.Administrators = []models.Administrator{
+		{Username: "tina", Email: "tina@example.com", Role: "superadmin"},
+	}
+	// tina@example.com is seeded as teacher T100 by setupOutpostTest.
+	var sess *auth.Session
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess = app.GetSession(r)
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := withSSO(app, next)
+	mw.ServeHTTP(httptest.NewRecorder(), ssoAdminReq("tina@example.com"))
+
+	if sess == nil {
+		t.Fatal("no session minted")
+	}
+	if sess.Role != "user" {
+		t.Errorf("role=%q, want user (superadmin not elevated over cloud)", sess.Role)
+	}
+	if sess.IsSuperAdmin {
+		t.Error("must not be SuperAdmin over cloud")
+	}
+	if sess.EntityID != "T100" {
+		t.Errorf("entity_id=%q, want T100 (roster context kept)", sess.EntityID)
+	}
+}
+
+// TestOutpostSSO_AdminEmailNoPrefixIgnored: the admin email only counts on a
+// cloud-origin request. Without X-Forwarded-Prefix (LAN spoof), it's ignored.
+func TestOutpostSSO_AdminEmailNoPrefixIgnored(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	app.Administrators = []models.Administrator{
+		{Username: "alice", Email: "alice@example.org", Role: "admin"},
+	}
+	var sawCookie string
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawCookie = auth.GetSessionToken(r)
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := withSSO(app, next)
+	req := httptest.NewRequest("GET", "/admin", nil)
+	req.Header.Set("Remote-User", "alice@example.org") // no X-Forwarded-Prefix
+	mw.ServeHTTP(httptest.NewRecorder(), req)
+	if sawCookie != "" {
+		t.Errorf("LAN request honored admin email header: cookie=%q", sawCookie)
+	}
+}
+
+// TestOutpostSSO_MultipleSecrets verifies the comma-separated sso_secret list:
+// a request signed with ANY configured secret is accepted (so one classgo can
+// front multiple outpost tiles), and a request signed with none is rejected.
+func TestOutpostSSO_MultipleSecrets(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	on := true
+	app.Outpost.SSO = &on
+	// Two tile secrets; the real signer is the second one.
+	app.Outpost.SSOSecret = "0000000000000000000000000000000000000000000000000000000000000000," + testSSOSecret
+
+	mk := func(signWith string) *http.Request {
+		req := httptest.NewRequest("GET", "/dashboard", nil)
+		req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+		req.Header.Set("Remote-User", "carol@example.com")
+		signOutpostHeaders(req, signWith)
+		return req
+	}
+	run := func(req *http.Request) *auth.Session {
+		var sess *auth.Session
+		app.OutpostSSO(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sess = app.GetSession(r)
+			w.WriteHeader(http.StatusOK)
+		})).ServeHTTP(httptest.NewRecorder(), req)
+		return sess
+	}
+
+	if sess := run(mk(testSSOSecret)); sess == nil || sess.EntityID != "S100" {
+		t.Errorf("request signed with a listed secret should authenticate; got %+v", sess)
+	}
+	if sess := run(mk("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")); sess != nil {
+		t.Errorf("request signed with an unlisted secret must be rejected; got %+v", sess)
+	}
+}

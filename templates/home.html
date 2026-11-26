@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <base href="{{.BasePath}}/">
+    <base href="{{.BasePrefix}}">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{.AppName}} - Home</title>
@@ -75,6 +75,7 @@
             </div>
         </section>
 
+
         <!-- Favorites Section -->
         <section id="section-favorites" class="mb-10">
             <h2 class="text-gray-700 dark:text-white/60 text-xs font-semibold uppercase tracking-wider mb-4">Favorites</h2>
@@ -133,19 +134,41 @@
     <script>
         const userType = '{{.UserType}}';
         const entityID = '{{.EntityID}}';
+        const isAdmin = {{if .IsAdmin}}true{{else}}false{{end}};
+        // Mount prefix ("/" on LAN, "/h/<host>/app/<name>/" through outpost).
+        // window.location.href resolves an absolute "/admin" against the ORIGIN
+        // (cloudbox root → periscope / 404), ignoring <base href>, so build full
+        // URLs from this prefix instead.
+        const BASE = "{{.BasePrefix}}";
 
         // ==================== APP REGISTRY ====================
+        // The Profile tile is suppressed when EntityID is empty —
+        // defensive guard against a session reaching this page with
+        // no roster row (the profile page would 400 every render).
+        // Memos is disabled entirely until the Memos backend
+        // stabilizes; bring it back when /memos/ works end-to-end
+        // again.
+        // Mobile (the "/" self-service check-in page) and Kiosk (the front-desk
+        // QR/check-in display) are physical, LAN-only surfaces — their check-in
+        // doesn't work over the cloud tunnel (entry.html hides check-in when
+        // FromCloud; the kiosk QR codes encode the LAN URL). Marked lanOnly so
+        // they render greyed-out/disabled over the web instead of navigating.
+        const isCloud = BASE !== '/';
         const APPS = [
             { id: 'tasks',   label: 'Tasks',   url: '/dashboard', letter: 'T', color: 'bg-blue-500' },
             { id: 'classes', label: 'Classes',  url: '/dashboard#classes', letter: 'C', color: 'bg-purple-500' },
-            { id: 'reports', label: 'Reports',  url: '/reports',   letter: 'R', color: 'bg-teal-500' },
-            { id: 'memos',   label: 'Memos',   url: '/memos/',    letter: 'M', color: 'bg-orange-500' },
-            { id: 'profile', label: 'Profile',  url: '/profile',   letter: 'P', color: 'bg-emerald-500' },
+            ...(entityID ? [{ id: 'profile', label: 'Profile', url: '/profile', letter: 'P', color: 'bg-emerald-500' }] : []),
+            // Admin-only shortcuts. More admin tiles may be added here later.
+            ...(isAdmin ? [
+                { id: 'admin',  label: 'Admin',  url: '/admin',  letter: 'A', color: 'bg-indigo-600' },
+                { id: 'mobile', label: 'Mobile', url: '/',      letter: 'M', color: 'bg-rose-500',  lanOnly: true },
+                { id: 'kiosk',  label: 'Kiosk',  url: '/kiosk', letter: 'K', color: 'bg-amber-500', lanOnly: true },
+            ] : []),
         ];
 
         // ==================== STATE ====================
         let prefs = {
-            favorites: ['tasks', 'memos'],
+            favorites: ['tasks'],
             recent: [],
             sections: { message: true, favorites: true, recent: true, all: true },
             bgEnabled: false,
@@ -158,7 +181,7 @@
         // ==================== PREFERENCES ====================
         async function loadPrefs() {
             try {
-                const res = await fetch('/api/v1/preferences');
+                const res = await fetch('api/v1/preferences');
                 const data = await res.json();
                 if (data.home_favorites) prefs.favorites = JSON.parse(data.home_favorites);
                 if (data.home_recent) prefs.recent = JSON.parse(data.home_recent);
@@ -174,7 +197,7 @@
             try {
                 const body = {};
                 body[key] = typeof value === 'string' ? value : JSON.stringify(value);
-                await fetch('/api/v1/preferences', {
+                await fetch('api/v1/preferences', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(body)
@@ -191,6 +214,19 @@
                 : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/>';
             const starFill = isFav ? 'currentColor' : 'none';
 
+            // LAN-only apps (Mobile/Kiosk) aren't available over the cloud tunnel:
+            // render them greyed-out, non-clickable, with a hint — not navigable
+            // and not star-able.
+            const disabled = app.lanOnly && isCloud;
+            if (disabled) {
+                return `<div class="app-tile-wrap flex flex-col items-center gap-2 relative" title="Available on the local network only">
+                    <div class="app-tile w-16 h-16 sm:w-20 sm:h-20 bg-gray-300 dark:bg-gray-600 rounded-2xl flex items-center justify-center shadow-inner opacity-50 cursor-not-allowed">
+                        <span class="text-white text-2xl sm:text-3xl font-bold select-none">${app.letter}</span>
+                    </div>
+                    <span class="text-gray-400 dark:text-white/40 text-xs truncate max-w-[80px] text-center">${esc(app.label)}</span>
+                </div>`;
+            }
+
             return `<div class="app-tile-wrap flex flex-col items-center gap-2 relative">
                 <div onclick="navigateToApp('${app.id}')" class="app-tile w-16 h-16 sm:w-20 sm:h-20 ${app.color} rounded-2xl flex items-center justify-center cursor-pointer shadow-lg">
                     <span class="text-white text-2xl sm:text-3xl font-bold select-none">${app.letter}</span>
@@ -203,11 +239,15 @@
         }
 
         function renderRecentItem(app) {
-            return `<a onclick="navigateToApp('${app.id}')" class="flex-shrink-0 bg-white/80 dark:bg-white/10 backdrop-blur rounded-xl px-4 py-3 flex items-center gap-3 cursor-pointer hover:bg-white dark:hover:bg-white/15 transition shadow-sm border border-gray-200/50 dark:border-white/10">
-                <div class="w-8 h-8 ${app.color} rounded-lg flex items-center justify-center">
-                    <span class="text-white text-sm font-bold">${app.letter}</span>
+            // Match the favorites / all tile shape so all three sections
+            // read the same: colored icon square on top, label below.
+            // The recent-list container scrolls horizontally; each tile
+            // keeps its own padding so labels don't drift inside cards.
+            return `<a onclick="navigateToApp('${app.id}')" class="flex-shrink-0 flex flex-col items-center gap-2 cursor-pointer">
+                <div class="w-16 h-16 sm:w-20 sm:h-20 ${app.color} rounded-2xl flex items-center justify-center shadow-lg">
+                    <span class="text-white text-2xl sm:text-3xl font-bold select-none">${app.letter}</span>
                 </div>
-                <span class="text-gray-700 dark:text-white/80 text-sm whitespace-nowrap">${esc(app.label)}</span>
+                <span class="text-gray-600 dark:text-white/70 text-xs truncate max-w-[80px] text-center">${esc(app.label)}</span>
             </a>`;
         }
 
@@ -271,6 +311,7 @@
         function navigateToApp(appId) {
             const app = APPS.find(a => a.id === appId);
             if (!app) return;
+            if (app.lanOnly && isCloud) return; // not available over the cloud tunnel
 
             // Update recent
             prefs.recent = prefs.recent.filter(r => r.id !== appId);
@@ -278,7 +319,10 @@
             prefs.recent = prefs.recent.slice(0, 10);
             savePref('home_recent', prefs.recent);
 
-            window.location.href = app.url;
+            // app.url is an absolute app path ("/admin", "/", "/dashboard#classes").
+            // Prepend the mount prefix so it resolves inside the outpost tunnel
+            // instead of hitting the cloudbox origin root (periscope / 404).
+            window.location.href = BASE + app.url.replace(/^\//, '');
         }
 
         function toggleFavorite(appId) {

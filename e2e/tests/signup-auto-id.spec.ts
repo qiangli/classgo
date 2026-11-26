@@ -34,6 +34,7 @@ test.describe('Signup auto-ID generation', () => {
         action: 'signup',
         first_name: `Test${stamp}`,
         last_name: `Signup`,
+        email: `test${stamp}@e2e.test`,
         password: 'test1234',
       }),
     });

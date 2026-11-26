@@ -12,6 +12,7 @@ import (
 
 	"classgo/internal/database"
 	"classgo/internal/handlers"
+	"classgo/internal/models"
 )
 
 func setupTest(t *testing.T) (*handlers.App, func()) {
@@ -455,5 +456,32 @@ func TestCheckInUnregisteredStudent(t *testing.T) {
 	errMsg, _ := resp["error"].(string)
 	if !strings.Contains(strings.ToLower(errMsg), "not found") {
 		t.Errorf("expected 'not found' error, got: %s", errMsg)
+	}
+}
+
+// TestParseConfigInto_StripsBOM verifies config JSON parses with or without a
+// leading UTF-8 BOM. A BOM previously made loadConfig silently drop the whole
+// config (administrators + outpost.sso_secret), defaulting SSO off.
+func TestParseConfigInto_StripsBOM(t *testing.T) {
+	body := `{"app_name":"X","administrators":[{"username":"u","email":"u@e.org","role":"admin"}],` +
+		`"outpost":{"sso_secret":"deadbeef"}}`
+	for _, tc := range []struct {
+		name, raw string
+	}{
+		{"no BOM", body},
+		{"with BOM", "\xef\xbb\xbf" + body},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var cfg models.Config
+			if err := parseConfigInto([]byte(tc.raw), &cfg); err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			if len(cfg.Administrators) != 1 || cfg.Administrators[0].Email != "u@e.org" {
+				t.Errorf("administrators not parsed: %+v", cfg.Administrators)
+			}
+			if cfg.Outpost.SSOSecret != "deadbeef" {
+				t.Errorf("sso_secret=%q, want deadbeef", cfg.Outpost.SSOSecret)
+			}
+		})
 	}
 }

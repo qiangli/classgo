@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <base href="{{.BasePath}}/">
+    <base href="{{.BasePrefix}}">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{.AppName}} - Kiosk</title>
@@ -44,12 +44,12 @@
     <!-- Main Kiosk UI -->
     <div class="w-full max-w-2xl p-8">
         <!-- Header -->
-        <div class="flex items-center justify-between mb-8">
-            <div class="text-left">
-                <img src="static/lern.png" alt="{{.AppName}}" class="h-20">
-                <p id="step-label" class="text-gray-400 mt-3 text-2xl">Enter your name</p>
-            </div>
+        <div class="flex items-center justify-center mb-8">
             <div class="text-center">
+                <img src="static/lern.png" alt="{{.AppName}}" class="h-40 mx-auto">
+                <p id="step-label" class="text-gray-400 mt-3 text-2xl"></p>
+            </div>
+            <div class="text-center hidden">
                 <img id="qr-img" src="{{.QRDataURIMDNS}}" alt="QR Code"
                     class="w-44 h-44 rounded-xl cursor-pointer" title="Tap to toggle IP/mDNS"
                     onclick="toggleQR()"
@@ -58,18 +58,22 @@
             </div>
         </div>
 
-        <!-- Display -->
-        <div class="bg-gray-800 rounded-2xl p-8 mb-8 text-center">
+        <!-- PIN Display (shown only during PIN entry) -->
+        <div id="pin-display-panel" class="hidden bg-gray-800 rounded-2xl p-8 mb-4 text-center">
             <p id="display" class="text-6xl font-mono text-white tracking-widest min-h-[4.5rem]">&nbsp;</p>
-            <div id="error-msg" class="hidden text-red-400 text-lg mt-3"></div>
         </div>
+        <div id="error-msg" class="hidden text-red-400 text-lg text-center mb-4"></div>
 
         <!-- Name Input (first step) -->
         <div id="name-step" class="mb-8">
+            <div id="role-toggle" class="flex gap-3 mb-4">
+                <button type="button" onclick="setRole('student')" id="role-student" class="role-btn active flex-1 py-3 rounded-xl text-lg font-semibold border-2">Student</button>
+                <button type="button" onclick="setRole('teacher')" id="role-teacher" class="role-btn flex-1 py-3 rounded-xl text-lg font-semibold border-2">Teacher</button>
+            </div>
             <div class="relative">
                 <input type="text" id="name-input"
                     class="w-full px-6 py-5 bg-gray-800 text-white text-2xl text-center rounded-2xl border-2 border-gray-700 focus:border-indigo-500 outline-none"
-                    placeholder="Search by name or ID" autocomplete="off">
+                    placeholder="Enter your name" autocomplete="off">
                 <input type="hidden" id="kiosk-student-id" value="">
                 <ul id="kiosk-search-results" class="hidden absolute z-50 left-0 right-0 mt-1 bg-gray-800 border border-gray-600 rounded-2xl shadow-lg max-h-72 overflow-y-auto"></ul>
             </div>
@@ -119,6 +123,20 @@
             background: #4b5563;
             transform: scale(0.95);
         }
+        #step-label:empty {
+            display: none;
+        }
+        .role-btn {
+            background: #1f2937;
+            color: #9ca3af;
+            border-color: #4b5563;
+            transition: all 0.15s;
+        }
+        .role-btn.active {
+            background: #6366f1;
+            color: white;
+            border-color: #6366f1;
+        }
     </style>
 
     <script>
@@ -147,6 +165,17 @@
         let kioskPinMode = 'off';
         let kioskFingerprint = '';
         const kioskDeviceId = 'kiosk';
+        let currentRole = 'student';
+
+        function setRole(role) {
+            currentRole = role;
+            document.getElementById('role-student').classList.toggle('active', role === 'student');
+            document.getElementById('role-teacher').classList.toggle('active', role === 'teacher');
+            document.getElementById('name-input').value = '';
+            document.getElementById('kiosk-student-id').value = '';
+            document.getElementById('kiosk-search-results').classList.add('hidden');
+            document.getElementById('name-input').placeholder = role === 'teacher' ? 'Enter teacher name' : 'Enter your name';
+        }
 
         // Initialize fingerprint
         (async function() {
@@ -161,6 +190,7 @@
         const stepLabel = document.getElementById('step-label');
         const errorMsg = document.getElementById('error-msg');
         const keypad = document.getElementById('keypad');
+        const pinDisplayPanel = document.getElementById('pin-display-panel');
         const nameStep = document.getElementById('name-step');
         const nameInput = document.getElementById('name-input');
         const kioskStudentId = document.getElementById('kiosk-student-id');
@@ -174,7 +204,7 @@
                 const params = new URLSearchParams();
                 if (sid) params.set('student_id', sid);
                 else if (name) params.set('student_name', name);
-                const res = await fetch('/api/pin/check?' + params);
+                const res = await fetch('api/pin/check?' + params);
                 const data = await res.json();
                 kioskPinMode = data.pin_mode || 'off';
                 return !!data.needs_pin;
@@ -194,20 +224,26 @@
             clearTimeout(kioskSearchTimeout);
             kioskSearchTimeout = setTimeout(async () => {
                 try {
-                    const res = await fetch('/api/students/search?q=' + encodeURIComponent(q));
-                    const students = await res.json();
-                    if (!students.length) {
+                    const url = currentRole === 'teacher'
+                        ? 'api/teachers/search?q=' + encodeURIComponent(q)
+                        : 'api/students/search?q=' + encodeURIComponent(q);
+                    const res = await fetch(url);
+                    const results = await res.json();
+                    if (!results.length) {
                         kioskSearchResults.classList.add('hidden');
                         return;
                     }
-                    kioskSearchResults.innerHTML = students.map(s =>
-                        `<li data-id="${s.id}" data-name="${s.first_name} ${s.last_name}"
+                    kioskSearchResults.innerHTML = results.map(s => {
+                        const subtitle = currentRole === 'teacher'
+                            ? ((s.subjects && s.subjects.length) ? `<span class="text-gray-500 text-sm ml-2">${s.subjects.join(', ')}</span>` : '')
+                            : (s.grade ? `<span class="text-gray-500 text-sm ml-2">Grade ${s.grade}</span>` : '');
+                        return `<li data-id="${s.id}" data-name="${s.first_name} ${s.last_name}"
                              class="px-6 py-4 cursor-pointer hover:bg-gray-700 border-b border-gray-700 last:border-0 text-lg text-white">
                             <span class="font-medium">${s.first_name} ${s.last_name}</span>
                             <span class="text-gray-400 ml-2">(${s.id})</span>
-                            ${s.grade ? `<span class="text-gray-500 text-sm ml-2">Grade ${s.grade}</span>` : ''}
-                        </li>`
-                    ).join('');
+                            ${subtitle}
+                        </li>`;
+                    }).join('');
                     kioskSearchResults.querySelectorAll('li').forEach(li => {
                         li.addEventListener('click', () => {
                             nameInput.value = li.dataset.name;
@@ -241,6 +277,11 @@
             kioskSearchResults.classList.add('hidden');
             mode = 'checkin';
             currentInput = '';
+            if (currentRole === 'teacher') {
+                kioskPinRequired = false;
+                doCheckIn();
+                return;
+            }
             // Check PIN requirement for this specific student
             kioskPinRequired = await checkKioskPinRequired(studentId, studentName);
             if (!kioskPinRequired) {
@@ -250,6 +291,7 @@
             stepLabel.textContent = 'Enter PIN to check in';
             nameStep.classList.add('hidden');
             keypad.classList.remove('hidden');
+            pinDisplayPanel.classList.remove('hidden');
             updateDisplay();
         }
 
@@ -257,7 +299,17 @@
             const name = nameInput.value.trim();
             if (!name) return;
             try {
-                const res = await fetch('/api/status?student_name=' + encodeURIComponent(name));
+                let statusURL;
+                if (currentRole === 'teacher') {
+                    const params = new URLSearchParams();
+                    const sid = kioskStudentId.value || '';
+                    if (sid) params.set('teacher_id', sid);
+                    else params.set('teacher_name', name);
+                    statusURL = 'api/teacher/status?' + params;
+                } else {
+                    statusURL = 'api/status?student_name=' + encodeURIComponent(name);
+                }
+                const res = await fetch(statusURL);
                 const data = await res.json();
                 if (!data.checked_in || data.checked_out) {
                     showError(name + ' is not checked in');
@@ -272,6 +324,11 @@
             kioskSearchResults.classList.add('hidden');
             mode = 'checkout';
             currentInput = '';
+            if (currentRole === 'teacher') {
+                kioskPinRequired = false;
+                doCheckOut();
+                return;
+            }
             // Check PIN requirement for this specific student
             kioskPinRequired = await checkKioskPinRequired(studentId, studentName);
             if (!kioskPinRequired) {
@@ -281,6 +338,7 @@
             stepLabel.textContent = 'Enter PIN to check out';
             nameStep.classList.add('hidden');
             keypad.classList.remove('hidden');
+            pinDisplayPanel.classList.remove('hidden');
             updateDisplay();
         }
 
@@ -314,18 +372,26 @@
 
         async function doCheckIn() {
             try {
-                const checkinPayload = {
-                    student_name: studentName,
-                    pin: currentInput,
-                    device_type: 'kiosk',
-                    fingerprint: kioskFingerprint,
-                    device_id: kioskDeviceId
-                };
-                if (studentId) checkinPayload.student_id = studentId;
-                const res = await fetch('/api/checkin', {
+                let url, payload;
+                if (currentRole === 'teacher') {
+                    url = 'api/teacher/checkin';
+                    payload = { teacher_name: studentName, device_type: 'kiosk' };
+                    if (studentId) payload.teacher_id = studentId;
+                } else {
+                    url = 'api/checkin';
+                    payload = {
+                        student_name: studentName,
+                        pin: currentInput,
+                        device_type: 'kiosk',
+                        fingerprint: kioskFingerprint,
+                        device_id: kioskDeviceId
+                    };
+                    if (studentId) payload.student_id = studentId;
+                }
+                const res = await fetch(url, {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify(checkinPayload)
+                    body: JSON.stringify(payload)
                 });
 
                 const data = await res.json();
@@ -351,13 +417,18 @@
         async function doCheckOut() {
             kioskTrackerPin = currentInput;
 
+            if (currentRole === 'teacher') {
+                await performKioskCheckout();
+                return;
+            }
+
             // Check for due tracker items
             try {
                 const params = new URLSearchParams();
                 if (studentId) params.set('student_id', studentId);
                 params.set('student_name', studentName);
                 params.set('signoff_only', 'true');
-                const dueRes = await fetch('/api/tracker/due?' + params);
+                const dueRes = await fetch('api/tracker/due?' + params);
                 const dueItems = await dueRes.json();
                 if (dueItems && dueItems.length > 0) {
                     showKioskTrackerScreen(studentName, studentId, dueItems);
@@ -370,17 +441,25 @@
 
         async function performKioskCheckout() {
             try {
-                const checkoutPayload = {
-                    student_name: studentName,
-                    pin: kioskTrackerPin,
-                    fingerprint: kioskFingerprint,
-                    device_id: kioskDeviceId
-                };
-                if (studentId) checkoutPayload.student_id = studentId;
-                const res = await fetch('/api/checkout', {
+                let url, payload;
+                if (currentRole === 'teacher') {
+                    url = 'api/teacher/checkout';
+                    payload = { teacher_name: studentName };
+                    if (studentId) payload.teacher_id = studentId;
+                } else {
+                    url = 'api/checkout';
+                    payload = {
+                        student_name: studentName,
+                        pin: kioskTrackerPin,
+                        fingerprint: kioskFingerprint,
+                        device_id: kioskDeviceId
+                    };
+                    if (studentId) payload.student_id = studentId;
+                }
+                const res = await fetch(url, {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify(checkoutPayload)
+                    body: JSON.stringify(payload)
                 });
 
                 const data = await res.json();
@@ -392,6 +471,7 @@
                     stepLabel.textContent = 'Enter PIN to check out';
                     nameStep.classList.add('hidden');
                     keypad.classList.remove('hidden');
+                    pinDisplayPanel.classList.remove('hidden');
                     updateDisplay();
                     showError('PIN required — ask the admin for your PIN');
                 } else {
@@ -498,7 +578,7 @@
             try {
                 const payload = { student_name: name, pin: kioskTrackerPin, responses, fingerprint: kioskFingerprint, device_id: kioskDeviceId };
                 if (sid) payload.student_id = sid;
-                const res = await fetch('/api/tracker/respond', {
+                const res = await fetch('api/tracker/respond', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(payload)
@@ -548,11 +628,13 @@
             studentId = '';
             currentInput = '';
             kioskStudentId.value = '';
-            stepLabel.textContent = 'Enter your name';
+            stepLabel.textContent = '';
             nameStep.classList.remove('hidden');
             keypad.classList.add('hidden');
+            pinDisplayPanel.classList.add('hidden');
             nameInput.value = '';
             errorMsg.classList.add('hidden');
+            setRole('student');
             display.textContent = '\u00A0';
             nameInput.focus();
         }

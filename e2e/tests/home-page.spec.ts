@@ -1,6 +1,6 @@
 import { test, expect } from '../fixtures/auth.js';
 import { hasAdminAuth } from '../fixtures/auth.js';
-import { userLogin } from '../helpers/api.js';
+import { userLogin, loginEmailFor } from '../helpers/api.js';
 
 const BASE_URL = 'http://localhost:9090';
 const STUDENT_ID = 'S001'; // Alice Wang
@@ -53,22 +53,21 @@ test.describe('Home page routing', () => {
   test('login redirects to /home', async ({ page }) => {
     // First ensure user account is set up via API
     await userLogin(STUDENT_ID, PASSWORD);
+    const email = await loginEmailFor(STUDENT_ID);
 
     // Verify password works via API (avoid flake if env has stale password)
     const verify = await fetch(`${BASE_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: STUDENT_ID, password: PASSWORD, action: 'login' }),
+      body: JSON.stringify({ email, password: PASSWORD, action: 'login' }),
     });
     const verifyData = await verify.json();
     test.skip(!verifyData.ok, 'Password state inconsistent');
 
-    // Now do browser-based login
+    // Now do browser-based login (email-keyed entry form)
     await page.goto(`${BASE_URL}/?mode=login`);
-    const searchInput = page.locator('#user-search');
-    await searchInput.fill('Alice');
-    await page.locator('#user-results li').first().waitFor({ state: 'visible' });
-    await page.locator('#user-results li').first().click();
+    await page.locator('#user-email').fill(email);
+    await page.locator('#user-email').blur();
     await page.locator('#password-section').waitFor({ state: 'visible' });
     await page.locator('#user-password').fill(PASSWORD);
     await page.locator('#login-btn').click();
@@ -100,9 +99,10 @@ test.describe('Home page routing', () => {
     await expect(page.locator('header')).toContainText('Alice Wang');
   });
 
-  test('admin user is redirected to /admin from /home', async ({ adminPage }) => {
-    // Admin session redirects /home → /admin (302)
-    // Use API check to avoid 30s timeout on browser navigation
+  test('admin user lands on the shared /home (not redirected)', async ({ adminPage }) => {
+    // /home is now the shared landing page for everyone, admins included —
+    // they see extra tiles (Admin/Mobile/Kiosk) rather than being bounced to
+    // /admin (commit "unify /home as shared landing page").
     const cookie = await adminPage.context().cookies().then(
       cs => cs.find(c => c.name === 'classgo_session')
     );
@@ -111,8 +111,9 @@ test.describe('Home page routing', () => {
       headers: { Cookie: `classgo_session=${cookie!.value}` },
       redirect: 'manual',
     });
-    expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe('/admin');
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain('all-grid');
   });
 });
 
@@ -136,12 +137,12 @@ test.describe('Home page content', () => {
     const allGrid = page.locator('#all-grid');
     await expect(allGrid).toBeVisible();
 
-    // Should have 5 app tiles: Tasks, Classes, Reports, Memos, Profile
-    await expect(allGrid.locator('.app-tile-wrap')).toHaveCount(5);
+    // A roster user sees 3 tiles: Tasks, Classes, Profile. (Reports and Memos
+    // were removed from the home registry; Memos stays out until its backend
+    // is restored.)
+    await expect(allGrid.locator('.app-tile-wrap')).toHaveCount(3);
     await expect(allGrid).toContainText('Tasks');
     await expect(allGrid).toContainText('Classes');
-    await expect(allGrid).toContainText('Reports');
-    await expect(allGrid).toContainText('Memos');
     await expect(allGrid).toContainText('Profile');
   });
 
@@ -162,7 +163,7 @@ test.describe('Home page content', () => {
     await expect(page.locator('#section-message')).toContainText('Welcome');
   });
 
-  test('default favorites show Tasks and Memos', async ({ page }) => {
+  test('default favorites show Tasks', async ({ page }) => {
     const cookie = await userLogin(STUDENT_ID, PASSWORD);
     expect(cookie).toBeTruthy();
     await clearHomePrefs(cookie!);
@@ -178,9 +179,9 @@ test.describe('Home page content', () => {
 
     const favGrid = page.locator('#favorites-grid');
     await expect(favGrid).toBeVisible();
-    await expect(favGrid.locator('.app-tile-wrap')).toHaveCount(2);
+    // Default favorites are just Tasks now (Memos removed from the registry).
+    await expect(favGrid.locator('.app-tile-wrap')).toHaveCount(1);
     await expect(favGrid).toContainText('Tasks');
-    await expect(favGrid).toContainText('Memos');
   });
 });
 
@@ -220,7 +221,7 @@ test.describe('Home page navigation', () => {
 
     await page.goto(`${BASE_URL}/home`);
     // Click the profile button in top-right header
-    await page.locator('header a[href="/profile"]').click();
+    await page.locator('header a[href="profile"]').click();
 
     await page.waitForURL('**/profile');
     expect(page.url()).toContain('/profile');
@@ -239,7 +240,7 @@ test.describe('Home page navigation', () => {
 
     await page.goto(`${BASE_URL}/dashboard`);
 
-    const homeLink = page.locator('nav a[href="/home"]');
+    const homeLink = page.locator('nav a[href="home"]');
     await expect(homeLink).toBeVisible();
     await expect(homeLink).toContainText('Home');
   });
@@ -392,7 +393,7 @@ test.describe('Standalone profile page', () => {
     await expect(page.locator('header')).toContainText('Alice Wang');
 
     // Should have a back-to-home link
-    const homeLink = page.locator('header a[href="/home"]');
+    const homeLink = page.locator('header a[href="home"]');
     await expect(homeLink).toBeVisible();
 
     // Should show Personal Information section
@@ -433,7 +434,7 @@ test.describe('Standalone profile page', () => {
     await page.goto(`${BASE_URL}/profile`);
 
     // Click the Home link
-    await page.locator('header a[href="/home"]').click();
+    await page.locator('header a[href="home"]').click();
     await page.waitForURL('**/home');
     expect(page.url()).toContain('/home');
   });

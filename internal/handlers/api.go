@@ -15,9 +15,9 @@ import (
 
 	"classgo/internal/database"
 	"classgo/internal/datastore"
-	"classgo/internal/memos"
 	"classgo/internal/models"
 	"classgo/internal/scheduling"
+	"classgo/internal/users"
 )
 
 func (a *App) HandleStudentSearch(w http.ResponseWriter, r *http.Request) {
@@ -335,15 +335,17 @@ func (a *App) HandleExport(w http.ResponseWriter, r *http.Request) {
 	var rows *sql.Rows
 	var err error
 
+	studentQuery := `SELECT student_id, student_name, 'student' AS user_type, device_type, check_in_time, check_out_time FROM attendance`
+	teacherQuery := `SELECT teacher_id, teacher_name, 'teacher' AS user_type, device_type, check_in_time, check_out_time FROM teacher_attendance`
 	if from != "" && to != "" {
+		studentQuery += " WHERE date(check_in_time) BETWEEN ? AND ?"
+		teacherQuery += " WHERE date(check_in_time) BETWEEN ? AND ?"
 		rows, err = a.DB.Query(
-			"SELECT student_id, student_name, device_type, check_in_time, check_out_time FROM attendance WHERE date(check_in_time) BETWEEN ? AND ? ORDER BY check_in_time DESC",
-			from, to,
+			studentQuery+" UNION ALL "+teacherQuery+" ORDER BY check_in_time DESC",
+			from, to, from, to,
 		)
 	} else {
-		rows, err = a.DB.Query(
-			"SELECT student_id, student_name, device_type, check_in_time, check_out_time FROM attendance ORDER BY check_in_time DESC",
-		)
+		rows, err = a.DB.Query(studentQuery + " UNION ALL " + teacherQuery + " ORDER BY check_in_time DESC")
 	}
 	if err != nil {
 		http.Error(w, "Database error", http.StatusInternalServerError)
@@ -356,12 +358,12 @@ func (a *App) HandleExport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
 
 	writer := csv.NewWriter(w)
-	writer.Write([]string{"Student ID", "Student Name", "Device Type", "Check In", "Check Out", "Duration"})
+	writer.Write([]string{"ID", "Name", "Type", "Device Type", "Check In", "Check Out", "Duration"})
 
 	for rows.Next() {
-		var studentID, studentName, deviceType, checkIn string
+		var entityID, entityName, userType, deviceType, checkIn string
 		var checkOut sql.NullString
-		if err := rows.Scan(&studentID, &studentName, &deviceType, &checkIn, &checkOut); err != nil {
+		if err := rows.Scan(&entityID, &entityName, &userType, &deviceType, &checkIn, &checkOut); err != nil {
 			continue
 		}
 		inTime, _ := models.ParseTimestamp(checkIn)
@@ -373,7 +375,7 @@ func (a *App) HandleExport(w http.ResponseWriter, r *http.Request) {
 			checkOutFmt = outTime.Format("2006-01-02 3:04 PM")
 			durationStr = models.FormatDuration(outTime.Sub(inTime))
 		}
-		writer.Write([]string{studentID, studentName, deviceType, checkInFmt, checkOutFmt, durationStr})
+		writer.Write([]string{entityID, entityName, userType, deviceType, checkInFmt, checkOutFmt, durationStr})
 	}
 	writer.Flush()
 }
@@ -408,10 +410,11 @@ func (a *App) HandleDataCRUD(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Action string         `json:"action"` // "save" or "delete"
-		Type   string         `json:"type"`   // "students", "parents", etc.
-		ID     string         `json:"id"`     // for delete
-		Data   map[string]any `json:"data"`   // for save
+		Action     string         `json:"action"`      // "save" or "delete"
+		Type       string         `json:"type"`        // "students", "parents", etc.
+		ID         string         `json:"id"`          // for delete
+		OriginalID string         `json:"original_id"` // for save: empty=create, non-empty=edit
+		Data       map[string]any `json:"data"`        // for save
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid request"})
@@ -434,6 +437,19 @@ func (a *App) HandleDataCRUD(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown type"})
 			return
 		}
+		// Capture email BEFORE soft-delete so we can revoke the
+		// outpost grant. Best-effort — looking up the row after
+		// delete=1 still works thanks to soft-delete, but pre-fetching
+		// keeps the cloudbox revoke path uniform with the create path.
+		emailToRevoke := ""
+		if req.Type == "students" || req.Type == "parents" || req.Type == "teachers" {
+			var em string
+			_ = a.DB.QueryRow(
+				fmt.Sprintf("SELECT COALESCE(email,'') FROM %s WHERE id = ?", req.Type),
+				req.ID,
+			).Scan(&em)
+			emailToRevoke = em
+		}
 		deletedBy := sess.EntityID
 		if deletedBy == "" {
 			deletedBy = sess.Username
@@ -443,6 +459,11 @@ func (a *App) HandleDataCRUD(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database error"})
 			return
 		}
+		// Fire-and-forget revoke. No-op when outpost isn't wired or
+		// email was empty; failures don't block the delete response.
+		if emailToRevoke != "" {
+			a.ProvisionRemoveUser(emailToRevoke)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "save":
@@ -450,9 +471,47 @@ func (a *App) HandleDataCRUD(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Data is required"})
 			return
 		}
+		saveTables := map[string]bool{"students": true, "parents": true, "teachers": true, "rooms": true, "schedules": true}
+		if !saveTables[req.Type] {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown type"})
+			return
+		}
+		newID := getString(req.Data, "id")
+		if newID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "ID is required"})
+			return
+		}
+		if req.OriginalID != "" && req.OriginalID != newID {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Cannot change record ID"})
+			return
+		}
+		if req.OriginalID == "" {
+			var n int
+			if err := a.DB.QueryRow("SELECT COUNT(*) FROM "+req.Type+" WHERE id = ?", newID).Scan(&n); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database error"})
+				return
+			}
+			if n > 0 {
+				writeJSON(w, http.StatusConflict, map[string]any{
+					"ok":    false,
+					"error": fmt.Sprintf("ID %q already exists. Please use a different ID.", newID),
+				})
+				return
+			}
+		}
 		if err := a.saveEntity(req.Type, req.Data); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 			return
+		}
+		// Bottom-up provisioning: push the new/edited identity to
+		// outpost so cloudbox can offer the tile to the granted email.
+		// Only relevant for entity types that correspond to users
+		// (students/parents/teachers); rooms and schedules have no
+		// associated cloudbox identity.
+		if req.Type == "students" || req.Type == "parents" || req.Type == "teachers" {
+			email := getString(req.Data, "email")
+			name := strings.TrimSpace(getString(req.Data, "first_name") + " " + getString(req.Data, "last_name"))
+			a.ProvisionUser(email, name, "user")
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 
@@ -748,14 +807,10 @@ func boolStr(b bool) string {
 	return "no"
 }
 
-// HandlePasswordReset creates/resets a Memos user account for a student/parent/teacher.
+// HandlePasswordReset creates or resets a local user account for a student/parent/teacher.
 func (a *App) HandlePasswordReset(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if a.MemosStore == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Memos not configured"})
 		return
 	}
 
@@ -809,12 +864,12 @@ func (a *App) HandlePasswordReset(w http.ResponseWriter, r *http.Request) {
 	nickname := firstName + " " + lastName
 
 	// Try to create or find existing user, then reset password
-	if _, err := memos.EnsureUser(a.MemosStore, username, nickname, email, req.Password); err != nil {
+	if _, err := users.Ensure(a.DB, username, nickname, email, req.Password); err != nil {
 		// User might already exist — try resetting password directly
-		log.Printf("EnsureUser for %q: %v (will try password reset)", username, err)
+		log.Printf("Ensure user for %q: %v (will try password reset)", username, err)
 	}
 
-	if err := memos.ResetPassword(a.MemosStore, username, req.Password); err != nil {
+	if err := users.ResetPassword(a.DB, username, req.Password); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": fmt.Sprintf("Password reset failed: %v", err)})
 		return
 	}

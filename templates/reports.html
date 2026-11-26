@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <base href="{{.BasePath}}/">
+    <base href="{{.BasePrefix}}">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{.AppName}} - Reports</title>
@@ -420,7 +420,7 @@
         const type = document.getElementById('report-select').value;
 
         try {
-            const resp = await fetch('/api/v1/reports/subscriptions', {
+            const resp = await fetch('api/v1/reports/subscriptions', {
                 method: 'POST',
                 headers: {'Content-Type':'application/json'},
                 body: JSON.stringify({report_type: type, frequency: freq, day_of_week: day, channel: 'email'})
@@ -436,7 +436,7 @@
 
     async function loadSubscriptions() {
         try {
-            const resp = await fetch('/api/v1/reports/subscriptions');
+            const resp = await fetch('api/v1/reports/subscriptions');
             if (!resp.ok) return;
             const subs = await resp.json();
             const el = document.getElementById('subscriptions-list');
@@ -469,7 +469,7 @@
     }
 
     async function toggleSub(id, active, freq, day, channel) {
-        await fetch('/api/v1/reports/subscriptions', {
+        await fetch('api/v1/reports/subscriptions', {
             method: 'PUT',
             headers: {'Content-Type':'application/json'},
             body: JSON.stringify({id, active, frequency: freq, day_of_week: day, channel})

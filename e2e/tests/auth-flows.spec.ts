@@ -1,6 +1,6 @@
 import { test, expect } from '../fixtures/auth.js';
 import { hasAdminAuth } from '../fixtures/auth.js';
-import { userLogin, adminLogin } from '../helpers/api.js';
+import { userLogin, adminLogin, loginEmailFor } from '../helpers/api.js';
 
 function getAdminCookie(adminPage: import('@playwright/test').Page): Promise<string> {
   return adminPage.context().cookies().then(cookies => {
@@ -63,11 +63,12 @@ test.describe('User login API', () => {
   test('login rejects wrong password', async () => {
     // Ensure account exists first
     await userLogin(STUDENT_ID, PASSWORD);
+    const email = await loginEmailFor(STUDENT_ID);
 
     const res = await fetch(`${BASE_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: STUDENT_ID, password: 'wrongpassword', action: 'login' }),
+      body: JSON.stringify({ email, password: 'wrongpassword', action: 'login' }),
       redirect: 'manual',
     });
     const data = await res.json();
@@ -79,7 +80,7 @@ test.describe('User login API', () => {
     const res = await fetch(`${BASE_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: '', password: '', action: 'login' }),
+      body: JSON.stringify({ email: '', password: '', action: 'login' }),
     });
     const data = await res.json();
     expect(data.ok).toBe(false);
@@ -88,11 +89,12 @@ test.describe('User login API', () => {
   test('check action detects existing account', async () => {
     // Ensure account exists
     await userLogin(STUDENT_ID, PASSWORD);
+    const email = await loginEmailFor(STUDENT_ID);
 
     const res = await fetch(`${BASE_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: STUDENT_ID, action: 'check' }),
+      body: JSON.stringify({ email, action: 'check' }),
     });
     const data = await res.json();
     expect(data.ok).toBe(true);
@@ -100,25 +102,26 @@ test.describe('User login API', () => {
   });
 
   test('setup rejects short password', async () => {
+    // Length is validated before email resolution, so any non-empty email works.
     const res = await fetch(`${BASE_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'S008', password: 'ab', action: 'setup' }),
+      body: JSON.stringify({ email: 's008@e2e.test', password: 'ab', action: 'setup' }),
     });
     const data = await res.json();
     expect(data.ok).toBe(false);
     expect(data.error).toContain('at least 4');
   });
 
-  test('setup rejects unknown entity', async () => {
+  test('setup rejects unknown email', async () => {
     const res = await fetch(`${BASE_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'S999', password: 'test1234', action: 'setup' }),
+      body: JSON.stringify({ email: 'nobody-unknown-xyz@e2e.test', password: 'test1234', action: 'setup' }),
     });
     const data = await res.json();
     expect(data.ok).toBe(false);
-    expect(data.error).toContain('not found');
+    expect(data.error).toContain('not available');
   });
 });
 
@@ -138,12 +141,12 @@ test.describe('Signup flow', () => {
       body: JSON.stringify({
         first_name: uniqueName,
         last_name: 'Signup',
+        email: `${uniqueName.toLowerCase()}@e2e.test`,
         password: 'test1234',
         action: 'signup',
       }),
     });
     const data = await res.json();
-    // Signup may fail if Memos store isn't fully configured, so check gracefully
     if (data.ok) {
       expect(data.redirect).toBe('/profile');
     } else {
@@ -174,6 +177,7 @@ test.describe('Signup flow', () => {
       body: JSON.stringify({
         first_name: 'Test',
         last_name: 'Short',
+        email: 'test-short@e2e.test',
         password: 'ab',
         action: 'signup',
       }),
@@ -184,13 +188,16 @@ test.describe('Signup flow', () => {
   });
 
   test('signup rejects duplicate account', async () => {
-    // Alice Wang (S001) already has an account
+    // Alice Wang (S001) already has an account once she's logged in once.
+    await userLogin(STUDENT_ID, PASSWORD);
+    const email = await loginEmailFor(STUDENT_ID);
     const res = await fetch(`${BASE_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         first_name: 'Alice',
         last_name: 'Wang',
+        email,
         password: 'newpass1234',
         action: 'signup',
       }),
@@ -221,7 +228,9 @@ test.describe('Admin login', () => {
     });
     const data = await res.json();
     expect(data.ok).toBe(false);
-    expect(data.error).toContain('Invalid credentials');
+    // A non-admin username is rejected as unauthorized before any password
+    // check (email-aliased admin login, commit 687fc70).
+    expect(data.error).toContain('not authorized as administrator');
   });
 
   test('admin login rejects empty fields via API', async () => {
@@ -297,15 +306,14 @@ test.describe('Logout', () => {
 
 test.describe('Browser login flow', () => {
 
-  // Helper: perform browser-based login via the entry page UI
-  async function browserLogin(page: import('@playwright/test').Page, searchName: string, password: string) {
+  // Helper: perform browser-based login via the entry page UI. Login is now
+  // email-keyed: type the email, the check fires on input to reveal the
+  // password section, then submit.
+  async function browserLogin(page: import('@playwright/test').Page, email: string, password: string) {
     await page.goto(`${BASE_URL}/?mode=login`);
-    const searchInput = page.locator('#user-search');
-    await searchInput.fill(searchName);
-    // Wait for search results to appear (200ms debounce + network)
-    await page.locator('#user-results li').first().waitFor({ state: 'visible' });
-    await page.locator('#user-results li').first().click();
-    // Wait for password section to appear (after check API call)
+    await page.locator('#user-email').fill(email);
+    // Trigger the on-input check that reveals the password section.
+    await page.locator('#user-email').blur();
     await page.locator('#password-section').waitFor({ state: 'visible' });
     await page.locator('#user-password').fill(password);
     await page.locator('#login-btn').click();
@@ -317,7 +325,7 @@ test.describe('Browser login flow', () => {
     await userLogin(STUDENT_ID, PASSWORD);
     await resetPassword(adminCookie, 'students', STUDENT_ID, PASSWORD);
 
-    await browserLogin(page, 'Alice', PASSWORD);
+    await browserLogin(page, await loginEmailFor(STUDENT_ID), PASSWORD);
     await page.waitForURL('**/home');
     expect(page.url()).toContain('/home');
   });
@@ -327,7 +335,7 @@ test.describe('Browser login flow', () => {
     await userLogin(PARENT_ID, PASSWORD);
     await resetPassword(adminCookie, 'parents', PARENT_ID, PASSWORD);
 
-    await browserLogin(page, 'Wei', PASSWORD);
+    await browserLogin(page, await loginEmailFor(PARENT_ID), PASSWORD);
     await page.waitForURL('**/home');
     await expect(page.locator('header')).toContainText('parent');
   });
@@ -337,7 +345,7 @@ test.describe('Browser login flow', () => {
     await userLogin(TEACHER_ID, PASSWORD);
     await resetPassword(adminCookie, 'teachers', TEACHER_ID, PASSWORD);
 
-    await browserLogin(page, 'Sarah', PASSWORD);
+    await browserLogin(page, await loginEmailFor(TEACHER_ID), PASSWORD);
     await page.waitForURL('**/home');
     await expect(page.locator('header')).toContainText('teacher');
   });

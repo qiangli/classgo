@@ -11,9 +11,17 @@ import (
 
 const (
 	SessionCookie  = "classgo_session"
+	LogoutCookie   = "classgo_logout"
 	SessionMaxAge  = 8 * time.Hour
 	LoginPath      = "/login"
 	AdminLoginPath = "/admin/login"
+
+	// LogoutSuppressSeconds is how long, after a logout, cloud SSO auto-mint
+	// is suppressed so the post-logout redirect chain settles on the login
+	// form instead of being instantly re-authenticated by the trusted
+	// headers. Kept short: a deliberate re-login round-trips through cloudbox
+	// (far longer than this), so the window is invisible in practice.
+	LogoutSuppressSeconds = 10
 )
 
 // Identity represents a single authenticated user within a session.
@@ -234,6 +242,27 @@ func ClearSessionCookie(w http.ResponseWriter) {
 		MaxAge:   -1,
 		HttpOnly: true,
 	})
+}
+
+// SetLogoutCookie marks the browser as having just logged out, so cloud SSO
+// auto-mint is suppressed for a short window (otherwise the next request would
+// immediately re-authenticate via the trusted headers and undo the logout).
+func SetLogoutCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     LogoutCookie,
+		Value:    "1",
+		Path:     "/",
+		MaxAge:   LogoutSuppressSeconds,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// LogoutRequested reports whether the browser carries the short-lived
+// logout-suppression marker set by SetLogoutCookie.
+func LogoutRequested(r *http.Request) bool {
+	c, err := r.Cookie(LogoutCookie)
+	return err == nil && c.Value != ""
 }
 
 // GetSessionToken extracts the session token from the request cookie.

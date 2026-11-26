@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures/auth.js';
 import { hasAdminAuth } from '../fixtures/auth.js';
+import { userLogin, loginEmailFor } from '../helpers/api.js';
 
 const BASE_URL = 'http://localhost:9090';
 
@@ -104,10 +105,11 @@ test.describe('Admin edit student', () => {
       data: { id: studentId, first_name: 'EditMe', last_name: 'Student', grade: '7' },
     });
 
-    // Update
+    // Update (original_id marks an edit; without it the API treats it as a create → 409)
     const { data } = await dataCRUD(cookie, {
       action: 'save',
       type: 'students',
+      original_id: studentId,
       data: { id: studentId, first_name: 'Edited', last_name: 'Student', grade: '9', school: 'Updated School' },
     });
     expect(data.ok).toBe(true);
@@ -211,10 +213,11 @@ test.describe('Admin edit parent', () => {
       data: { id: parentId, first_name: 'EditParent', last_name: 'Before', email: 'before@test.com' },
     });
 
-    // Update
+    // Update (original_id marks an edit; without it the API treats it as a create → 409)
     const { data } = await dataCRUD(cookie, {
       action: 'save',
       type: 'parents',
+      original_id: parentId,
       data: {
         id: parentId,
         first_name: 'EditParent',
@@ -305,10 +308,11 @@ test.describe('Admin edit teacher', () => {
       data: { id: teacherId, first_name: 'EditTeacher', last_name: 'Before', subjects: 'Math' },
     });
 
-    // Update
+    // Update (original_id marks an edit; without it the API treats it as a create → 409)
     const { data } = await dataCRUD(cookie, {
       action: 'save',
       type: 'teachers',
+      original_id: teacherId,
       data: {
         id: teacherId,
         first_name: 'EditTeacher',
@@ -456,6 +460,10 @@ test.describe('Admin password reset for all entity types', () => {
     const cookie = await getAdminCookie(adminPage);
     const newPass = `reset-${Date.now() % 10000}`;
 
+    // Ensure S006 has an account + resolvable email (login is email-keyed).
+    await userLogin('S006', 'test1234');
+    const email = await loginEmailFor('S006');
+
     // Reset S006's password
     const resetRes = await fetch(`${BASE_URL}/api/v1/password-reset`, {
       method: 'POST',
@@ -464,11 +472,11 @@ test.describe('Admin password reset for all entity types', () => {
     });
     expect((await resetRes.json()).ok).toBe(true);
 
-    // Login with new password
+    // Login with new password (by email)
     const loginRes = await fetch(`${BASE_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'S006', password: newPass, action: 'login' }),
+      body: JSON.stringify({ email, password: newPass, action: 'login' }),
       redirect: 'manual',
     });
     const loginData = await loginRes.json();

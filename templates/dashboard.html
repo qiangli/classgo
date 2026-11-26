@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <base href="{{.BasePath}}/">
+    <base href="{{.BasePrefix}}">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{.AppName}} - Dashboard</title>
@@ -49,7 +49,9 @@
     <!-- Top Header -->
     <header class="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 h-14 flex items-center justify-between px-5 sticky top-0 z-20">
         <div class="flex items-center gap-3">
-            <img src="static/lern.png" alt="{{.AppName}}" class="h-9 max-w-[200px] object-contain">
+            <a href="home" title="Home" class="hover:opacity-80 transition-opacity">
+                <img src="static/lern.png" alt="{{.AppName}}" class="h-9 max-w-[200px] object-contain">
+            </a>
         </div>
         <div class="flex items-center gap-2">
             {{template "account-switcher" .}}
@@ -66,6 +68,14 @@
         <div class="mb-4"></div>
 
         <div class="flex flex-col gap-1 w-full flex-1">
+            <!-- Home (back to apps dashboard) -->
+            <a href="home" id="nav-home" class="sidebar-item flex flex-col items-center py-3 px-1 text-indigo-200 cursor-pointer rounded-r-lg" title="Home">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+                <span class="text-[10px] mt-1 leading-tight text-center">Home</span>
+            </a>
+
+            <div class="border-t border-indigo-500 mx-3 my-2"></div>
+
             <!-- Tasks (all roles) -->
             <div onclick="navigate('tasks')" id="nav-tasks" class="sidebar-item flex flex-col items-center py-3 px-1 text-indigo-200 cursor-pointer rounded-r-lg" title="Tasks">
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -102,10 +112,6 @@
             <a href="reports" class="sidebar-item flex flex-col items-center py-3 px-1 text-indigo-200 cursor-pointer rounded-r-lg" title="Reports">
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 <span class="text-[10px] mt-1 leading-tight text-center">Reports</span>
-            </a>
-            <a href="home" class="sidebar-item flex flex-col items-center py-3 px-1 text-indigo-300 cursor-pointer rounded-r-lg" title="Back to Home">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
-                <span class="text-[10px] mt-1 leading-tight text-center">Home</span>
             </a>
         </div>
     </nav>
@@ -488,7 +494,7 @@
 
         function navigate(section) {
             currentSection = section;
-            history.replaceState(null, '', '#' + section);
+            history.replaceState(null, '', location.pathname + '#' + section);
             sections.forEach(s => {
                 const el = document.getElementById('section-' + s);
                 if (el) el.classList.toggle('hidden', s !== section);
@@ -507,7 +513,7 @@
             if (section === 'classes') loadClasses();
             if (section === 'students') loadStudents();
             if (section === 'progress') loadProgress();
-            history.replaceState(null, '', '#' + section);
+            history.replaceState(null, '', location.pathname + '#' + section);
         }
 
         // ==================== TASK LIST + CALENDAR ====================
@@ -616,7 +622,7 @@
             const sid = getSelectedStudentID();
             if (!sid) return;
             try {
-                const res = await fetch('/api/dashboard/all-tasks?student_id=' + encodeURIComponent(sid));
+                const res = await fetch('api/dashboard/all-tasks?student_id=' + encodeURIComponent(sid));
                 allTasks = await res.json();
                 renderTaskList();
                 if (taskView === 'calendar') renderCalendar();
@@ -631,11 +637,11 @@
 
             // Global items
             for (const g of (allTasks.global_items || [])) {
-                items.push({ scope: 'global', task_type: g.type || 'todo', id: g.id, name: g.name, notes: g.notes, priority: g.priority, end_date: g.end_date, recurrence: g.recurrence, category: g.category, owner: 'admin', completed: false });
+                items.push({ scope: 'global', task_type: g.type || 'todo', id: g.id, name: g.name, notes: g.notes, priority: g.priority, start_date: g.start_date, end_date: g.end_date, recurrence: g.recurrence, category: g.category, active: g.active, owner: 'admin', completed: false });
             }
             // Student items
             for (const s of (allTasks.student_items || [])) {
-                items.push({ scope: 'personal', task_type: s.type || 'task', id: s.id, name: s.name, notes: s.notes, priority: s.priority, end_date: s.end_date, recurrence: s.recurrence, category: s.category, owner: s.created_by, owner_type: s.owner_type, completed: s.completed, completed_by: s.completed_by });
+                items.push({ scope: 'personal', task_type: s.type || 'task', id: s.id, name: s.name, notes: s.notes, priority: s.priority, start_date: s.start_date, end_date: s.end_date, recurrence: s.recurrence, category: s.category, active: s.active, owner: s.created_by, owner_type: s.owner_type, completed: s.completed, completed_at: s.completed_at, completed_by: s.completed_by });
             }
 
             // Apply time filter
@@ -722,10 +728,12 @@
                                 ${overdue ? '<span class="text-xs text-red-500 font-medium">OVERDUE</span>' : ''}
                             </div>
                             ${it.notes ? `<p class="text-sm text-gray-500 mt-1">${esc(it.notes)}</p>` : ''}
-                            <div class="flex items-center gap-3 mt-1 text-xs text-gray-400">
-                                ${it.end_date ? `<span>Ends: ${it.end_date}</span>` : ''}
+                            <div class="flex items-center gap-3 mt-1 text-xs text-gray-400 flex-wrap">
+                                ${it.start_date ? `<span>Starts: ${esc(it.start_date.slice(0,10))}</span>` : ''}
+                                ${it.end_date ? `<span>Ends: ${esc(it.end_date.slice(0,10))}</span>` : ''}
                                 <span class="px-1.5 py-0.5 rounded ${it.scope === 'global' ? 'bg-indigo-50 text-indigo-500 dark:bg-indigo-900/30 dark:text-indigo-400' : 'bg-purple-50 text-purple-500 dark:bg-purple-900/30 dark:text-purple-400'}">${it.scope === 'global' ? 'Global' : it.owner_type || 'custom'}</span>
-                                ${it.completed && it.completed_by ? `<span class="text-green-600 dark:text-green-400">Completed by ${esc(it.completed_by)}</span>` : ''}
+                                ${it.active === false ? '<span class="px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 dark:bg-gray-700">Inactive</span>' : ''}
+                                ${it.completed && it.completed_by ? `<span class="text-green-600 dark:text-green-400">Completed by ${esc(it.completed_by)}${it.completed_at ? ' · ' + esc(it.completed_at.replace('T', ' ').slice(0,16)) : ''}</span>` : ''}
                             </div>
                         </div>
                         ${canDelete ? `<button onclick="deleteTask(${it.id})" class="text-gray-300 hover:text-red-500 dark:text-gray-500 dark:hover:text-red-400 transition" title="Delete">
@@ -817,7 +825,7 @@
         // ==================== TASK CRUD ====================
         async function toggleComplete(id, complete) {
             try {
-                await fetch('/api/tracker/complete', {
+                await fetch('api/tracker/complete', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ id, complete, entity_id: entityID })
@@ -829,7 +837,7 @@
         async function deleteTask(id) {
             if (!await showConfirm('Delete this task?')) return;
             try {
-                await fetch('/api/tracker/student-items/delete', {
+                await fetch('api/tracker/student-items/delete', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ id })
@@ -896,7 +904,7 @@
             };
 
             try {
-                await fetch('/api/tracker/student-items', {
+                await fetch('api/tracker/student-items', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(item)
@@ -928,7 +936,7 @@
 
         async function loadClasses() {
             try {
-                let url = '/api/dashboard/classes';
+                let url = 'api/dashboard/classes';
                 if (userType === 'parent') {
                     const sel = document.getElementById('classes-child-filter');
                     if (sel && sel.value) url += '?student_id=' + encodeURIComponent(sel.value);
@@ -1027,7 +1035,7 @@
                 : entityID;
             if (!studentId) { showToast('Please select a child first', 'error'); return; }
             try {
-                const res = await fetch('/api/dashboard/enroll', {
+                const res = await fetch('api/dashboard/enroll', {
                     method: 'POST', headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ schedule_id: scheduleId, student_id: studentId })
                 });
@@ -1043,7 +1051,7 @@
                 : entityID;
             if (!studentId) { showToast('Please select a child first', 'error'); return; }
             try {
-                const res = await fetch('/api/dashboard/unenroll', {
+                const res = await fetch('api/dashboard/unenroll', {
                     method: 'POST', headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ schedule_id: scheduleId, student_id: studentId })
                 });
@@ -1056,7 +1064,7 @@
         // ---- Teacher schedule management ----
         async function openScheduleModal(classObj) {
             if (!classRooms.length) {
-                try { classRooms = await (await fetch('/api/dashboard/rooms')).json(); } catch(e) { classRooms = []; }
+                try { classRooms = await (await fetch('api/dashboard/rooms')).json(); } catch(e) { classRooms = []; }
             }
             const isEdit = !!classObj;
             const c = classObj || {};
@@ -1149,7 +1157,7 @@
                 showToast('Day, start time, and end time are required', 'error'); return;
             }
             try {
-                const res = await fetch('/api/dashboard/schedule', {
+                const res = await fetch('api/dashboard/schedule', {
                     method: 'POST', headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(data)
                 });
@@ -1162,7 +1170,7 @@
         async function deleteSchedule(id) {
             if (!confirm('Delete this class?')) return;
             try {
-                const res = await fetch('/api/dashboard/schedule/delete', {
+                const res = await fetch('api/dashboard/schedule/delete', {
                     method: 'POST', headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ id })
                 });
@@ -1193,7 +1201,7 @@
             if (!query || query.length < 2) { resultsDiv.classList.add('hidden'); return; }
             schedSearchTimeout = setTimeout(async () => {
                 try {
-                    const res = await fetch('/api/students/search?q=' + encodeURIComponent(query));
+                    const res = await fetch('api/students/search?q=' + encodeURIComponent(query));
                     const students = await res.json();
                     const selectedIds = getSchedSelectedIds();
                     const matches = (students || []).filter(s => !selectedIds.includes(s.id));
@@ -1234,7 +1242,7 @@
         // ==================== STUDENTS (teacher) ====================
         async function loadStudents() {
             try {
-                const res = await fetch('/api/dashboard/my-students');
+                const res = await fetch('api/dashboard/my-students');
                 const students = await res.json();
                 const container = document.getElementById('students-container');
                 if (!students || students.length === 0) {
@@ -1303,7 +1311,7 @@
                 if (!q || q.length < 2) { document.getElementById('bulk-student-results').classList.add('hidden'); return; }
                 bulkSearchTimeout = setTimeout(async () => {
                     try {
-                        const res = await fetch('/api/students/search?q=' + encodeURIComponent(q));
+                        const res = await fetch('api/students/search?q=' + encodeURIComponent(q));
                         const students = await res.json();
                         const div = document.getElementById('bulk-student-results');
                         if (!students.length) { div.classList.add('hidden'); return; }
@@ -1355,7 +1363,7 @@
             const scheduleID = document.getElementById('bulk-class').value;
             if (studentIDs.length === 0 && !scheduleID) { showToast('Select at least one student or a class', 'error'); return; }
             try {
-                await fetch('/api/dashboard/bulk-assign', {
+                await fetch('api/dashboard/bulk-assign', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({
@@ -1382,7 +1390,7 @@
         async function loadProgress() {
             const start = document.getElementById('progress-start').value;
             const end = document.getElementById('progress-end').value;
-            let url = '/api/dashboard/progress';
+            let url = 'api/dashboard/progress';
             const params = [];
             if (start) params.push('start_date=' + start);
             if (end) params.push('end_date=' + end);
@@ -1420,7 +1428,7 @@
 
         async function loadMyItems() {
             try {
-                const res = await fetch('/api/dashboard/teacher-items');
+                const res = await fetch('api/dashboard/teacher-items');
                 myItems = await res.json();
                 renderMyItems();
             } catch(e) { console.error('Failed to load my items:', e); }
@@ -1492,7 +1500,7 @@
         async function deleteMyItem(id) {
             if (!await showConfirm('Delete this item?')) return;
             try {
-                await fetch('/api/tracker/student-items/delete', {
+                await fetch('api/tracker/student-items/delete', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ id })
@@ -1530,7 +1538,7 @@
             if (studentIDs.length === 0) { showToast('Select at least one student', 'error'); return; }
 
             try {
-                const res = await fetch('/api/dashboard/assign-library-item', {
+                const res = await fetch('api/dashboard/assign-library-item', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ item_id: itemId, student_ids: studentIDs })
@@ -1558,7 +1566,7 @@
             // Load student list for teacher/parent
             if (userType === 'teacher' || userType === 'parent') {
                 try {
-                    const res = await fetch('/api/dashboard/my-students');
+                    const res = await fetch('api/dashboard/my-students');
                     myStudents = await res.json();
                     const sel = document.getElementById('task-student-filter');
                     if (sel && myStudents && myStudents.length > 0) {

@@ -1,41 +1,46 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"embed"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"classgo/internal/auth"
 	"classgo/internal/backup"
-	"classgo/internal/cloudsync"
 	"classgo/internal/database"
 	"classgo/internal/datastore"
 	"classgo/internal/handlers"
-	"classgo/internal/memos"
 	"classgo/internal/models"
 	"classgo/internal/reports"
 	"classgo/internal/scheduler"
-	"classgo/internal/tunnel"
 
 	"github.com/go-co-op/gocron/v2"
-
-	memosprofile "classgo/memos/lib/profile"
-	memosserver "classgo/memos/server"
-	memosstore "classgo/memos/store"
-	memossqlite "classgo/memos/store/db/sqlite"
 )
+
+// Templates and static assets are embedded into the binary so a deploy is a
+// single self-contained exe — no separate templates/ or static/ dir to drift
+// out of sync with the code (the cause of "old UI, new binary" mismatches).
+//
+//go:embed templates/*.html
+var templatesFS embed.FS
+
+//go:embed static
+var staticFS embed.FS
 
 // defaultHomeDir returns the default ClassGo home directory (~/.classgo).
 func defaultHomeDir() string {
@@ -44,6 +49,21 @@ func defaultHomeDir() string {
 		return ".classgo"
 	}
 	return filepath.Join(home, ".classgo")
+}
+
+// loadedConfigPath remembers the on-disk path that loadConfig read
+// from (or initHomeDir created), so saveConfig can round-trip back to
+// the same file instead of clobbering a hardcoded "./config.json".
+// Empty means no file was found / created (first-run-before-init).
+var loadedConfigPath string
+
+// parseConfigInto unmarshals config JSON into cfg, tolerating a leading UTF-8
+// BOM (Windows editors such as Notepad prepend one). Without the strip,
+// encoding/json rejects the whole file and the caller silently loses every
+// configured field.
+func parseConfigInto(data []byte, cfg *models.Config) error {
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	return json.Unmarshal(data, cfg)
 }
 
 func loadConfig() models.Config {
@@ -74,7 +94,17 @@ func loadConfig() models.Config {
 
 	if configPath != "" {
 		if data, err := os.ReadFile(configPath); err == nil {
-			json.Unmarshal(data, &cfg)
+			// Only treat the file as the live config if it actually parses.
+			// A parse error (e.g. a UTF-8 BOM that Windows editors prepend)
+			// must not be swallowed: that would silently drop the
+			// administrators list and outpost.sso_secret and fall back to
+			// defaults. Log loudly and leave loadedConfigPath unset so a
+			// later saveConfig won't clobber the operator's file.
+			if err := parseConfigInto(data, &cfg); err != nil {
+				log.Printf("WARN: failed to parse %s: %v — using defaults", configPath, err)
+			} else {
+				loadedConfigPath = configPath
+			}
 		}
 	}
 
@@ -163,6 +193,7 @@ func initHomeDir(homeDir string, cfg *models.Config) {
 	if err == nil {
 		configPath := filepath.Join(homeDir, "config.json")
 		os.WriteFile(configPath, data, 0644)
+		loadedConfigPath = configPath
 		log.Printf("Created default config: %s", configPath)
 	}
 
@@ -178,7 +209,6 @@ var rebuildDB bool
 
 func main() {
 	cfg := loadConfig()
-	ctx := context.Background()
 
 	// Ensure data directory exists
 	os.MkdirAll(cfg.DataDir, 0755)
@@ -199,6 +229,17 @@ func main() {
 		log.Fatal("Failed to initialize database schema:", err)
 	}
 	database.SeedSampleData(db)
+
+	// One-shot import of credentials from a legacy embedded-Memos store, if
+	// one is still on disk. Idempotent and non-destructive. Safe to remove
+	// in a future release once all deployments have started at least once
+	// on this binary.
+	legacyMemosDB := filepath.Join(cfg.DataDir, "memos", "memos_prod.db")
+	if n, err := database.MigrateUsersFromMemos(db, legacyMemosDB); err != nil {
+		log.Printf("Warning: legacy user migration failed: %v", err)
+	} else if n > 0 {
+		log.Printf("Migrated %d user credential(s) from legacy Memos store", n)
+	}
 
 	// Auto-restore from latest backup only if DB appears to have lost data
 	backupDir := cfg.BackupDir
@@ -222,45 +263,10 @@ func main() {
 		}
 	}
 
-	// Initialize embedded Memos server
-	memosDataDir := filepath.Join(cfg.DataDir, "memos")
-	os.MkdirAll(memosDataDir, 0755)
-	memosDSN := filepath.Join(memosDataDir, "memos_prod.db")
+	// Memos integration removed — will revisit. Sources are preserved under
+	// memos/ and internal/memos/ but no longer wired into the running binary.
 
-	memosProfile := &memosprofile.Profile{
-		Data:    memosDataDir,
-		DSN:     memosDSN,
-		Driver:  "sqlite",
-		Version: "0.27.1",
-	}
-	if err := memosProfile.Validate(); err != nil {
-		log.Fatalf("Memos profile validation failed: %v", err)
-	}
-
-	memosDriver, err := memossqlite.NewDB(memosProfile)
-	if err != nil {
-		log.Fatalf("Failed to open Memos database: %v", err)
-	}
-
-	memosStoreInst := memosstore.New(memosDriver, memosProfile)
-	if err := memosStoreInst.Migrate(ctx); err != nil {
-		log.Fatalf("Failed to migrate Memos database: %v", err)
-	}
-
-	memosServer, err := memosserver.NewServer(ctx, memosProfile, memosStoreInst)
-	if err != nil {
-		log.Fatalf("Failed to create Memos server: %v", err)
-	}
-
-	// Initialize Memos syncer with direct store access
-	adminUserID, err := memos.EnsureAdminUser(memosStoreInst, "tutoros")
-	if err != nil {
-		log.Printf("Warning: could not ensure Memos admin user: %v", err)
-	}
-	memosClient := memos.NewClient(memosStoreInst, adminUserID)
-	memosSyncer := memos.NewSyncer(memosClient, db)
-
-	tmpl, err := template.ParseGlob("templates/*.html")
+	tmpl, err := template.ParseFS(templatesFS, "templates/*.html")
 	if err != nil {
 		log.Fatal("Failed to parse templates:", err)
 	}
@@ -275,28 +281,41 @@ func main() {
 		processUser = u.Username
 	}
 
+	// The login brute-force limiter is on by default. It can be disabled for
+	// automated test environments (where hundreds of legitimate logins from a
+	// single host would otherwise trip the per-IP lockout); production never
+	// sets this, so the protection stays on in real deployments.
+	var loginLimiter *handlers.LoginLimiter
+	if os.Getenv("CLASSGO_DISABLE_LOGIN_LIMITER") != "1" {
+		loginLimiter = handlers.NewLoginLimiter()
+	} else {
+		log.Printf("WARN: login brute-force limiter DISABLED via CLASSGO_DISABLE_LOGIN_LIMITER (test mode)")
+	}
+
 	app := &handlers.App{
 		DB:             db,
 		Tmpl:           tmpl,
 		AppName:        cfg.AppName,
 		DataDir:        cfg.DataDir,
 		PinMode:        pinMode,
-		MemosSyncer:    memosSyncer,
-		MemosStore:     memosStoreInst,
 		Sessions:       auth.NewSessionStore(),
 		RateLimiter:    handlers.NewRateLimiter(),
+		LoginLimiter:   loginLimiter,
 		Administrators: cfg.Administrators,
 		ProcessUser:    processUser,
-		CloudSync:      cfg.CloudSync,
+		Outpost:        cfg.Outpost,
+		ConfigPath:     loadedConfigPath,
 	}
 	app.SetRequirePIN(pinMode == "center")
 
 	mux := http.NewServeMux()
 
 	// Public routes — no authentication required
+	mux.HandleFunc("/api/version", handlers.NoCache(app.HandleVersion))
 	mux.HandleFunc("/", handlers.NoCache(app.HandleMobile))
 	mux.HandleFunc("/home", handlers.NoCache(app.HandleHome))
-	mux.HandleFunc("/kiosk", handlers.NoCache(app.HandleKiosk))
+	// LAN-only physical-presence surface — RequireLAN 404s cloud-tunnel callers.
+	mux.HandleFunc("/kiosk", handlers.NoCache(app.RequireLAN(app.HandleKiosk)))
 	mux.HandleFunc("/login", handlers.NoCache(app.HandleLogin))
 	mux.HandleFunc("/logout", handlers.NoCache(app.HandleLogout))
 	mux.HandleFunc("/api/login", handlers.NoCache(app.HandleLoginAPI))
@@ -307,17 +326,22 @@ func main() {
 	mux.HandleFunc("/api/users/search", handlers.NoCache(app.HandleUserSearch))
 	mux.HandleFunc("/api/settings", handlers.NoCache(app.HandleSettings))
 	mux.HandleFunc("/api/students/search", handlers.NoCache(app.HandleStudentSearch))
-	mux.HandleFunc("/api/checkin", handlers.NoCache(app.HandleCheckIn))
-	mux.HandleFunc("/api/checkout", handlers.NoCache(app.HandleCheckOut))
-	mux.HandleFunc("/api/status", handlers.NoCache(app.HandleStatus))
+	// Physical front-desk check-in surface — LAN-only (RequireLAN 404s cloud).
+	mux.HandleFunc("/api/checkin", handlers.NoCache(app.RequireLAN(app.HandleCheckIn)))
+	mux.HandleFunc("/api/checkout", handlers.NoCache(app.RequireLAN(app.HandleCheckOut)))
+	mux.HandleFunc("/api/status", handlers.NoCache(app.RequireLAN(app.HandleStatus)))
+	mux.HandleFunc("/api/teachers/search", handlers.NoCache(app.HandleTeacherSearch))
+	mux.HandleFunc("/api/teacher/checkin", handlers.NoCache(app.RequireLAN(app.HandleTeacherCheckIn)))
+	mux.HandleFunc("/api/teacher/checkout", handlers.NoCache(app.RequireLAN(app.HandleTeacherCheckOut)))
+	mux.HandleFunc("/api/teacher/status", handlers.NoCache(app.RequireLAN(app.HandleTeacherStatus)))
 	mux.HandleFunc("/api/tracker/due", handlers.NoCache(app.HandleTrackerDue))
 	mux.HandleFunc("/api/tracker/respond", handlers.NoCache(app.HandleTrackerRespond))
 	mux.HandleFunc("/api/tracker/student-items", handlers.NoCache(app.HandleStudentTrackerItems))
 	mux.HandleFunc("/api/tracker/student-items/delete", handlers.NoCache(app.HandleStudentTrackerItemDelete))
 	mux.HandleFunc("/api/tracker/complete", handlers.NoCache(app.HandleTrackerComplete))
 	mux.HandleFunc("/api/tracker/late-signoff", handlers.NoCache(app.RequireAuth(app.HandleLateSignoff)))
-	mux.HandleFunc("/api/student/pin/setup", handlers.NoCache(app.HandleStudentPINSetup))
-	mux.HandleFunc("/api/pin/check", handlers.NoCache(app.HandlePINCheck))
+	mux.HandleFunc("/api/student/pin/setup", handlers.NoCache(app.RequireLAN(app.HandleStudentPINSetup)))
+	mux.HandleFunc("/api/pin/check", handlers.NoCache(app.RequireLAN(app.HandlePINCheck)))
 
 	// Dashboard — require any authenticated user
 	mux.HandleFunc("/dashboard", handlers.NoCache(app.RequireAuth(app.HandleDashboard)))
@@ -358,6 +382,7 @@ func main() {
 	mux.HandleFunc("/api/admin/pin", handlers.NoCache(app.RequireAdminAPI(app.HandlePINChange)))
 	mux.HandleFunc("/api/attendees", handlers.NoCache(app.RequireAdminAPI(app.HandleAttendees)))
 	mux.HandleFunc("/api/attendees/metrics", handlers.NoCache(app.RequireAdminAPI(app.HandleAttendanceMetrics)))
+	mux.HandleFunc("/api/v1/attendance/edit", handlers.NoCache(app.RequireAdminAPI(app.HandleAttendanceEdit)))
 	mux.HandleFunc("/api/v1/schedule/today", handlers.NoCache(app.RequireAdminAPI(app.HandleScheduleToday)))
 	mux.HandleFunc("/api/v1/schedule/week", handlers.NoCache(app.RequireAdminAPI(app.HandleScheduleWeek)))
 	mux.HandleFunc("/api/v1/schedule/conflicts", handlers.NoCache(app.RequireAdminAPI(app.HandleScheduleConflicts)))
@@ -365,13 +390,18 @@ func main() {
 	mux.HandleFunc("/api/v1/import/upload", handlers.NoCache(app.RequireAdminAPI(app.HandleImportUpload)))
 	mux.HandleFunc("/api/v1/import/execute", handlers.NoCache(app.RequireAdminAPI(app.HandleImportExecute)))
 	mux.HandleFunc("/api/v1/data", handlers.NoCache(app.RequireAdminAPI(app.HandleDataCRUD)))
+	mux.HandleFunc("/api/v1/restore", handlers.NoCache(app.RequireSuperAdminAPI(app.HandleRestore)))
+	mux.HandleFunc("/api/v1/purge", handlers.NoCache(app.RequireSuperAdminAPI(app.HandlePurge)))
+	mux.HandleFunc("/api/v1/purge/bulk", handlers.NoCache(app.RequireSuperAdminAPI(app.HandlePurgeBulk)))
+	mux.HandleFunc("/api/v1/purge/preview", handlers.NoCache(app.RequireSuperAdminAPI(app.HandlePurgePreview)))
 	mux.HandleFunc("/api/v1/password-reset", handlers.NoCache(app.RequireAdminAPI(app.HandlePasswordReset)))
-	mux.HandleFunc("/api/v1/memos/sync", handlers.NoCache(app.RequireAdminAPI(app.HandleMemosSync)))
 	mux.HandleFunc("/api/v1/tracker/items", handlers.NoCache(app.RequireAdminAPI(app.HandleTrackerItems)))
 	mux.HandleFunc("/api/v1/tracker/field-values", handlers.NoCache(app.RequireAdminAPI(app.HandleStudentFieldValues)))
 	mux.HandleFunc("/api/v1/admin/progress-summary", handlers.NoCache(app.RequireAdminAPI(app.HandleAdminProgressSummary)))
 	mux.HandleFunc("/api/v1/tracker/items/delete", handlers.NoCache(app.RequireAdminAPI(app.HandleTrackerItemDelete)))
 	mux.HandleFunc("/api/v1/tracker/responses", handlers.NoCache(app.RequireAdminAPI(app.HandleTrackerResponses)))
+	mux.HandleFunc("/api/v1/tracker/override", handlers.NoCache(app.RequireAdminAPI(app.HandleAdminTaskOverride)))
+	mux.HandleFunc("/api/v1/admin/user-tasks", handlers.NoCache(app.RequireAdminAPI(app.HandleAdminUserTasks)))
 	mux.HandleFunc("/api/admin/pin/mode", handlers.NoCache(app.RequireAdminAPI(app.HandlePINModeChange)))
 	mux.HandleFunc("/api/v1/student/pin/reset", handlers.NoCache(app.RequireAdminAPI(app.HandleStudentPINReset)))
 	mux.HandleFunc("/api/v1/student/pin/require", handlers.NoCache(app.RequireAdminAPI(app.HandleStudentRequirePIN)))
@@ -393,20 +423,11 @@ func main() {
 	mux.HandleFunc("/api/v1/reports/data", handlers.NoCache(app.RequireAuth(app.HandleReportAPI)))
 	mux.HandleFunc("/api/v1/reports/subscriptions", handlers.NoCache(app.RequireAuth(app.HandleReportSubscriptions)))
 
-	// Memos — require any authenticated user (redirect to login)
-	mux.Handle("/memos/", handlers.NoCache(app.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		http.StripPrefix("/memos", memosServer.Handler()).ServeHTTP(w, r)
-	})))
-
-	// Proxy Memos static assets referenced without /memos/ prefix (hardcoded in Memos React SPA)
-	for _, asset := range []string{"/logo.webp", "/full-logo.webp", "/site.webmanifest", "/apple-touch-icon.png"} {
-		path := asset
-		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
-			memosServer.Handler().ServeHTTP(w, r)
-		})
+	staticSub, staticErr := fs.Sub(staticFS, "static")
+	if staticErr != nil {
+		log.Fatalf("static assets: %v", staticErr)
 	}
-
-	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
+	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticSub))))
 
 	ipURL := fmt.Sprintf("http://%s:%d", handlers.GetLocalIP(), cfg.Port)
 	mdnsURL := fmt.Sprintf("http://%s:%d", handlers.GetMDNSHostname(), cfg.Port)
@@ -422,15 +443,22 @@ func main() {
 	log.Printf("  Home:    %s/home", mdnsURL)
 	log.Printf("  PIN:     %s", pin)
 	log.Printf("  Data:    %s", cfg.DataDir)
-	if cfg.Tunnel.Enabled {
-		log.Printf("  Tunnel:  %s", tunnel.PublicURL(cfg.Tunnel))
-	}
 	log.Println("=================================")
 
-	var handler http.Handler = mux
-	if cfg.Tunnel.Enabled {
-		handler = handlers.TunnelGuard(handler, cfg.Tunnel.AllowedRoutes)
+	if cfg.Outpost.SSOOn() && strings.TrimSpace(cfg.Outpost.SSOSecret) == "" {
+		appName := strings.TrimSpace(cfg.Outpost.AppName)
+		if appName == "" {
+			appName = strings.ToLower(cfg.AppName)
+		}
+		log.Printf("  WARN: outpost.sso is on but outpost.sso_secret is empty.")
+		log.Printf("        Identity headers from outpost will be ignored until the secret is set.")
+		log.Printf("        Bootstrap: `outpost apps secret %s` and paste the value into config.json:", appName)
+		log.Printf("                   {\"outpost\":{\"sso_secret\":\"<paste>\"}}")
 	}
+
+	var handler http.Handler = mux
+	// No-op when Outpost.SSO is off — the constructor returns next.
+	handler = app.OutpostSSO(handler)
 	handler = handlers.AllowPrivateNetwork(handler)
 
 	server := &http.Server{
@@ -439,14 +467,7 @@ func main() {
 	}
 
 	// Start file watcher
-	watcherCallback := func() {
-		if memosSyncer != nil {
-			if err := memosSyncer.SyncAll(); err != nil {
-				log.Printf("Memos sync after file change: %v", err)
-			}
-		}
-	}
-	watcher, err := datastore.NewWatcher(cfg.DataDir, db, watcherCallback)
+	watcher, err := datastore.NewWatcher(cfg.DataDir, db, func() {})
 	if err != nil {
 		log.Printf("Warning: file watcher not started: %v", err)
 	} else {
@@ -455,13 +476,7 @@ func main() {
 
 	// Set up daily backup at midnight via gocron
 	backupDBs := func() map[string]*sql.DB {
-		dbs := map[string]*sql.DB{"classgo": db}
-		// Open a read-only connection to memos DB for backup
-		memosDB, err := database.OpenDB(memosDSN)
-		if err == nil {
-			dbs["memos"] = memosDB
-		}
-		return dbs
+		return map[string]*sql.DB{"classgo": db}
 	}
 
 	sched, err := gocron.NewScheduler(
@@ -475,10 +490,6 @@ func main() {
 			gocron.NewTask(func() {
 				dbs := backupDBs()
 				backup.Run(backupDir, dbs)
-				// Close the temporary memos DB connection
-				if memosDB, ok := dbs["memos"]; ok {
-					memosDB.Close()
-				}
 			}),
 			gocron.WithName("daily-backup"),
 		)
@@ -500,33 +511,6 @@ func main() {
 		)
 		if err != nil {
 			log.Printf("Warning: failed to schedule attendance export: %v", err)
-		}
-
-		if cfg.CloudSync.Enabled {
-			syncSchedule := cfg.CloudSync.Schedule
-			if syncSchedule == "" {
-				syncSchedule = "30 22 * * *" // 10:30 PM daily (after backup)
-			}
-			// Generate rclone config at startup so admin can verify
-			if confPath, err := cloudsync.GenerateRcloneConf(cfg.CloudSync, cfg.DataDir); err != nil {
-				log.Printf("Warning: failed to generate rclone config: %v", err)
-			} else {
-				log.Printf("  Rclone config: %s", confPath)
-			}
-			syncCfg := cfg.CloudSync
-			syncDataDir := cfg.DataDir
-			_, err = sched.NewJob(
-				gocron.CronJob(syncSchedule, false),
-				gocron.NewTask(func() {
-					if err := cloudsync.Run(syncCfg, syncDataDir); err != nil {
-						log.Printf("Cloud sync failed: %v", err)
-					}
-				}),
-				gocron.WithName("cloud-sync"),
-			)
-			if err != nil {
-				log.Printf("Warning: failed to schedule cloud sync: %v", err)
-			}
 		}
 
 		// Report cron jobs
@@ -580,28 +564,11 @@ func main() {
 		log.Printf("  Backup:  daily at 10:00 PM → %s", backupDir)
 		log.Printf("  Export:  daily at 9:00 PM → %s", exportDir)
 		log.Printf("  Reports: daily/weekly/monthly → %s", reportDir)
-		if cfg.CloudSync.Enabled {
-			schedule := cfg.CloudSync.Schedule
-			if schedule == "" {
-				schedule = "30 22 * * *"
-			}
-			log.Printf("  Sync:    %s → cloud (%s)", schedule, cfg.CloudSync.Provider)
-		}
 
 		schedulerUI := scheduler.NewHandler(sched)
 		schedulerUI.RegisterRoutes(mux, func(next http.HandlerFunc) http.HandlerFunc {
 			return handlers.NoCache(app.RequireSuperAdminAPI(next))
 		})
-	}
-
-	// Start tunnel if enabled
-	var tunnelCmd *exec.Cmd
-	if cfg.Tunnel.Enabled {
-		var err error
-		tunnelCmd, err = tunnel.Start(cfg.Tunnel, cfg.DataDir)
-		if err != nil {
-			log.Printf("Warning: tunnel not started: %v", err)
-		}
 	}
 
 	go func() {
@@ -610,14 +577,9 @@ func main() {
 		<-sigCh
 		log.Println("Shutting down...")
 
-		tunnel.Stop(tunnelCmd)
-
 		// Shutdown backup on exit
 		dbs := backupDBs()
 		backup.RunOnShutdown(backupDir, dbs)
-		if memosDB, ok := dbs["memos"]; ok {
-			memosDB.Close()
-		}
 
 		if sched != nil {
 			sched.Shutdown()
@@ -625,7 +587,6 @@ func main() {
 		if watcher != nil {
 			watcher.Stop()
 		}
-		memosServer.Shutdown(ctx)
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		server.Shutdown(shutdownCtx)

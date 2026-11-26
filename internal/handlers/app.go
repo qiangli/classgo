@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -12,19 +11,18 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
-	"golang.org/x/crypto/bcrypt"
 
 	"classgo/internal/auth"
 	"classgo/internal/database"
 	"classgo/internal/datastore"
-	"classgo/internal/memos"
 	"classgo/internal/models"
-	memosstore "classgo/memos/store"
+	"classgo/internal/users"
 )
 
 type App struct {
@@ -33,13 +31,13 @@ type App struct {
 	AppName        string
 	DataDir        string
 	PinMode        string // "off", "center", "per-student"
-	MemosSyncer    *memos.Syncer
-	MemosStore     *memosstore.Store
 	Sessions       *auth.SessionStore
 	RateLimiter    *RateLimiter
+	LoginLimiter   *LoginLimiter
 	Administrators []models.Administrator // from config.json
 	ProcessUser    string                 // OS user who started this process (always superadmin)
-	CloudSync      models.CloudSyncConfig // cloud sync settings
+	Outpost        models.OutpostConfig   // SSO + bottom-up provisioning when classgo runs behind outpost
+	ConfigPath     string                 // absolute path of the config.json that was loaded; saveConfig writes back here
 
 	dailyPIN   string
 	pinDate    string
@@ -53,6 +51,12 @@ type App struct {
 
 	uploadMu    sync.Mutex
 	uploadCache map[string]*UploadEntry // keyed by upload ID
+
+	// outpostClient is an optional override for the HTTP client used to
+	// reach outpost's provisioning relay. Tests inject one wired to a
+	// httptest server. Production leaves this nil and the relay path
+	// builds a short-timeout default on demand.
+	outpostClient *http.Client
 }
 
 // UploadEntry holds parsed import data between the preview and execute steps.
@@ -186,22 +190,93 @@ func (a *App) RequireSuperAdminAPI(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// RequireLAN restricts a route to the local network, rejecting cloud-tunnel
+// requests with 404. It backs the physical-presence surfaces (kiosk, front-desk
+// check-in, PIN) that make no sense — and must not be reachable — over the
+// cloud. classgo is the authoritative enforcer: outpost's per-app
+// lan_only_paths list is no longer required (any future custom app follows this
+// same pattern instead of maintaining a path list in the proxy config). The
+// 404 mirrors outpost's historical behavior so the cloud caller can't even
+// distinguish a blocked route from a missing one.
+func (a *App) RequireLAN(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if IsCloudRequest(r) {
+			http.NotFound(w, r)
+			return
+		}
+		next(w, r)
+	}
+}
+
 // getAdminRole returns the admin role for the given OS username.
 // The process owner is always "superadmin". Other users are looked up
 // in the Administrators config list. Returns "" if the user is not authorized.
 func (a *App) getAdminRole(username string) string {
-	if username == a.ProcessUser {
+	if sameUser(username, a.ProcessUser) {
 		return "superadmin"
 	}
 	for _, admin := range a.Administrators {
-		if admin.Username == username {
-			if admin.Role == "superadmin" || admin.Role == "admin" {
-				return admin.Role
-			}
-			return "admin" // default to admin if role is empty/invalid
+		if sameUser(admin.Username, username) {
+			return normalizeAdminRole(admin.Role)
 		}
 	}
 	return ""
+}
+
+// normalizeAdminRole canonicalizes a configured role, defaulting an
+// empty/unknown value to "admin".
+func normalizeAdminRole(role string) string {
+	if role == "superadmin" || role == "admin" {
+		return role
+	}
+	return "admin"
+}
+
+// resolveAdmin maps a login identifier — either an OS username or an admin's
+// configured email alias — to the canonical OS username and admin role. Returns
+// ("", "") when the identifier is not an administrator. Email matching is
+// case-insensitive; username matching reuses sameUser (Windows-aware). The
+// returned username is what the OS authenticator (auth.Authenticate) and
+// session identity should use, so callers get the same login flow whether the
+// user typed their username or their email.
+func (a *App) resolveAdmin(idOrEmail string) (username, role string) {
+	id := strings.TrimSpace(idOrEmail)
+	if strings.Contains(id, "@") {
+		for _, admin := range a.Administrators {
+			if admin.Email != "" && strings.EqualFold(admin.Email, id) {
+				return admin.Username, normalizeAdminRole(admin.Role)
+			}
+		}
+	}
+	if r := a.getAdminRole(id); r != "" {
+		return id, r
+	}
+	return "", ""
+}
+
+// sameUser reports whether two OS usernames identify the same account. It
+// tolerates Windows quirks: case-insensitivity and an optional "DOMAIN\" or
+// "@domain" qualifier, so a user enrolled as "COMPUTER\John" (the form os/user
+// reports, and what lands in config.json) can also log in as bare "John". On
+// Unix the names carry neither separator, so this reduces to a case-insensitive
+// compare.
+func sameUser(a, b string) bool {
+	if a == b {
+		return true
+	}
+	return bareUser(a) == bareUser(b)
+}
+
+// bareUser strips any "DOMAIN\" prefix or "@domain" suffix and lowercases the
+// remaining account name.
+func bareUser(name string) string {
+	if i := strings.LastIndex(name, `\`); i >= 0 {
+		name = name[i+1:]
+	}
+	if before, _, found := strings.Cut(name, "@"); found {
+		name = before
+	}
+	return strings.ToLower(name)
 }
 
 // HandleLogin redirects to the unified entry page with mode=login.
@@ -238,7 +313,10 @@ func (a *App) HandleAdminLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	a.Tmpl.ExecuteTemplate(w, "admin_login.html", models.CheckInPageData{PageHead: pageHead(r), AppName: a.AppName})
+	a.Tmpl.ExecuteTemplate(w, "admin_login.html", models.CheckInPageData{
+		AppName:    a.AppName,
+		BasePrefix: BasePrefix(r),
+	})
 }
 
 // HandleLoginAPI handles login POST as JSON API.
@@ -262,24 +340,44 @@ func (a *App) HandleAdminLoginAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Username and password required"})
 		return
 	}
-	if err := auth.Authenticate(req.Username, req.Password); err != nil {
-		log.Printf("Admin login failed for %q: %v", req.Username, err)
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
-		return
-	}
 
-	// Determine admin role: process owner is always superadmin
-	adminRole := a.getAdminRole(req.Username)
+	// Resolve the identifier (OS username OR an admin's email alias) to the
+	// canonical OS username + role, then run the unchanged OS-password login.
+	osUser, adminRole := a.resolveAdmin(req.Username)
 	if adminRole == "" {
 		log.Printf("Admin login blocked for %q: not in administrators list", req.Username)
 		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Access denied. User not authorized as administrator."})
 		return
 	}
+	// Rate-limit before touching the OS authenticator: auth.Authenticate calls
+	// LogonUserW/dscl/PAM, and repeated failures there can trip the OS account's
+	// lockout policy — denying every login (incl. SSH) until it resets. Key on
+	// the resolved OS user so username and email attempts share one budget.
+	clientIP := ClientIP(r)
+	limiterKey := strings.ToLower(osUser)
+	if a.LoginLimiter != nil {
+		if retryAfter := a.LoginLimiter.Check(limiterKey, clientIP); retryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
+			return
+		}
+	}
+	if err := auth.Authenticate(osUser, req.Password); err != nil {
+		if a.LoginLimiter != nil {
+			a.LoginLimiter.RecordFailure(limiterKey, clientIP)
+		}
+		log.Printf("Admin login failed for %q: %v", osUser, err)
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
+		return
+	}
+	if a.LoginLimiter != nil {
+		a.LoginLimiter.RecordSuccess(limiterKey, clientIP)
+	}
 
 	id := auth.Identity{
-		Username:     req.Username,
+		Username:     osUser,
 		Role:         "admin",
-		DisplayName:  req.Username,
+		DisplayName:  osUser,
 		IsSuperAdmin: adminRole == "superadmin",
 	}
 	token := a.addOrCreateSession(r, w, id)
@@ -287,7 +385,7 @@ func (a *App) HandleAdminLoginAPI(w http.ResponseWriter, r *http.Request) {
 		a.Sessions.SetSuperAdmin(token)
 	}
 	log.Printf("Admin login: %s (role: %s)", req.Username, adminRole)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "admin", "redirect": "/admin"})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "admin", "redirect": PrefixPath(r, "/admin")})
 }
 
 func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
@@ -297,7 +395,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		EntityID  string `json:"entity_id"` // entity ID (e.g., "S001") for user login
+		Email     string `json:"email"` // email address — the user-facing login credential
 		Password  string `json:"password"`
 		Action    string `json:"action"`     // "login", "setup", "signup", "check"
 		FirstName string `json:"first_name"` // for signup
@@ -308,119 +406,69 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	clientIP := ClientIP(r)
+
 	switch req.Action {
 	case "check":
-		// Check if user has a password set (for first-time detection)
-		if req.EntityID == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Entity ID required"})
+		// Check if the email maps to an entity AND already has a password
+		// set (for first-time detection). Always returns ok=true with
+		// has_password=false on no-match so the UI doesn't leak which
+		// emails are registered.
+		if req.Email == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Email required"})
 			return
 		}
-		username := strings.ToLower(req.EntityID)
-		ctx := context.Background()
-		user, _ := a.MemosStore.GetUser(ctx, &memosstore.FindUser{Username: &username})
+		entityID, _, ambiguous := a.resolveLoginEntityByEmail(req.Email)
+		if ambiguous {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is associated with more than one account. Please contact your administrator."})
+			return
+		}
+		if entityID == "" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "has_password": false})
+			return
+		}
+		username := strings.ToLower(entityID)
+		user, _ := users.Get(a.DB, username)
 		hasPassword := user != nil && user.PasswordHash != ""
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "has_password": hasPassword})
 
 	case "setup":
 		// First-time password setup
-		if req.EntityID == "" || req.Password == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "ID and password required"})
+		if req.Email == "" || req.Password == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Email and password required"})
 			return
 		}
 		if len(req.Password) < 4 {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Password must be at least 4 characters"})
 			return
 		}
-		name, email := a.lookupEntity(req.EntityID)
-		if name == "" {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "User not found"})
-			return
-		}
-		username := strings.ToLower(req.EntityID)
-		if _, err := memos.EnsureUser(a.MemosStore, username, name, email, req.Password); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to create account"})
-			return
-		}
-		userType := a.detectUserType(req.EntityID)
-		id := auth.Identity{
-			Username:    username,
-			Role:        "user",
-			UserType:    userType,
-			EntityID:    req.EntityID,
-			DisplayName: name,
-		}
-		a.addOrCreateSession(r, w, id)
-		log.Printf("User setup + login: %s (%s, %s)", name, username, userType)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": "/profile"})
-
-	case "login", "":
-		// Regular user login via Memos credentials
-		if req.EntityID == "" || req.Password == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "ID and password required"})
-			return
-		}
-		username := strings.ToLower(req.EntityID)
-		ctx := context.Background()
-		user, err := a.MemosStore.GetUser(ctx, &memosstore.FindUser{Username: &username})
-		if err != nil || user == nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
-			return
-		}
-		if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
-			return
-		}
-		userType := a.detectUserType(req.EntityID)
-		displayName := user.Nickname
-		if displayName == "" {
-			displayName, _ = a.lookupEntity(req.EntityID)
-		}
-		id := auth.Identity{
-			Username:    username,
-			Role:        "user",
-			UserType:    userType,
-			EntityID:    req.EntityID,
-			DisplayName: displayName,
-		}
-		a.addOrCreateSession(r, w, id)
-		log.Printf("User login: %s (%s, %s)", user.Nickname, username, userType)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": "/home"})
-
-	case "signup":
-		// Signup by name: find or create student, then create login account
-		if req.FirstName == "" || req.LastName == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "First name and last name are required"})
-			return
-		}
-		if len(req.Password) < 4 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Password must be at least 4 characters"})
-			return
-		}
-		// Find existing student by name, or create a new one
-		entityID := a.findEntityByName(req.FirstName, req.LastName)
-		if entityID == "" {
-			entityID = a.createStudent(req.FirstName, req.LastName)
-			if entityID == "" {
-				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to create student record"})
+		email := strings.ToLower(strings.TrimSpace(req.Email))
+		// Pre-resolution lockout check — symmetric with the login path
+		// so a setup-endpoint probe can't bypass the limiter that the
+		// login endpoint enforces.
+		if a.LoginLimiter != nil {
+			if retryAfter := a.LoginLimiter.Check(email, clientIP); retryAfter > 0 {
+				w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
+				writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
 				return
 			}
 		}
-		// Check if already has an account — means they should log in (or reset password via admin)
-		username := strings.ToLower(entityID)
-		ctx := context.Background()
-		existingUser, _ := a.MemosStore.GetUser(ctx, &memosstore.FindUser{Username: &username})
-		if existingUser != nil && existingUser.PasswordHash != "" {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account already exists. If you forgot your password, please check with your administrator."})
+		entityID, name, ambiguous := a.resolveLoginEntityByEmail(email)
+		// Both "unknown email" and "ambiguous email" return the same
+		// generic rejection. Distinct messages would let an attacker
+		// probe the setup endpoint to enumerate which emails are on
+		// file (or are on file twice). Count each as a failure against
+		// the per-(email, IP) limiter so repeated probing trips the
+		// same lockout the login endpoint uses.
+		if ambiguous || entityID == "" {
+			if a.LoginLimiter != nil {
+				a.LoginLimiter.RecordFailure(email, clientIP)
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account setup is not available for this email. Please contact your administrator."})
 			return
 		}
-		// Create account
-		name := req.FirstName + " " + req.LastName
-		email := ""
-		if n, e := a.lookupEntity(entityID); n != "" {
-			name = n
-			email = e
-		}
-		if _, err := memos.EnsureUser(a.MemosStore, username, name, email, req.Password); err != nil {
+		username := strings.ToLower(entityID)
+		if _, err := users.Ensure(a.DB, username, name, email, req.Password); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to create account"})
 			return
 		}
@@ -433,8 +481,162 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			DisplayName: name,
 		}
 		a.addOrCreateSession(r, w, id)
+		// Bottom-up provisioning: now that this entity has a working
+		// account, push the grant to cloudbox so the user sees the
+		// classgo tile on their cloudbox dashboard. No-op when outpost
+		// isn't wired.
+		a.ProvisionUser(email, name, "user")
+		if a.LoginLimiter != nil {
+			a.LoginLimiter.RecordSuccess(email, clientIP)
+		}
+		log.Printf("User setup + login: %s (%s, %s)", name, username, userType)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": PrefixPath(r, "/profile")})
+
+	case "login", "":
+		// Regular user login via Memos credentials, keyed off email →
+		// EntityID resolution. The Memos username is still the
+		// lowercased EntityID so existing PasswordHash rows keep
+		// working across the credential-shape change.
+		if req.Email == "" || req.Password == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Email and password required"})
+			return
+		}
+		email := strings.ToLower(strings.TrimSpace(req.Email))
+		// Per-email + per-IP lockout. Checked BEFORE the credential
+		// lookup so a locked-out caller can't probe whether an email
+		// exists by timing the response.
+		if a.LoginLimiter != nil {
+			if retryAfter := a.LoginLimiter.Check(email, clientIP); retryAfter > 0 {
+				w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
+				writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
+				return
+			}
+		}
+		entityID, displayName, ambiguous := a.resolveLoginEntityByEmail(email)
+		if ambiguous {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is associated with more than one account. Please contact your administrator."})
+			return
+		}
+		if entityID == "" {
+			if a.LoginLimiter != nil {
+				a.LoginLimiter.RecordFailure(email, clientIP)
+			}
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
+			return
+		}
+		username := strings.ToLower(entityID)
+		user, err := users.Get(a.DB, username)
+		if err != nil || user == nil {
+			if a.LoginLimiter != nil {
+				a.LoginLimiter.RecordFailure(email, clientIP)
+			}
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
+			return
+		}
+		if err := users.VerifyPassword(user, req.Password); err != nil {
+			if a.LoginLimiter != nil {
+				a.LoginLimiter.RecordFailure(email, clientIP)
+			}
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
+			return
+		}
+		if a.LoginLimiter != nil {
+			a.LoginLimiter.RecordSuccess(email, clientIP)
+		}
+		userType := a.detectUserType(entityID)
+		if user.Nickname != "" {
+			displayName = user.Nickname
+		}
+		id := auth.Identity{
+			Username:    username,
+			Role:        "user",
+			UserType:    userType,
+			EntityID:    entityID,
+			DisplayName: displayName,
+		}
+		a.addOrCreateSession(r, w, id)
+		log.Printf("User login: %s (%s, %s)", displayName, username, userType)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": PrefixPath(r, "/home")})
+
+	case "signup":
+		// Signup by name + email: find or create student, then create
+		// login account. Email is required because login is keyed on
+		// it — a signed-up user with no email could never log in.
+		if req.FirstName == "" || req.LastName == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "First name and last name are required"})
+			return
+		}
+		if req.Email == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Email is required"})
+			return
+		}
+		if len(req.Password) < 4 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Password must be at least 4 characters"})
+			return
+		}
+		email := strings.ToLower(strings.TrimSpace(req.Email))
+		// If the email is already attached to a different entity, the
+		// caller is the wrong person trying to claim someone else's
+		// identity. Block at the door.
+		if existingID, _, _ := a.resolveLoginEntityByEmail(email); existingID != "" {
+			existingByName := a.findEntityByName(req.FirstName, req.LastName)
+			if existingByName != "" && existingByName != existingID {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is already associated with a different account."})
+				return
+			}
+		}
+		// Find existing student by name, or create a new one with the
+		// supplied email.
+		entityID := a.findEntityByName(req.FirstName, req.LastName)
+		if entityID == "" {
+			entityID = a.createStudent(req.FirstName, req.LastName, email)
+			if entityID == "" {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to create student record"})
+				return
+			}
+		} else {
+			// Existing entity: backfill the email row if empty, reject
+			// if it conflicts with what's already on record.
+			_, existingEmail := a.lookupEntity(entityID)
+			existingEmail = strings.ToLower(strings.TrimSpace(existingEmail))
+			if existingEmail == "" {
+				a.setEntityEmail(entityID, email)
+			} else if existingEmail != email {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "An account for this name is already registered under a different email. Please contact your administrator."})
+				return
+			}
+		}
+		// Check if already has an account — means they should log in (or reset password via admin)
+		username := strings.ToLower(entityID)
+		existingUser, _ := users.Get(a.DB, username)
+		if existingUser != nil && existingUser.PasswordHash != "" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account already exists. If you forgot your password, please check with your administrator."})
+			return
+		}
+		// Create account
+		name := req.FirstName + " " + req.LastName
+		if n, _ := a.lookupEntity(entityID); n != "" {
+			name = n
+		}
+		if _, err := users.Ensure(a.DB, username, name, email, req.Password); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to create account"})
+			return
+		}
+		userType := a.detectUserType(entityID)
+		id := auth.Identity{
+			Username:    username,
+			Role:        "user",
+			UserType:    userType,
+			EntityID:    entityID,
+			DisplayName: name,
+		}
+		a.addOrCreateSession(r, w, id)
+		a.ProvisionUser(email, name, "user")
+		if a.LoginLimiter != nil {
+			a.LoginLimiter.RecordSuccess(email, clientIP)
+		}
 		log.Printf("User signup: %s (%s, %s)", name, username, userType)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": "/profile"})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": PrefixPath(r, "/profile")})
 
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown action"})
@@ -506,8 +708,50 @@ func (a *App) lookupEntity(entityID string) (name, email string) {
 	return "", ""
 }
 
+// resolveLoginEntityByEmail finds the single entity (student / parent /
+// teacher) whose email matches (case-insensitive). Returns ("", "", true)
+// when the email matches more than one entity — the login caller must
+// reject with an "ambiguous" error rather than silently picking one,
+// since the email is the credential and choosing arbitrarily would let
+// the wrong person in. Returns ("", "", false) when no match exists.
+//
+// Distinct from the SSO-side lookupEntityByEmail in outpost_sso.go, which
+// picks the first match silently — for SSO the email is already vouched
+// for upstream, so ambiguity is a directory-data problem, not a
+// credential problem.
+func (a *App) resolveLoginEntityByEmail(email string) (entityID, name string, ambiguous bool) {
+	em := strings.ToLower(strings.TrimSpace(email))
+	if em == "" {
+		return "", "", false
+	}
+	var matches []struct{ id, name string }
+	for _, tbl := range []string{"students", "parents", "teachers"} {
+		rows, err := a.DB.Query(
+			fmt.Sprintf("SELECT id, first_name, last_name FROM %s WHERE deleted = 0 AND LOWER(COALESCE(email,'')) = ?", tbl),
+			em,
+		)
+		if err != nil {
+			continue
+		}
+		for rows.Next() {
+			var id, fn, ln string
+			if rows.Scan(&id, &fn, &ln) == nil {
+				matches = append(matches, struct{ id, name string }{id, fn + " " + ln})
+			}
+		}
+		rows.Close()
+	}
+	if len(matches) == 0 {
+		return "", "", false
+	}
+	if len(matches) > 1 {
+		return "", "", true
+	}
+	return matches[0].id, matches[0].name, false
+}
+
 // createStudent inserts a new student with an auto-generated ID and returns the ID.
-func (a *App) createStudent(firstName, lastName string) string {
+func (a *App) createStudent(firstName, lastName, email string) string {
 	// Generate next student ID: find max numeric suffix and increment
 	var maxID string
 	a.DB.QueryRow("SELECT id FROM students WHERE id LIKE 'S%' ORDER BY CAST(SUBSTR(id, 2) AS INTEGER) DESC LIMIT 1").Scan(&maxID)
@@ -518,8 +762,8 @@ func (a *App) createStudent(firstName, lastName string) string {
 	}
 	newID := fmt.Sprintf("S%03d", nextNum)
 	_, err := a.DB.Exec(
-		"INSERT INTO students (id, first_name, last_name, active) VALUES (?, ?, ?, 1)",
-		newID, firstName, lastName,
+		"INSERT INTO students (id, first_name, last_name, email, active) VALUES (?, ?, ?, ?, 1)",
+		newID, firstName, lastName, email,
 	)
 	if err != nil {
 		log.Printf("createStudent error: %v", err)
@@ -527,6 +771,24 @@ func (a *App) createStudent(firstName, lastName string) string {
 	}
 	log.Printf("Created new student: %s %s (%s)", firstName, lastName, newID)
 	return newID
+}
+
+// setEntityEmail backfills the email column for an existing entity. Used
+// during signup when an existing student/parent/teacher row has no email
+// on file. Returns silently on no-match — the signup case has already
+// resolved the entity ID so this should always hit.
+func (a *App) setEntityEmail(entityID, email string) {
+	for _, tbl := range []string{"students", "parents", "teachers"} {
+		res, err := a.DB.Exec(
+			fmt.Sprintf("UPDATE %s SET email = ? WHERE id = ? AND COALESCE(email,'') = ''", tbl),
+			email, entityID,
+		)
+		if err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				return
+			}
+		}
+	}
 }
 
 // findEntityByName searches students, parents, teachers by first+last name and returns the entity ID.
@@ -626,32 +888,15 @@ func (a *App) HandleLogout(w http.ResponseWriter, r *http.Request) {
 		a.Sessions.Delete(token)
 	}
 	auth.ClearSessionCookie(w)
+	// On a cloud-tunnel request, clearing the session isn't enough: the
+	// OutpostSSO middleware would re-mint a session from the trusted headers
+	// on the very next request (the redirect below) and undo the logout. Drop
+	// a short-lived marker so the middleware skips auto-mint until the
+	// redirect chain lands on the login form. No-op for LAN callers.
+	if IsCloudRequest(r) {
+		auth.SetLogoutCookie(w)
+	}
 	http.Redirect(w, r, auth.LoginPath, http.StatusFound)
-}
-
-// HandleMemosSync triggers a manual Memos sync.
-func (a *App) HandleMemosSync(w http.ResponseWriter, r *http.Request) {
-	if a.MemosSyncer == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "Memos not configured"})
-		return
-	}
-
-	if r.Method == http.MethodPost {
-		// POST triggers attendance summary sync
-		if err := a.MemosSyncer.SyncAttendanceSummary(); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "Attendance summary synced to Memos"})
-		return
-	}
-
-	// GET triggers full data sync
-	if err := a.MemosSyncer.SyncAll(); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "Data synced to Memos"})
 }
 
 func (a *App) EnsureDailyPIN() string {
@@ -716,9 +961,8 @@ func (a *App) HandleSettings(w http.ResponseWriter, r *http.Request) {
 		pinMode = "off"
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"require_pin":        a.RequirePIN(),
-		"pin_mode":           pinMode,
-		"cloud_sync_enabled": a.CloudSync.Enabled,
+		"require_pin": a.RequirePIN(),
+		"pin_mode":    pinMode,
 	})
 }
 
@@ -871,20 +1115,35 @@ func (a *App) HandlePINModeChange(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) saveConfig() {
-	cfg := models.Config{
-		AppName:        a.AppName,
-		DataDir:        a.DataDir,
-		PinMode:        a.PinMode,
-		Administrators: a.Administrators,
-		CloudSync:      a.CloudSync,
+	// Read-modify-write so operator-set fields like outpost.sso_secret,
+	// outpost.cloud_login_url, port, db_path, backup/export/
+	// report dirs survive runtime updates. Previously this function
+	// rebuilt Config from scratch with only 5 fields and wrote to a
+	// hardcoded "config.json" regardless of where the live config lived
+	// — so a single PIN-mode toggle would erase the operator's outpost
+	// block.
+	path := a.ConfigPath
+	if path == "" {
+		path = "config.json" // first-run / tests without explicit setup
 	}
+	var cfg models.Config
+	if data, err := os.ReadFile(path); err == nil {
+		_ = json.Unmarshal(data, &cfg)
+	}
+	// Overwrite only the fields the runtime owns. Everything else
+	// (Outpost, Port, DBPath, BackupDir, ExportDir, ReportDir)
+	// is left as the operator wrote it.
+	cfg.AppName = a.AppName
+	cfg.DataDir = a.DataDir
+	cfg.PinMode = a.PinMode
+	cfg.Administrators = a.Administrators
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		log.Printf("Failed to marshal config: %v", err)
 		return
 	}
-	if err := os.WriteFile("config.json", data, 0644); err != nil {
-		log.Printf("Failed to write config.json: %v", err)
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		log.Printf("Failed to write %s: %v", path, err)
 	}
 }
 

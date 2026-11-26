@@ -504,7 +504,8 @@ func SaveTrackerResponses(db *sql.DB, studentID, studentName string, responses [
 func GetTrackerResponsesForDate(db *sql.DB, studentID, date string) ([]models.TrackerResponse, error) {
 	rows, err := db.Query(
 		`SELECT id, student_id, student_name, item_type, item_id, item_name, status,
-		        COALESCE(notes,''), response_date, COALESCE(attendance_id, 0), COALESCE(responded_at, '')
+		        COALESCE(notes,''), response_date, COALESCE(attendance_id, 0), COALESCE(responded_at, ''),
+		        COALESCE(responded_by, '')
 		 FROM tracker_responses WHERE student_id = ? AND response_date = ? ORDER BY id`,
 		studentID, date,
 	)
@@ -516,12 +517,135 @@ func GetTrackerResponsesForDate(db *sql.DB, studentID, date string) ([]models.Tr
 	var responses []models.TrackerResponse
 	for rows.Next() {
 		var r models.TrackerResponse
-		if err := rows.Scan(&r.ID, &r.StudentID, &r.StudentName, &r.ItemType, &r.ItemID, &r.ItemName, &r.Status, &r.Notes, &r.ResponseDate, &r.AttendanceID, &r.RespondedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.StudentID, &r.StudentName, &r.ItemType, &r.ItemID, &r.ItemName, &r.Status, &r.Notes, &r.ResponseDate, &r.AttendanceID, &r.RespondedAt, &r.RespondedBy); err != nil {
 			return nil, err
 		}
 		responses = append(responses, r)
 	}
 	return responses, rows.Err()
+}
+
+// GetLatestResponseByItem returns the most recent response per item_id for a student
+// within an optional date range. Used by admin per-user drill-down to overlay current
+// status onto task items. Empty startDate/endDate means unbounded on that side.
+func GetLatestResponseByItem(db *sql.DB, studentID, startDate, endDate string) (map[int]models.TrackerResponse, error) {
+	q := `SELECT id, student_id, student_name, item_type, item_id, item_name, status,
+	             COALESCE(notes,''), response_date, COALESCE(attendance_id, 0), COALESCE(responded_at,''),
+	             COALESCE(responded_by,'')
+	      FROM tracker_responses
+	      WHERE student_id = ?
+	        AND id IN (
+	          SELECT MAX(id) FROM tracker_responses
+	          WHERE student_id = ?`
+	args := []any{studentID, studentID}
+	if startDate != "" {
+		q += " AND COALESCE(due_date, response_date) >= ?"
+		args = append(args, startDate)
+	}
+	if endDate != "" {
+		q += " AND COALESCE(due_date, response_date) <= ?"
+		args = append(args, endDate)
+	}
+	q += " GROUP BY item_id)"
+
+	rows, err := db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[int]models.TrackerResponse)
+	for rows.Next() {
+		var r models.TrackerResponse
+		if err := rows.Scan(&r.ID, &r.StudentID, &r.StudentName, &r.ItemType, &r.ItemID, &r.ItemName, &r.Status, &r.Notes, &r.ResponseDate, &r.AttendanceID, &r.RespondedAt, &r.RespondedBy); err != nil {
+			return nil, err
+		}
+		out[r.ItemID] = r
+	}
+	return out, rows.Err()
+}
+
+// AdminSetTaskStatus is the single source of truth for admin-initiated done/undone overrides.
+// In one tx it (a) updates task_items.completed/completed_at/completed_by and
+// (b) upserts a tracker_responses row for today carrying status, notes, and responded_by=adminID.
+// If a tracker_responses row already exists for today for this (student, item), it is updated in place.
+func AdminSetTaskStatus(db *sql.DB, taskID int, status, adminID, note string) error {
+	if status != "done" && status != "not_done" {
+		return fmt.Errorf("invalid status: %s", status)
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var studentID, studentName, itemName string
+	var scope int
+	if err := tx.QueryRow(`SELECT t.student_id, t.name, t.scope,
+	         COALESCE((SELECT TRIM(COALESCE(s.first_name,'')||' '||COALESCE(s.last_name,'')) FROM students s WHERE s.id = t.student_id), '')
+	    FROM task_items t WHERE t.id = ?`, taskID).
+		Scan(&studentID, &itemName, &scope, &studentName); err != nil {
+		return fmt.Errorf("task lookup: %w", err)
+	}
+	if studentID == "" {
+		return fmt.Errorf("task %d has no student", taskID)
+	}
+
+	completed := 0
+	if status == "done" {
+		completed = 1
+	}
+	if completed == 1 {
+		if _, err := tx.Exec(
+			`UPDATE task_items SET completed = 1, completed_at = datetime('now','localtime'), completed_by = ?, updated_at = datetime('now','localtime') WHERE id = ?`,
+			adminID, taskID,
+		); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.Exec(
+			`UPDATE task_items SET completed = 0, completed_at = NULL, completed_by = NULL, updated_at = datetime('now','localtime') WHERE id = ?`,
+			taskID,
+		); err != nil {
+			return err
+		}
+	}
+
+	itemType := scopeToItemType(scope)
+	var existingID int
+	err = tx.QueryRow(
+		`SELECT id FROM tracker_responses WHERE student_id = ? AND item_id = ? AND response_date = date('now','localtime') ORDER BY id DESC LIMIT 1`,
+		studentID, taskID,
+	).Scan(&existingID)
+	switch err {
+	case sql.ErrNoRows:
+		if _, err := tx.Exec(
+			`INSERT INTO tracker_responses (student_id, student_name, item_type, item_id, item_name, status, notes, attendance_id, responded_by)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+			studentID, studentName, itemType, taskID, itemName, status, note, adminID,
+		); err != nil {
+			return err
+		}
+	case nil:
+		if _, err := tx.Exec(
+			`UPDATE tracker_responses SET status = ?, notes = ?, responded_at = datetime('now','localtime'), responded_by = ? WHERE id = ?`,
+			status, note, adminID, existingID,
+		); err != nil {
+			return err
+		}
+	default:
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// GetStudentIDForResponseItem returns the student_id for the task that owns a response item.
+// Convenience for cache invalidation after AdminSetTaskStatus.
+func GetStudentIDForResponseItem(db *sql.DB, taskID int) (string, error) {
+	var sid string
+	err := db.QueryRow(`SELECT COALESCE(student_id,'') FROM task_items WHERE id = ?`, taskID).Scan(&sid)
+	return sid, err
 }
 
 // SaveLateSignoff records a late signoff for a task item.

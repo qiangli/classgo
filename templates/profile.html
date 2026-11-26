@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <base href="{{.BasePath}}/">
+    <base href="{{.BasePrefix}}">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{.AppName}} - Student Profile</title>
@@ -209,7 +209,7 @@
 
         async function loadProfile() {
             try {
-                const res = await fetch('/api/v1/student/profile?id=' + encodeURIComponent(studentID));
+                const res = await fetch('api/v1/student/profile?id=' + encodeURIComponent(studentID));
                 const data = await res.json();
                 if (!data.ok) { showStatus('Student not found', 'error'); return; }
                 profileData = data;
@@ -259,7 +259,7 @@
 
         async function loadTrackerItems() {
             try {
-                const res = await fetch('/api/dashboard/all-tasks?student_id=' + encodeURIComponent(studentID));
+                const res = await fetch('api/dashboard/all-tasks?student_id=' + encodeURIComponent(studentID));
                 const data = await res.json();
                 const section = document.getElementById('tracker-section');
 
@@ -336,7 +336,7 @@
             btn.textContent = 'Saving...';
 
             try {
-                const res = await fetch('/api/v1/student/profile', {
+                const res = await fetch('api/v1/student/profile', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ student, parent, finalize })

@@ -36,7 +36,7 @@ test.describe('Profile finalization', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
-        student: { id: 'S001' },
+        student: { id: 'S001', first_name: 'Alice', last_name: 'Wang' },
         parent: {},
         finalize: false,
       }),
@@ -48,7 +48,7 @@ test.describe('Profile finalization', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
-        student: { id: 'S001' },
+        student: { id: 'S001', first_name: 'Alice', last_name: 'Wang' },
         parent: {},
         finalize: true,
       }),
@@ -71,7 +71,7 @@ test.describe('Profile finalization', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: studentCookie! },
       body: JSON.stringify({
-        student: { id: 'S001', school: 'Test School' },
+        student: { id: 'S001', first_name: 'Alice', last_name: 'Wang', school: 'Test School' },
         parent: {},
       }),
     });
@@ -88,7 +88,7 @@ test.describe('Profile finalization', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: studentCookie! },
       body: JSON.stringify({
-        student: { id: 'S001' },
+        student: { id: 'S001', first_name: 'Alice', last_name: 'Wang' },
         parent: {},
         finalize: true,
       }),
@@ -287,7 +287,7 @@ test.describe('Auto-assign on profile save', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
-        student: { id: 'S001', grade: '10' },
+        student: { id: 'S001', first_name: 'Alice', last_name: 'Wang', grade: '10' },
         parent: {},
       }),
     });

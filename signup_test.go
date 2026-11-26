@@ -1,66 +1,34 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
 	"classgo/internal/auth"
 	"classgo/internal/database"
 	"classgo/internal/handlers"
-	"classgo/memos/lib/profile"
-	memosstore "classgo/memos/store"
-	memossqlite "classgo/memos/store/db/sqlite"
 )
 
-// setupSignupTest creates a test app with Memos store (needed for signup/login).
+// setupSignupTest creates a test app with the local users store for signup/login tests.
 func setupSignupTest(t *testing.T) (*handlers.App, func()) {
 	t.Helper()
 
 	app, baseCleanup := setupTest(t)
 	app.Sessions = auth.NewSessionStore()
 
-	// Set up Memos store with a temp DB
-	memosDBFile, err := os.CreateTemp("", "memos-test-*.db")
-	if err != nil {
-		baseCleanup()
-		t.Fatal(err)
-	}
-	memosDBFile.Close()
-	memosDBPath := memosDBFile.Name()
+	// Insert test students with full names for signup tests. Emails are
+	// pre-populated because login is now email-keyed; the signup tests
+	// that auto-create a student exercise the email-on-create path.
+	app.DB.Exec("INSERT OR REPLACE INTO students (id, first_name, last_name, email, active) VALUES ('S010', 'Grace', 'Lee', 'grace@example.com', 1)")
+	app.DB.Exec("INSERT OR REPLACE INTO students (id, first_name, last_name, email, active) VALUES ('S011', 'Henry', 'Kim', 'henry@example.com', 1)")
+	app.DB.Exec("INSERT OR REPLACE INTO parents (id, first_name, last_name, email) VALUES ('P010', 'Jennifer', 'Lee', 'jennifer@example.com')")
 
-	memosProfile := &profile.Profile{
-		DSN:     memosDBPath,
-		Driver:  "sqlite",
-		Version: "0.27.1",
-	}
-	memosDriver, err := memossqlite.NewDB(memosProfile)
-	if err != nil {
-		os.Remove(memosDBPath)
-		baseCleanup()
-		t.Fatal(err)
-	}
-	memosStoreInst := memosstore.New(memosDriver, memosProfile)
-	if err := memosStoreInst.Migrate(context.Background()); err != nil {
-		os.Remove(memosDBPath)
-		baseCleanup()
-		t.Fatal(err)
-	}
-	app.MemosStore = memosStoreInst
+	app.LoginLimiter = handlers.NewLoginLimiter()
 
-	// Insert test students with full names for signup tests
-	app.DB.Exec("INSERT OR REPLACE INTO students (id, first_name, last_name, active) VALUES ('S010', 'Grace', 'Lee', 1)")
-	app.DB.Exec("INSERT OR REPLACE INTO students (id, first_name, last_name, active) VALUES ('S011', 'Henry', 'Kim', 1)")
-	app.DB.Exec("INSERT OR REPLACE INTO parents (id, first_name, last_name) VALUES ('P010', 'Jennifer', 'Lee')")
-
-	return app, func() {
-		os.Remove(memosDBPath)
-		baseCleanup()
-	}
+	return app, baseCleanup
 }
 
 func signupJSON(app *handlers.App, body string) *httptest.ResponseRecorder {
@@ -77,7 +45,7 @@ func TestSignup_Success(t *testing.T) {
 	app, cleanup := setupSignupTest(t)
 	defer cleanup()
 
-	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","password":"pass1234"}`)
+	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"pass1234"}`)
 	resp := mustDecode(t, w)
 
 	if w.Code != 200 {
@@ -110,7 +78,7 @@ func TestSignup_CaseInsensitive(t *testing.T) {
 	app, cleanup := setupSignupTest(t)
 	defer cleanup()
 
-	w := signupJSON(app, `{"action":"signup","first_name":"grace","last_name":"lee","password":"pass1234"}`)
+	w := signupJSON(app, `{"action":"signup","first_name":"grace","last_name":"lee","email":"grace@example.com","password":"pass1234"}`)
 	resp := mustDecode(t, w)
 
 	if resp["ok"] != true {
@@ -122,7 +90,7 @@ func TestSignup_ParentCanSignup(t *testing.T) {
 	app, cleanup := setupSignupTest(t)
 	defer cleanup()
 
-	w := signupJSON(app, `{"action":"signup","first_name":"Jennifer","last_name":"Lee","password":"pass1234"}`)
+	w := signupJSON(app, `{"action":"signup","first_name":"Jennifer","last_name":"Lee","email":"jennifer@example.com","password":"pass1234"}`)
 	resp := mustDecode(t, w)
 
 	if resp["ok"] != true {
@@ -135,10 +103,10 @@ func TestSignup_DuplicateAccount(t *testing.T) {
 	defer cleanup()
 
 	// First signup succeeds
-	signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","password":"pass1234"}`)
+	signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"pass1234"}`)
 
 	// Second signup should fail
-	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","password":"pass5678"}`)
+	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"pass5678"}`)
 	resp := mustDecode(t, w)
 
 	if resp["ok"] == true {
@@ -155,7 +123,7 @@ func TestSignup_NewStudentAutoCreated(t *testing.T) {
 	defer cleanup()
 
 	// Signup with a name not in the system — should auto-create a new student
-	w := signupJSON(app, `{"action":"signup","first_name":"Nobody","last_name":"Here","password":"pass1234"}`)
+	w := signupJSON(app, `{"action":"signup","first_name":"Nobody","last_name":"Here","email":"nobody@example.com","password":"pass1234"}`)
 	resp := mustDecode(t, w)
 
 	if resp["ok"] != true {
@@ -181,7 +149,7 @@ func TestSignup_MissingFields(t *testing.T) {
 	defer cleanup()
 
 	// Missing last name
-	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"","password":"pass1234"}`)
+	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"","email":"x@example.com","password":"pass1234"}`)
 	if w.Code == 200 {
 		resp := mustDecode(t, w)
 		if resp["ok"] == true {
@@ -189,8 +157,17 @@ func TestSignup_MissingFields(t *testing.T) {
 		}
 	}
 
+	// Missing email
+	w = signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"","password":"pass1234"}`)
+	if w.Code == 200 {
+		resp := mustDecode(t, w)
+		if resp["ok"] == true {
+			t.Error("signup with empty email should fail")
+		}
+	}
+
 	// Missing password
-	w = signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","password":""}`)
+	w = signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":""}`)
 	if w.Code == 200 {
 		resp := mustDecode(t, w)
 		if resp["ok"] == true {
@@ -199,7 +176,7 @@ func TestSignup_MissingFields(t *testing.T) {
 	}
 
 	// Short password
-	w = signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","password":"abc"}`)
+	w = signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"abc"}`)
 	resp := mustDecode(t, w)
 	if resp["ok"] == true {
 		t.Error("signup with short password should fail")
@@ -213,10 +190,10 @@ func TestLogin_Success(t *testing.T) {
 	defer cleanup()
 
 	// Signup first
-	signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","password":"mypassword"}`)
+	signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"mypassword"}`)
 
 	// Login
-	w := signupJSON(app, `{"action":"login","entity_id":"S011","password":"mypassword"}`)
+	w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"mypassword"}`)
 	resp := mustDecode(t, w)
 
 	if w.Code != 200 {
@@ -230,13 +207,27 @@ func TestLogin_Success(t *testing.T) {
 	}
 }
 
+func TestLogin_EmailIsCaseInsensitive(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+
+	signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"mypassword"}`)
+
+	// Mixed-case + leading/trailing whitespace should still resolve.
+	w := signupJSON(app, `{"action":"login","email":"  Henry@Example.COM  ","password":"mypassword"}`)
+	resp := mustDecode(t, w)
+	if resp["ok"] != true {
+		t.Fatalf("case-insensitive email login should succeed: %v", resp)
+	}
+}
+
 func TestLogin_WrongPassword(t *testing.T) {
 	app, cleanup := setupSignupTest(t)
 	defer cleanup()
 
-	signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","password":"mypassword"}`)
+	signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"mypassword"}`)
 
-	w := signupJSON(app, `{"action":"login","entity_id":"S011","password":"wrongpass"}`)
+	w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"wrongpass"}`)
 	resp := mustDecode(t, w)
 
 	if resp["ok"] == true {
@@ -248,11 +239,24 @@ func TestLogin_NoAccount(t *testing.T) {
 	app, cleanup := setupSignupTest(t)
 	defer cleanup()
 
-	w := signupJSON(app, `{"action":"login","entity_id":"S010","password":"anything"}`)
+	// S010 has an email row but no Memos account yet — login must fail.
+	w := signupJSON(app, `{"action":"login","email":"grace@example.com","password":"anything"}`)
 	resp := mustDecode(t, w)
 
 	if resp["ok"] == true {
 		t.Fatal("login without account should fail")
+	}
+}
+
+func TestLogin_UnknownEmail(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+
+	w := signupJSON(app, `{"action":"login","email":"nobody@nowhere.test","password":"anything"}`)
+	resp := mustDecode(t, w)
+
+	if resp["ok"] == true {
+		t.Fatal("login with unknown email should fail")
 	}
 }
 
@@ -261,19 +265,74 @@ func TestLogin_CheckHasPassword(t *testing.T) {
 	defer cleanup()
 
 	// Before signup: no password
-	w := signupJSON(app, `{"action":"check","entity_id":"S010"}`)
+	w := signupJSON(app, `{"action":"check","email":"grace@example.com"}`)
 	resp := mustDecode(t, w)
 	if resp["has_password"] != false {
 		t.Error("expected has_password=false before signup")
 	}
 
 	// After signup: has password
-	signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","password":"pass1234"}`)
+	signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"pass1234"}`)
 
-	w = signupJSON(app, `{"action":"check","entity_id":"S010"}`)
+	w = signupJSON(app, `{"action":"check","email":"grace@example.com"}`)
 	resp = mustDecode(t, w)
 	if resp["has_password"] != true {
 		t.Error("expected has_password=true after signup")
+	}
+}
+
+func TestSetup_UnknownEmailIsGenericAndCountsAsFailure(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+
+	// Unknown email on the setup path: must not say "User not found"
+	// (which would let an attacker enumerate registered emails by
+	// probing setup) and must count toward the per-email lockout.
+	w := signupJSON(app, `{"action":"setup","email":"nobody-setup@nowhere.test","password":"anything"}`)
+	resp := mustDecode(t, w)
+	if resp["ok"] == true {
+		t.Fatalf("setup with unknown email should fail: %v", resp)
+	}
+	errMsg, _ := resp["error"].(string)
+	if strings.Contains(strings.ToLower(errMsg), "not found") {
+		t.Errorf("setup error must not say 'not found' (enumeration leak): %q", errMsg)
+	}
+	if !strings.Contains(strings.ToLower(errMsg), "not available") {
+		t.Errorf("setup error should be the generic 'not available' message, got %q", errMsg)
+	}
+
+	// Five total failures (we already burned 1) → 4 more → 6th attempt
+	// must be 429 because setup failures share the limiter with login.
+	for i := 0; i < 4; i++ {
+		signupJSON(app, `{"action":"setup","email":"nobody-setup@nowhere.test","password":"anything"}`)
+	}
+	w = signupJSON(app, `{"action":"setup","email":"nobody-setup@nowhere.test","password":"anything"}`)
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 lockout after 5 setup failures, got %d", w.Code)
+	}
+}
+
+func TestLogin_RateLimitLocksOutAfterFailures(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+
+	signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"mypassword"}`)
+
+	// Drive the (email, IP) counter past PerEmailMax. The default is 5.
+	for i := 0; i < 5; i++ {
+		w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"wrongpass"}`)
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: expected 401, got %d", i+1, w.Code)
+		}
+	}
+
+	// Sixth attempt — even with the correct password — must be locked out.
+	w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"mypassword"}`)
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 lockout after 5 failures, got %d", w.Code)
+	}
+	if w.Header().Get("Retry-After") == "" {
+		t.Error("expected Retry-After header on lockout response")
 	}
 }
 
@@ -284,7 +343,7 @@ func TestSignupThenCheckinCheckout(t *testing.T) {
 	defer cleanup()
 
 	// Signup
-	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","password":"pass1234"}`)
+	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"pass1234"}`)
 	resp := mustDecode(t, w)
 	if resp["ok"] != true {
 		t.Fatalf("signup failed: %v", resp)
@@ -326,7 +385,7 @@ func TestSignup_ProfileAccessControl(t *testing.T) {
 	defer cleanup()
 
 	// Signup as student
-	signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","password":"pass1234"}`)
+	signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"pass1234"}`)
 
 	// Access own profile via API
 	req := reqWithSession(http.MethodGet, "/api/v1/user/profile?student_id=S010", "", app, "user", "student", "S010")

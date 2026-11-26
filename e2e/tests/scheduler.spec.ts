@@ -8,6 +8,7 @@
  */
 import { test, expect } from '../fixtures/auth.js';
 import { hasAdminAuth } from '../fixtures/auth.js';
+import { userLogin } from '../helpers/api.js';
 
 const BASE_URL = 'http://localhost:9090';
 
@@ -338,37 +339,11 @@ test('scheduler API rejects unauthenticated requests', async () => {
 
 test('scheduler API rejects non-superadmin requests', async () => {
   // Login as a regular user (student) — should get 403
-  const setupRes = await fetch(`${BASE_URL}/api/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ entity_id: 'S001', password: 'test1234', action: 'setup' }),
-    redirect: 'manual',
+  const userCookie = (await userLogin('S001', 'test1234')) || '';
+  expect(userCookie).toBeTruthy();
+
+  const res = await fetch(`${BASE_URL}/api/v1/scheduler/jobs`, {
+    headers: { Cookie: userCookie },
   });
-  const setCookie = setupRes.headers.get('set-cookie');
-  if (!setCookie) {
-    // Already set up, do regular login
-    const loginRes = await fetch(`${BASE_URL}/api/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'S001', password: 'test1234', action: 'login' }),
-      redirect: 'manual',
-    });
-    const loginCookie = loginRes.headers.get('set-cookie');
-    expect(loginCookie).toBeTruthy();
-    const match = loginCookie!.match(/classgo_session=([^;]+)/);
-    const userCookie = `classgo_session=${match![1]}`;
-
-    const res = await fetch(`${BASE_URL}/api/v1/scheduler/jobs`, {
-      headers: { Cookie: userCookie },
-    });
-    expect(res.status).toBe(403);
-  } else {
-    const match = setCookie.match(/classgo_session=([^;]+)/);
-    const userCookie = `classgo_session=${match![1]}`;
-
-    const res = await fetch(`${BASE_URL}/api/v1/scheduler/jobs`, {
-      headers: { Cookie: userCookie },
-    });
-    expect(res.status).toBe(403);
-  }
+  expect(res.status).toBe(403);
 });

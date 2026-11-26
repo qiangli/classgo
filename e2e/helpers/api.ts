@@ -1,3 +1,6 @@
+import { readFileSync, existsSync } from 'fs';
+import path from 'path';
+
 const BASE_URL = 'http://localhost:9090';
 
 let apiCallCounter = 0;
@@ -175,30 +178,128 @@ async function findStudentId(studentName: string): Promise<string> {
   return '';
 }
 
-export async function userLogin(entityId: string, password: string): Promise<string | null> {
-  // Setup (first-time) then login
-  const setup = await fetch(`${BASE_URL}/api/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ entity_id: entityId, password, action: 'setup' }),
-    redirect: 'manual',
-  });
-  const setupCookie = setup.headers.get('set-cookie');
-  if (setupCookie) {
-    const match = setupCookie.match(/classgo_session=([^;]+)/);
-    if (match) return `classgo_session=${match[1]}`;
+// --- Email-based login resolution -------------------------------------------
+// Login is keyed on email (commit 999ea93: "switch user credential from
+// EntityID to email"), but the suite addresses users by entity ID. These
+// helpers resolve an entity's email from the admin directory; entities with no
+// email on file get a synthetic one backfilled via the intended signup flow.
+// Existing emails are never overwritten, so email-based assertions elsewhere
+// (e.g. user-search) keep working.
+
+const ADMIN_STATE = path.join(__dirname, '..', '.auth', 'admin-state.json');
+
+function adminCookie(): string | null {
+  if (!existsSync(ADMIN_STATE)) return null;
+  try {
+    const st = JSON.parse(readFileSync(ADMIN_STATE, 'utf-8'));
+    const c = (st.cookies || []).find((x: any) => x.name === 'classgo_session');
+    return c ? `classgo_session=${c.value}` : null;
+  } catch {
+    return null;
   }
-  // Already set up — do a regular login
-  const login = await fetch(`${BASE_URL}/api/login`, {
+}
+
+interface DirEntity { id: string; first_name?: string; last_name?: string; email?: string; deleted?: boolean; _type?: string }
+
+// lookupEntity reads the entity fresh from the admin directory every time —
+// no caching. Tests mutate entity emails (e.g. saving parent info), so a cached
+// email would go stale and no longer resolve at login. include_deleted=1 so we
+// can also see (and restore) entities an earlier spec soft-deleted.
+async function lookupEntity(entityId: string): Promise<DirEntity | undefined> {
+  const cookie = adminCookie();
+  if (!cookie) return undefined;
+  const res = await fetch(`${BASE_URL}/api/v1/directory?include_deleted=1`, { headers: { Cookie: cookie } });
+  if (!res.ok) return undefined;
+  const data = await res.json();
+  for (const k of ['students', 'parents', 'teachers']) {
+    for (const e of (data[k] || [])) {
+      if (e.id === entityId) return { ...e, _type: k };
+    }
+  }
+  return undefined;
+}
+
+async function restoreEntity(type: string, id: string): Promise<void> {
+  const cookie = adminCookie();
+  if (!cookie) return;
+  await fetch(`${BASE_URL}/api/v1/restore`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ entity_id: entityId, password, action: 'login' }),
+    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    body: JSON.stringify({ type, id }),
+  });
+}
+
+// resolveEntity looks the entity up and, if an earlier spec soft-deleted it,
+// restores it first — email login filters deleted rows, and the suite shares
+// one DB across specs, so a shared entity (e.g. S001) deleted by a soft-delete
+// test must be revived before later specs can log in as it. (The old entity-ID
+// login read the users table directly and was immune to roster deletes.)
+async function resolveEntity(entityId: string): Promise<DirEntity | undefined> {
+  let entity = await lookupEntity(entityId);
+  if (entity?.deleted && entity._type) {
+    await restoreEntity(entity._type, entityId);
+    entity = await lookupEntity(entityId);
+  }
+  return entity;
+}
+
+// Each helper login presents a distinct source IP so the suite's hundreds of
+// logins don't pile into one per-IP brute-force bucket and trip the limiter
+// (server honors X-Forwarded-For). No test asserts login rate-limiting; the
+// rate-limit spec exercises check-in, not login.
+// Counter lives on globalThis so it stays monotonic even though Playwright
+// re-instantiates this module per spec file — otherwise the IPs would repeat
+// across specs and a per-(email,IP) bucket could still accumulate to a lockout.
+function uniqueLoginIP(): string {
+  const g = globalThis as any;
+  g.__classgoLoginIp = (g.__classgoLoginIp || 0) + 1;
+  const c = g.__classgoLoginIp;
+  return `10.${(c >> 16) & 0xff}.${(c >> 8) & 0xff}.${(c & 0xff) || 1}`;
+}
+
+async function postLogin(body: Record<string, any>): Promise<string | null> {
+  const res = await fetch(`${BASE_URL}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': uniqueLoginIP() },
+    body: JSON.stringify(body),
     redirect: 'manual',
   });
-  const loginCookie = login.headers.get('set-cookie');
-  if (!loginCookie) return null;
-  const match = loginCookie.match(/classgo_session=([^;]+)/);
-  return match ? `classgo_session=${match[1]}` : null;
+  const sc = res.headers.get('set-cookie');
+  if (!sc) return null;
+  const m = sc.match(/classgo_session=([^;]+)/);
+  return m ? `classgo_session=${m[1]}` : null;
+}
+
+// emailForEntity returns the email the suite logs in with for an entity:
+// its real email when present, otherwise a deterministic synthetic one.
+export function emailForEntity(entity: DirEntity | undefined, entityId: string): string {
+  const real = (entity?.email || '').trim();
+  return real || `${entityId.toLowerCase()}@e2e.test`;
+}
+
+// loginEmailFor resolves the email the suite would log in with for an entity.
+// Use it in specs that hit /api/login directly so they match the email-keyed
+// credential shape.
+export async function loginEmailFor(entityId: string): Promise<string> {
+  const entity = await resolveEntity(entityId);
+  return emailForEntity(entity, entityId);
+}
+
+export async function userLogin(entityId: string, password: string): Promise<string | null> {
+  const entity = await resolveEntity(entityId);
+  const email = emailForEntity(entity, entityId);
+  // No email on file → backfill via signup (sets the empty email row and
+  // creates the account+session in one shot).
+  if (!(entity?.email || '').trim() && entity?.first_name && entity?.last_name) {
+    const c = await postLogin({
+      action: 'signup', first_name: entity.first_name, last_name: entity.last_name, email, password,
+    });
+    if (c) return c;
+  }
+  // setup mints a session for any email that resolves to an entity (idempotent);
+  // login is the fallback once the account already exists.
+  return (await postLogin({ action: 'setup', email, password }))
+      ?? (await postLogin({ action: 'login', email, password }));
 }
 
 export async function reimportDataViaAPI(cookie: string) {

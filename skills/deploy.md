@@ -20,7 +20,6 @@ Deploy, start, stop, or check the status of the ClassGo server.
    - Mobile: `http://localhost:8080/`
    - Admin: `http://localhost:8080/admin`
    - Kiosk: `http://localhost:8080/kiosk`
-   - Memos: `http://localhost:8080/memos/`
 
 ### Stop
 1. Run `make stop`, or manually: check PID file `bin/.pid`
@@ -44,64 +43,17 @@ When a remote host is provided (e.g., `deploy start user@myserver`):
 1. Build locally first for the target platform
 2. Determine target OS/arch — ask user if not obvious, or default to `linux/amd64`
 3. Build for target: `GOOS=linux GOARCH=amd64 go build -o bin/classgo-linux-amd64 .`
-4. Copy binary and required files via SCP:
+4. Copy the binary and any operator-supplied configuration via SCP:
    ```bash
    scp bin/classgo-linux-amd64 user@host:~/classgo/classgo
-   scp -r templates/ user@host:~/classgo/templates/
-   scp -r static/ user@host:~/classgo/static/
    scp config.json user@host:~/classgo/config.json  # if exists
    ```
 5. For start: `ssh user@host 'cd ~/classgo && ./classgo &'`
 6. For stop: `ssh user@host 'pkill -f classgo || true'`
 7. For status: `ssh user@host 'pgrep -f classgo && curl -s localhost:8080/api/settings || echo "not running"'`
 
-Note: The binary is self-contained (includes Memos). Templates and static files are loaded from disk and must be copied alongside the binary.
+The binary embeds templates and static assets.
 
-## Tunnel (frp)
+## Public access (outpost)
 
-ClassGo can expose the local server to the internet via [frp](https://github.com/fatedier/frp). When `tunnel.enabled` is `true` in `config.json`, ClassGo auto-starts `frpc` as a subprocess.
-
-### Prerequisites
-- A VPS running `frps` (the frp server)
-- DNS A record pointing your domain to the VPS IP
-- `frpc` binary in `bin/` (built via `make frp`)
-
-### Config
-In `config.json`:
-```json
-"tunnel": {
-    "enabled": true,
-    "server_addr": "your-vps-ip:7000",
-    "token": "shared-secret",
-    "domain": "classgo.example.com"
-}
-```
-
-### frps Server Setup (DigitalOcean / any VPS)
-
-1. Download frps from https://github.com/fatedier/frp/releases (linux-amd64)
-2. Create `/etc/frp/frps.toml`:
-   ```toml
-   bindPort = 7000
-   vhostHTTPPort = 80
-   vhostHTTPSPort = 443
-   auth.token = "shared-secret"
-   ```
-3. Create systemd service `/etc/systemd/system/frps.service`:
-   ```ini
-   [Unit]
-   Description=frps server
-   After=network.target
-
-   [Service]
-   Type=simple
-   ExecStart=/usr/local/bin/frps -c /etc/frp/frps.toml
-   Restart=on-failure
-   RestartSec=5
-
-   [Install]
-   WantedBy=multi-user.target
-   ```
-4. Enable and start: `systemctl enable --now frps`
-5. Point DNS A record for your domain to the VPS IP
-6. For HTTPS: put Caddy or nginx with Let's Encrypt in front of frps vhostHTTPPort
+ClassGo reaches the outside world through Outpost: pair the host's outpost agent with a cloudbox, register classgo as an app, and traffic arrives via the SSO-verified reverse proxy (see the `outpost` block in `config.json` and AGENTS.md for the SSO handshake). There is no built-in tunnel — classgo itself only listens on the local port.

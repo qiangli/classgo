@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <base href="{{.BasePath}}/">
+    <base href="{{.BasePrefix}}">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{.AppName}}</title>
@@ -29,10 +29,28 @@
         .tab-btn { transition: all 0.15s ease; }
         .tab-btn.active { border-color: #6366f1; color: #4f46e5; }
         .dark .tab-btn.active { color: #a5b4fc; border-color: #818cf8; }
+        .role-btn { transition: all 0.15s ease; background-color: white; color: #6b7280; border-color: #d1d5db; }
+        .role-btn.active { background-color: #6366f1; color: white; border-color: #6366f1; }
+        .dark .role-btn { background-color: #1f2937; color: #9ca3af; border-color: #4b5563; }
+        .dark .role-btn.active { background-color: #6366f1; color: white; border-color: #6366f1; }
     </style>
 </head>
 <body class="bg-gradient-to-b from-indigo-50 to-white dark:from-gray-900 dark:to-gray-800 min-h-screen flex items-center justify-center p-4">
 
+    {{if and .CloudLoginURL (not .FromCloud)}}
+    <!--
+      Top-right SSO Login affordance. Links out to the cloudbox tile URL
+      configured in outpost.cloud_login_url so a LAN-direct visitor can
+      hop to cloudbox OAuth without typing local credentials. Hidden
+      when the request is already coming through cloudbox (FromCloud) —
+      they're on cloudbox already, so the button would just bounce them
+      sideways. Style mirrors cloudbox/periscope top-right header chips.
+    -->
+    <a id="sso-login" href="{{.CloudLoginURL}}"
+        class="fixed top-4 right-4 z-10 inline-flex items-center gap-1 px-3 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full text-xs font-medium text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-gray-700 shadow-sm transition">
+        SSO Login &rarr;
+    </a>
+    {{end}}
 
     <!-- Success Overlay -->
     <div id="success-overlay" class="hidden fixed inset-0 bg-green-500 flex flex-col items-center justify-center z-50 transition-opacity duration-300">
@@ -91,13 +109,19 @@
 
         <!-- Tab Navigation -->
         <div class="flex border-b border-gray-200 dark:border-gray-600 mb-4">
-            <button onclick="switchTab('checkin')" id="tab-checkin" class="tab-btn flex-1 py-2 text-sm font-medium text-gray-500 border-b-2 border-transparent text-center">Check In</button>
-            <button onclick="switchTab('signup')" id="tab-signup" class="tab-btn flex-1 py-2 text-sm font-medium text-gray-500 border-b-2 border-transparent text-center">Sign Up</button>
+            <button onclick="switchTab('checkin')" id="tab-checkin" class="tab-btn flex-1 py-2 text-sm font-medium text-gray-500 border-b-2 border-transparent text-center{{if .FromCloud}} hidden{{end}}">Check In</button>
+            <button onclick="switchTab('signup')" id="tab-signup" class="tab-btn flex-1 py-2 text-sm font-medium text-gray-500 border-b-2 border-transparent text-center hidden">Sign Up</button>
             <button onclick="switchTab('login')" id="tab-login" class="tab-btn flex-1 py-2 text-sm font-medium text-gray-500 border-b-2 border-transparent text-center">Log In</button>
         </div>
 
         <!-- ==================== CHECK-IN TAB ==================== -->
         <div id="panel-checkin">
+            <!-- Role Toggle -->
+            <div id="role-toggle" class="flex gap-2 mb-3">
+                <button type="button" onclick="setRole('student')" id="role-student" class="role-btn active flex-1 py-2 rounded-lg text-sm font-medium border">I'm a Student</button>
+                <button type="button" onclick="setRole('teacher')" id="role-teacher" class="role-btn flex-1 py-2 rounded-lg text-sm font-medium border">I'm a Teacher</button>
+            </div>
+
             <!-- Confirmation Card (shown after check-in) -->
             <div id="confirmed-card" class="hidden bg-white dark:bg-gray-800 rounded-2xl shadow-lg p-6 mb-4">
                 <div class="text-center">
@@ -166,6 +190,10 @@
                         <input type="text" id="signup-first" class="w-full px-4 py-3 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-400" placeholder="First Name" autocomplete="given-name">
                     </div>
                     <div>
+                        <label class="block text-xs text-gray-500 mb-1">Email (used to sign in)</label>
+                        <input type="email" id="signup-email" inputmode="email" class="w-full px-4 py-3 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-400" placeholder="you@example.com" autocomplete="email">
+                    </div>
+                    <div>
                         <label class="block text-xs text-gray-500 mb-1">Password (4+ characters)</label>
                         <input type="password" id="signup-password" class="w-full px-4 py-3 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-400" placeholder="Password" autocomplete="new-password">
                     </div>
@@ -178,42 +206,48 @@
         <div id="panel-login" class="hidden">
             <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-lg p-6">
                 <!-- User Login -->
+                <!--
+                  Email + password. Open to the public web (cloud-tunnel
+                  exposure), so autocomplete/autofill/spellcheck are off
+                  on the email input — no typeahead reveal of registered
+                  accounts. Password uses new-password to suppress browser
+                  saved-credential prompts on this surface.
+                -->
                 <div id="user-login">
                     <p class="text-gray-500 text-sm text-center mb-4">Sign in to continue</p>
-                    <div class="mb-4 relative">
-                        <label class="block text-sm text-gray-600 mb-1" id="login-search-label">Find your account</label>
-                        <input type="text" id="user-search" autocomplete="off" placeholder="Name, ID, email, or phone..."
-                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 outline-none text-sm">
-                        <ul id="user-results" class="hidden absolute left-0 right-0 top-full mt-1 bg-white dark:bg-gray-700 border dark:border-gray-600 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto"></ul>
-                    </div>
-                    <div id="selected-user" class="hidden mb-4 bg-indigo-50 dark:bg-indigo-900/30 rounded-lg px-4 py-3 flex items-center justify-between">
-                        <div>
-                            <p id="sel-name" class="font-medium text-gray-800 text-sm"></p>
-                            <p id="sel-detail" class="text-xs text-gray-500"></p>
-                        </div>
-                        <button onclick="clearSelection()" class="text-gray-400 hover:text-gray-600 text-lg">&times;</button>
-                    </div>
-                    <div id="password-section" class="hidden">
+                    <form autocomplete="off" onsubmit="event.preventDefault(); submitUserLogin();">
                         <div class="mb-4">
-                            <label class="block text-sm text-gray-600 mb-1" id="pwd-label">Password</label>
-                            <input type="password" id="user-password" required
+                            <label class="block text-sm text-gray-600 mb-1" for="user-email">Email</label>
+                            <input type="email" id="user-email" name="user-email-{{.NoAutofillToken}}"
+                                autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                                inputmode="email" required
                                 class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 outline-none text-sm"
-                                placeholder="Enter your password"
-                                onkeydown="if(event.key==='Enter') submitUserLogin()">
+                                placeholder="you@example.com"
+                                onblur="checkFirstTime()"
+                                onkeydown="if(event.key==='Enter') { event.preventDefault(); checkFirstTime(); }">
                         </div>
-                        <div id="confirm-section" class="hidden mb-4">
-                            <label class="block text-sm text-gray-600 mb-1">Confirm Password</label>
-                            <input type="password" id="user-password-confirm"
-                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 outline-none text-sm"
-                                placeholder="Confirm your password"
-                                onkeydown="if(event.key==='Enter') submitUserLogin()">
+                        <div id="password-section" class="hidden">
+                            <div class="mb-4">
+                                <label class="block text-sm text-gray-600 mb-1" id="pwd-label" for="user-password">Password</label>
+                                <input type="password" id="user-password" autocomplete="new-password" required
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 outline-none text-sm"
+                                    placeholder="Enter your password"
+                                    onkeydown="if(event.key==='Enter') { event.preventDefault(); submitUserLogin(); }">
+                            </div>
+                            <div id="confirm-section" class="hidden mb-4">
+                                <label class="block text-sm text-gray-600 mb-1" for="user-password-confirm">Confirm Password</label>
+                                <input type="password" id="user-password-confirm" autocomplete="new-password"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 outline-none text-sm"
+                                    placeholder="Confirm your password"
+                                    onkeydown="if(event.key==='Enter') { event.preventDefault(); submitUserLogin(); }">
+                            </div>
+                            <div id="login-error" class="hidden bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 text-sm rounded-lg px-4 py-2 mb-4"></div>
+                            <button type="submit" id="login-btn"
+                                class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-lg transition text-sm">
+                                Sign In
+                            </button>
                         </div>
-                        <div id="login-error" class="hidden bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 text-sm rounded-lg px-4 py-2 mb-4"></div>
-                        <button onclick="submitUserLogin()" id="login-btn"
-                            class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-lg transition text-sm">
-                            Sign In
-                        </button>
-                    </div>
+                    </form>
                 </div>
             </div>
         </div>
@@ -221,7 +255,7 @@
 
     <script>
         // ==================== TAB SWITCHING ====================
-        const tabs = ['checkin', 'signup', 'login'];
+        const tabs = ['checkin', 'login'];
 
         function switchTab(tab) {
             tabs.forEach(t => {
@@ -230,9 +264,13 @@
             });
         }
 
-        // Default tab from URL param or 'checkin'
+        // Default tab from URL param. On cloud access the kiosk-style
+        // check-in flow makes no sense, so default to login and refuse
+        // ?mode=checkin from a remote browser.
         const urlMode = new URLSearchParams(location.search).get('mode');
-        switchTab(tabs.includes(urlMode) ? urlMode : 'checkin');
+        const defaultTab = {{if .FromCloud}}'login'{{else}}'checkin'{{end}};
+        const allowedModes = tabs.filter(t => {{if .FromCloud}}t !== 'checkin'{{else}}true{{end}});
+        switchTab(allowedModes.includes(urlMode) ? urlMode : defaultTab);
 
         // ==================== CHECK-IN ====================
         const checkinForm = document.getElementById('checkin-form');
@@ -253,6 +291,36 @@
         let pinMode = 'off';
         let deviceFingerprint = '';
         let deviceId = '';
+        let currentRole = localStorage.getItem('classgo_role') || 'student';
+
+        function setRole(role) {
+            currentRole = role;
+            localStorage.setItem('classgo_role', role);
+            document.getElementById('role-student').classList.toggle('active', role === 'student');
+            document.getElementById('role-teacher').classList.toggle('active', role === 'teacher');
+            studentNameInput.value = '';
+            studentIdInput.value = '';
+            pinInput.value = '';
+            searchResults.classList.add('hidden');
+            checkinMessageEl.classList.add('hidden');
+            confirmedCard.classList.add('hidden');
+            checkinCard.classList.remove('hidden');
+            if (role === 'teacher') {
+                document.getElementById('pin-field').classList.add('hidden');
+            } else {
+                updatePinFieldVisibility();
+            }
+            const savedKey = role === 'teacher' ? 'classgo_teacher' : 'classgo_student';
+            const saved = localStorage.getItem(savedKey);
+            if (saved) {
+                try {
+                    const data = JSON.parse(saved);
+                    studentNameInput.value = data.name || '';
+                    studentIdInput.value = data.id || '';
+                    if (data.name) checkStatus(data.name);
+                } catch(e) {}
+            }
+        }
 
         // Initialize device identity
         (async function initDevice() {
@@ -274,7 +342,7 @@
                 const params = new URLSearchParams();
                 if (studentId) params.set('student_id', studentId);
                 else if (studentName) params.set('student_name', studentName);
-                const res = await fetch('/api/pin/check?' + params);
+                const res = await fetch('api/pin/check?' + params);
                 const data = await res.json();
                 pinMode = data.pin_mode || 'off';
                 return !!data.needs_pin;
@@ -338,18 +406,24 @@
 
         async function fetchStudents(q) {
             try {
-                const res = await fetch('/api/students/search?q=' + encodeURIComponent(q));
-                const students = await res.json();
+                const url = currentRole === 'teacher'
+                    ? 'api/teachers/search?q=' + encodeURIComponent(q)
+                    : 'api/students/search?q=' + encodeURIComponent(q);
+                const res = await fetch(url);
+                const results = await res.json();
                 highlightIndex = -1;
-                if (!students.length) { searchResults.classList.add('hidden'); return; }
-                searchResults.innerHTML = students.map((s, i) =>
-                    `<li data-id="${s.id}" data-name="${s.first_name} ${s.last_name}" data-require-pin="${s.require_pin ? '1' : '0'}"
+                if (!results.length) { searchResults.classList.add('hidden'); return; }
+                searchResults.innerHTML = results.map((s, i) => {
+                    const subtitle = currentRole === 'teacher'
+                        ? ((s.subjects && s.subjects.length) ? `<span class="text-gray-400 text-xs ml-1">${s.subjects.join(', ')}</span>` : '')
+                        : (s.grade ? `<span class="text-gray-400 text-xs ml-1">Grade ${s.grade}</span>` : '');
+                    return `<li data-id="${s.id}" data-name="${s.first_name} ${s.last_name}" data-require-pin="${s.require_pin ? '1' : '0'}"
                          class="px-4 py-3 cursor-pointer hover:bg-indigo-50 dark:hover:bg-gray-600 border-b last:border-0 text-sm">
                         <span class="font-medium text-gray-800">${s.first_name} ${s.last_name}</span>
                         <span class="text-gray-400 ml-1">(${s.id})</span>
-                        ${s.grade ? `<span class="text-gray-400 text-xs ml-1">Grade ${s.grade}</span>` : ''}
-                    </li>`
-                ).join('');
+                        ${subtitle}
+                    </li>`;
+                }).join('');
                 searchResults.querySelectorAll('li').forEach(li => {
                     li.addEventListener('click', () => selectStudent(li));
                 });
@@ -365,6 +439,12 @@
             studentNameInput.value = li.dataset.name;
             studentIdInput.value = li.dataset.id;
             searchResults.classList.add('hidden');
+            if (currentRole === 'teacher') {
+                selectedStudentRequiresPin = false;
+                document.getElementById('pin-field').classList.add('hidden');
+                checkinSubmitBtn.focus();
+                return;
+            }
             // Always check PIN requirement from server for this student
             selectedStudentRequiresPin = await checkPinRequired(li.dataset.id, '');
             updatePinFieldVisibility();
@@ -396,7 +476,8 @@
         }
 
         // Restore saved data
-        const saved = localStorage.getItem('classgo_student');
+        const savedKey = currentRole === 'teacher' ? 'classgo_teacher' : 'classgo_student';
+        const saved = localStorage.getItem(savedKey);
         if (saved) {
             const data = JSON.parse(saved);
             studentNameInput.value = data.name || '';
@@ -404,12 +485,30 @@
             rememberMe.checked = true;
             if (data.name) checkStatus(data.name);
         }
+        // Apply initial role styling and PIN visibility
+        document.getElementById('role-student').classList.toggle('active', currentRole === 'student');
+        document.getElementById('role-teacher').classList.toggle('active', currentRole === 'teacher');
+        if (currentRole === 'teacher') {
+            document.getElementById('pin-field').classList.add('hidden');
+        }
 
         async function checkStatus(name) {
             try {
                 const sid = studentIdInput.value || '';
+                if (currentRole === 'teacher') {
+                    selectedStudentRequiresPin = false;
+                    const params = new URLSearchParams();
+                    if (sid) params.set('teacher_id', sid);
+                    else params.set('teacher_name', name);
+                    const res = await fetch('api/teacher/status?' + params);
+                    const data = await res.json();
+                    if (data.checked_in) {
+                        showConfirmation(name, true, data.checked_out);
+                    }
+                    return;
+                }
                 selectedStudentRequiresPin = await checkPinRequired(sid, name);
-                const res = await fetch('/api/status?student_name=' + encodeURIComponent(name));
+                const res = await fetch('api/status?student_name=' + encodeURIComponent(name));
                 const data = await res.json();
                 if (data.checked_in) {
                     showConfirmation(name, true, data.checked_out);
@@ -431,8 +530,10 @@
                 document.getElementById('confirmed-status').textContent = alreadyCheckedIn ? 'Already checked in!' : 'Checked in!';
                 document.getElementById('confirmed-status').className = 'text-green-600 mt-1';
                 checkoutBtn.classList.remove('hidden');
-                // Show PIN field if PIN is required (center-wide or student-specific)
-                if (selectedStudentRequiresPin) {
+                // Teachers never have a checkout PIN
+                if (currentRole === 'teacher') {
+                    document.getElementById('checkout-pin-field').classList.add('hidden');
+                } else if (selectedStudentRequiresPin) {
                     document.getElementById('checkout-pin-field').classList.remove('hidden');
                 } else {
                     document.getElementById('checkout-pin-field').classList.add('hidden');
@@ -476,6 +577,11 @@
             const name = document.getElementById('confirmed-name').textContent;
             const sid = studentIdInput.value;
 
+            if (currentRole === 'teacher') {
+                await performCheckout(name, sid);
+                return;
+            }
+
             // Check PIN requirement for this specific student before checkout
             selectedStudentRequiresPin = await checkPinRequired(sid, name);
             const pinField = document.getElementById('checkout-pin-field');
@@ -488,7 +594,7 @@
                 if (sid) params.set('student_id', sid);
                 params.set('student_name', name);
                 params.set('signoff_only', 'true');
-                const dueRes = await fetch('/api/tracker/due?' + params);
+                const dueRes = await fetch('api/tracker/due?' + params);
                 const dueItems = await dueRes.json();
                 if (dueItems && dueItems.length > 0) {
                     showTrackerScreen(name, sid, dueItems);
@@ -505,12 +611,20 @@
             const pin = pinInput.value.trim();
 
             try {
-                const checkoutPayload = { student_name: name, pin: pin, fingerprint: deviceFingerprint, device_id: deviceId };
-                if (sid) checkoutPayload.student_id = sid;
-                const res = await fetch('/api/checkout', {
+                let url, payload;
+                if (currentRole === 'teacher') {
+                    url = 'api/teacher/checkout';
+                    payload = { teacher_name: name };
+                    if (sid) payload.teacher_id = sid;
+                } else {
+                    url = 'api/checkout';
+                    payload = { student_name: name, pin: pin, fingerprint: deviceFingerprint, device_id: deviceId };
+                    if (sid) payload.student_id = sid;
+                }
+                const res = await fetch(url, {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify(checkoutPayload)
+                    body: JSON.stringify(payload)
                 });
                 const data = await res.json();
                 if (data.ok) {
@@ -626,7 +740,7 @@
             try {
                 const payload = { student_name: name, pin: document.getElementById('checkout-pin').value.trim(), responses, fingerprint: deviceFingerprint, device_id: deviceId };
                 if (sid) payload.student_id = sid;
-                const res = await fetch('/api/tracker/respond', {
+                const res = await fetch('api/tracker/respond', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(payload)
@@ -651,23 +765,35 @@
             checkinSubmitBtn.textContent = 'Checking in...';
             checkinMessageEl.classList.add('hidden');
 
-            // Check PIN requirement for this specific student before submitting
+            const enteredName = studentNameInput.value.trim();
             const sid = studentIdInput.value || '';
-            pinRequired = await checkPinRequired(sid, studentNameInput.value.trim());
-            selectedStudentRequiresPin = pinRequired;
-            updatePinFieldVisibility();
+
+            if (currentRole !== 'teacher') {
+                // Check PIN requirement for this specific student before submitting
+                pinRequired = await checkPinRequired(sid, enteredName);
+                selectedStudentRequiresPin = pinRequired;
+                updatePinFieldVisibility();
+            }
 
             try {
-                const payload = {
-                    student_name: studentNameInput.value.trim(),
-                    pin: pinInput.value.trim(),
-                    device_type: 'mobile',
-                    fingerprint: deviceFingerprint,
-                    device_id: deviceId
-                };
-                if (studentIdInput.value) payload.student_id = studentIdInput.value;
+                let url, payload;
+                if (currentRole === 'teacher') {
+                    url = 'api/teacher/checkin';
+                    payload = { teacher_name: enteredName, device_type: 'mobile' };
+                    if (sid) payload.teacher_id = sid;
+                } else {
+                    url = 'api/checkin';
+                    payload = {
+                        student_name: enteredName,
+                        pin: pinInput.value.trim(),
+                        device_type: 'mobile',
+                        fingerprint: deviceFingerprint,
+                        device_id: deviceId
+                    };
+                    if (sid) payload.student_id = sid;
+                }
 
-                const res = await fetch('/api/checkin', {
+                const res = await fetch(url, {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(payload)
@@ -683,16 +809,14 @@
                     showCheckinMessage('PIN required — ask the admin for your PIN', false);
                 } else if (data.ok) {
                     const alreadyCheckedIn = (data.message || '').toLowerCase().includes('already');
-                    showSuccess(studentNameInput.value.trim(), alreadyCheckedIn);
+                    showSuccess(enteredName, alreadyCheckedIn);
                     pinInput.value = '';
 
+                    const storageKey = currentRole === 'teacher' ? 'classgo_teacher' : 'classgo_student';
                     if (rememberMe.checked) {
-                        localStorage.setItem('classgo_student', JSON.stringify({
-                            name: studentNameInput.value.trim(),
-                            id: studentIdInput.value || ''
-                        }));
+                        localStorage.setItem(storageKey, JSON.stringify({ name: enteredName, id: sid }));
                     } else {
-                        localStorage.removeItem('classgo_student');
+                        localStorage.removeItem(storageKey);
                     }
                 } else {
                     showCheckinMessage(data.error || 'Check in failed', false);
@@ -710,20 +834,22 @@
         async function doSignup() {
             const last = document.getElementById('signup-last').value.trim();
             const first = document.getElementById('signup-first').value.trim();
+            const email = document.getElementById('signup-email').value.trim();
             const password = document.getElementById('signup-password').value;
             const msg = document.getElementById('signup-msg');
 
             if (!last || !first) { showSignupMsg('Last name and first name are required.', 'error'); return; }
+            if (!email) { showSignupMsg('Email is required — you will sign in with it.', 'error'); return; }
             if (password.length < 4) { showSignupMsg('Password must be at least 4 characters.', 'error'); return; }
 
             const btn = document.getElementById('signup-submit');
             btn.disabled = true; btn.textContent = 'Creating...';
 
             try {
-                const res = await fetch('/api/login', {
+                const res = await fetch('api/login', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ action: 'signup', first_name: first, last_name: last, password })
+                    body: JSON.stringify({ action: 'signup', first_name: first, last_name: last, email, password })
                 });
                 const data = await res.json();
                 if (data.ok) {
@@ -748,67 +874,20 @@
         }
 
         // ==================== LOG-IN ====================
-        let selectedEntity = null;
         let isFirstTime = false;
-        let loginSearchTimeout = null;
 
-        const loginSearchInput = document.getElementById('user-search');
-        const loginResultsList = document.getElementById('user-results');
-
-        loginSearchInput.addEventListener('input', function() {
-            clearTimeout(loginSearchTimeout);
-            const q = this.value.trim();
-            if (q.length < 2) { loginResultsList.classList.add('hidden'); return; }
-            loginSearchTimeout = setTimeout(() => doLoginSearch(q), 200);
-        });
-
-        async function doLoginSearch(q) {
+        async function checkFirstTime() {
+            const email = (document.getElementById('user-email').value || '').trim();
+            if (!email) return;
             try {
-                const res = await fetch('/api/users/search?q=' + encodeURIComponent(q));
-                const results = await res.json();
-                if (!results.length) { loginResultsList.classList.add('hidden'); return; }
-                loginResultsList.innerHTML = results.map(r =>
-                    `<li data-id="${r.id}" data-type="${r.type}" data-name="${r.first_name} ${r.last_name}" data-email="${r.email}" data-phone="${r.phone}"
-                         class="px-4 py-2.5 cursor-pointer hover:bg-indigo-50 dark:hover:bg-gray-600 border-b last:border-0 text-sm">
-                        <span class="font-medium text-gray-800">${r.first_name} ${r.last_name}</span>
-                        <span class="text-gray-400 ml-1">(${r.id})</span>
-                        <span class="text-xs px-1.5 py-0.5 rounded-full ml-1 ${r.type==='Student'?'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400':r.type==='Parent'?'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400':'bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400'}">${r.type}</span>
-                        ${r.email ? `<span class="text-gray-400 text-xs block mt-0.5">${r.email}</span>` : ''}
-                    </li>`
-                ).join('');
-                loginResultsList.querySelectorAll('li').forEach(li => {
-                    li.addEventListener('click', () => selectUser(li));
-                });
-                loginResultsList.classList.remove('hidden');
-            } catch(e) { loginResultsList.classList.add('hidden'); }
-        }
-
-        function selectUser(li) {
-            selectedEntity = {
-                id: li.dataset.id,
-                type: li.dataset.type,
-                name: li.dataset.name,
-                email: li.dataset.email,
-                phone: li.dataset.phone
-            };
-            loginResultsList.classList.add('hidden');
-            loginSearchInput.classList.add('hidden');
-            document.getElementById('login-search-label').classList.add('hidden');
-
-            document.getElementById('sel-name').textContent = selectedEntity.name;
-            document.getElementById('sel-detail').textContent = `${selectedEntity.type} - ${selectedEntity.id}` + (selectedEntity.email ? ` - ${selectedEntity.email}` : '');
-            document.getElementById('selected-user').classList.remove('hidden');
-
-            checkFirstTime(selectedEntity.id);
-        }
-
-        async function checkFirstTime(entityId) {
-            try {
-                const res = await fetch('/api/login', {
+                const res = await fetch('api/login', {
                     method: 'POST', headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ action: 'check', entity_id: entityId })
+                    body: JSON.stringify({ action: 'check', email: email })
                 });
                 const result = await res.json();
+                // The server returns ok=true with has_password=false on
+                // no-match too, so the UI doesn't reveal whether an email
+                // is registered. Either way, surface the password field.
                 isFirstTime = !result.has_password;
                 document.getElementById('password-section').classList.remove('hidden');
                 if (isFirstTime) {
@@ -828,25 +907,16 @@
             }
         }
 
-        function clearSelection() {
-            selectedEntity = null;
-            isFirstTime = false;
-            loginSearchInput.value = '';
-            loginSearchInput.classList.remove('hidden');
-            document.getElementById('login-search-label').classList.remove('hidden');
-            document.getElementById('selected-user').classList.add('hidden');
-            document.getElementById('password-section').classList.add('hidden');
-            document.getElementById('login-error').classList.add('hidden');
-            document.getElementById('user-password').value = '';
-            document.getElementById('user-password-confirm').value = '';
-            loginSearchInput.focus();
-        }
-
         async function submitUserLogin() {
-            if (!selectedEntity) return;
+            const email = (document.getElementById('user-email').value || '').trim();
             const password = document.getElementById('user-password').value;
             const errorEl = document.getElementById('login-error');
 
+            if (!email) {
+                errorEl.textContent = 'Email is required';
+                errorEl.classList.remove('hidden');
+                return;
+            }
             if (password.length < 4) {
                 errorEl.textContent = 'Password must be at least 4 characters';
                 errorEl.classList.remove('hidden');
@@ -864,17 +934,17 @@
 
             errorEl.classList.add('hidden');
             try {
-                const res = await fetch('/api/login', {
+                const res = await fetch('api/login', {
                     method: 'POST', headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({
                         action: isFirstTime ? 'setup' : 'login',
-                        entity_id: selectedEntity.id,
+                        email: email,
                         password: password
                     })
                 });
                 const result = await res.json();
                 if (result.ok) {
-                    window.location.href = result.redirect || '/dashboard';
+                    window.location.href = result.redirect || 'dashboard';
                 } else {
                     errorEl.textContent = result.error || 'Login failed';
                     errorEl.classList.remove('hidden');

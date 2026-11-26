@@ -35,7 +35,7 @@ test.describe('Profile status lifecycle', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: studentCookie! },
       body: JSON.stringify({
-        student: { id: 'S002', school: 'Updated School' },
+        student: { id: 'S002', first_name: 'Bob', last_name: 'Wang', school: 'Updated School' },
         parent: {},
       }),
     });
@@ -57,7 +57,7 @@ test.describe('Profile status lifecycle', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
-        student: { id: 'S002' },
+        student: { id: 'S002', first_name: 'Bob', last_name: 'Wang' },
         parent: {},
         finalize: false,
       }),
@@ -68,7 +68,7 @@ test.describe('Profile status lifecycle', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
-        student: { id: 'S002' },
+        student: { id: 'S002', first_name: 'Bob', last_name: 'Wang' },
         parent: {},
         finalize: true,
       }),
@@ -93,7 +93,7 @@ test.describe('Profile status lifecycle', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
-        student: { id: 'S002' },
+        student: { id: 'S002', first_name: 'Bob', last_name: 'Wang' },
         parent: {},
         finalize: true,
       }),
@@ -104,7 +104,7 @@ test.describe('Profile status lifecycle', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: studentCookie! },
       body: JSON.stringify({
-        student: { id: 'S002', notes: 'Updated notes' },
+        student: { id: 'S002', first_name: 'Bob', last_name: 'Wang', notes: 'Updated notes' },
         parent: {},
       }),
     });

@@ -19,22 +19,22 @@ func (a *App) HandleReportsPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := struct {
-		models.PageHead
-		AppName  string
-		UserType string
-		EntityID string
-		UserName string
-		Date     string
-		Reports  []reports.ReportDef
-		Accounts *models.AccountInfo
+		AppName    string
+		UserType   string
+		EntityID   string
+		UserName   string
+		Date       string
+		Reports    []reports.ReportDef
+		Accounts   *models.AccountInfo
+		BasePrefix string
 	}{
-		PageHead: pageHead(r),
-		AppName:  a.AppName,
-		UserType: sess.UserType,
-		EntityID: sess.EntityID,
-		Date:     time.Now().Format("Monday, January 2, 2006"),
-		Reports:  reports.ReportsForRole(sess.UserType),
-		Accounts: a.GetAccountInfo(r),
+		AppName:    a.AppName,
+		UserType:   sess.UserType,
+		EntityID:   sess.EntityID,
+		Date:       time.Now().Format("Monday, January 2, 2006"),
+		Reports:    reports.ReportsForRole(sess.UserType),
+		Accounts:   a.GetAccountInfo(r),
+		BasePrefix: BasePrefix(r),
 	}
 
 	name, _ := a.lookupEntity(sess.EntityID)

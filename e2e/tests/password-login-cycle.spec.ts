@@ -6,6 +6,7 @@
  */
 import { test, expect } from '../fixtures/auth.js';
 import { hasAdminAuth } from '../fixtures/auth.js';
+import { userLogin, loginEmailFor } from '../helpers/api.js';
 
 const BASE_URL = 'http://localhost:9090';
 
@@ -26,6 +27,10 @@ test.describe('Password reset and login cycle', () => {
     const cookie = await getAdminCookie(adminPage);
     const newPassword = `reset${Date.now() % 10000}`;
 
+    // Ensure S003 has an account + resolvable email (login is email-keyed).
+    await userLogin('S003', 'test1234');
+    const email = await loginEmailFor('S003');
+
     // Admin resets password for S003 (Carlos Garcia)
     const resetRes = await fetch(`${BASE_URL}/api/v1/password-reset`, {
       method: 'POST',
@@ -45,7 +50,7 @@ test.describe('Password reset and login cycle', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        entity_id: 'S003',
+        email,
         password: newPassword,
         action: 'login',
       }),
@@ -77,6 +82,9 @@ test.describe('Password reset and login cycle', () => {
     const cookie = await getAdminCookie(adminPage);
     const newPassword = `treset${Date.now() % 10000}`;
 
+    await userLogin('T02', 'test1234');
+    const email = await loginEmailFor('T02');
+
     // Reset T02 (James Johnson) password
     const resetRes = await fetch(`${BASE_URL}/api/v1/password-reset`, {
       method: 'POST',
@@ -95,7 +103,7 @@ test.describe('Password reset and login cycle', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        entity_id: 'T02',
+        email,
         password: newPassword,
         action: 'login',
       }),
@@ -108,6 +116,9 @@ test.describe('Password reset and login cycle', () => {
   test('admin resets parent password and parent can login', async ({ adminPage }) => {
     const cookie = await getAdminCookie(adminPage);
     const newPassword = `preset${Date.now() % 10000}`;
+
+    await userLogin('P002', 'test1234');
+    const email = await loginEmailFor('P002');
 
     // Reset P002 (Maria Garcia) password
     const resetRes = await fetch(`${BASE_URL}/api/v1/password-reset`, {
@@ -127,7 +138,7 @@ test.describe('Password reset and login cycle', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        entity_id: 'P002',
+        email,
         password: newPassword,
         action: 'login',
       }),
@@ -155,15 +166,7 @@ test.describe('Password reset and login cycle', () => {
 
   test('password reset rejects non-admin', async () => {
     // Login as student
-    const loginRes = await fetch(`${BASE_URL}/api/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'S001', password: 'test1234', action: 'login' }),
-      redirect: 'manual',
-    });
-    const sc = loginRes.headers.get('set-cookie');
-    const match = sc?.match(/classgo_session=([^;]+)/);
-    const studentCookie = match ? `classgo_session=${match[1]}` : '';
+    const studentCookie = (await userLogin('S001', 'test1234')) || '';
 
     const res = await fetch(`${BASE_URL}/api/v1/password-reset`, {
       method: 'POST',

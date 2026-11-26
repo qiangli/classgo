@@ -13,14 +13,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
 
-      - name: Build and package
+      - name: Generate embedded styles
+        run: make tailwind
+
+      - name: Build binaries
         run: |
           platforms=(
             "darwin/amd64"
@@ -39,15 +40,6 @@ jobs:
             echo "Building ${output}..."
             GOOS=$GOOS GOARCH=$GOARCH go build -o "bin/${output}" .
           done
-          # Cross-compile rclone from submodule
-          for platform in "${platforms[@]}"; do
-            GOOS="${platform%/*}"
-            GOARCH="${platform#*/}"
-            output="rclone-${GOOS}-${GOARCH}"
-            if [ "$GOOS" = "windows" ]; then output="${output}.exe"; fi
-            echo "Building ${output}..."
-            (cd rclone-src && GOOS=$GOOS GOARCH=$GOARCH go build -ldflags "-s" -trimpath -o "../bin/${output}" .)
-          done
 
       - name: Package archives
         run: |
@@ -59,10 +51,8 @@ jobs:
             mkdir -p "$stage"
             if [ "$os" = "windows" ]; then
               cp "bin/classgo-${p}.exe" "$stage/classgo.exe"
-              cp "bin/rclone-${p}.exe" "$stage/rclone.exe"
             else
               cp "bin/classgo-${p}" "$stage/classgo"
-              cp "bin/rclone-${p}" "$stage/rclone"
             fi
             cp config.json.example "$stage/config.json.example"
             cp -r data/csv.example "$stage/data"

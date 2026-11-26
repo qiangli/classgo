@@ -79,77 +79,10 @@ test.describe('Settings API', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Data reimport
+// (The HTTP "/api/v1/import" reimport-from-CSV endpoint was removed; data
+// import is now upload-based via /api/v1/import/upload + /execute. The old
+// reimport tests were dropped here and in the deleted data-import.spec.ts.)
 // ---------------------------------------------------------------------------
-
-test.describe('Data reimport', () => {
-
-  test('admin can trigger data reimport', async ({ adminPage }) => {
-    const cookie = await getAdminCookie(adminPage);
-
-    const res = await fetch(`${BASE_URL}/api/v1/import`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
-    });
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.ok).toBe(true);
-    // Message should mention entity counts
-    if (data.message) {
-      expect(data.message.length).toBeGreaterThan(0);
-    }
-  });
-
-  test('reimport preserves existing students', async ({ adminPage }) => {
-    const cookie = await getAdminCookie(adminPage);
-
-    // Get current student count
-    const beforeRes = await fetch(`${BASE_URL}/api/v1/directory`, {
-      headers: { Cookie: cookie },
-    });
-    const before = await beforeRes.json();
-    const beforeCount = before.students.length;
-
-    // Reimport
-    await fetch(`${BASE_URL}/api/v1/import`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
-    });
-
-    // Count should be at least the same
-    const afterRes = await fetch(`${BASE_URL}/api/v1/directory`, {
-      headers: { Cookie: cookie },
-    });
-    const after = await afterRes.json();
-    expect(after.students.length).toBeGreaterThanOrEqual(beforeCount);
-  });
-
-  test('reimport rejects unauthenticated requests', async () => {
-    const res = await fetch(`${BASE_URL}/api/v1/import`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    });
-    expect(res.status).toBe(401);
-  });
-
-  test('reimport rejects non-admin', async () => {
-    const loginRes = await fetch(`${BASE_URL}/api/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'S001', password: 'test1234', action: 'login' }),
-      redirect: 'manual',
-    });
-    const sc = loginRes.headers.get('set-cookie');
-    const match = sc?.match(/classgo_session=([^;]+)/);
-    const studentCookie = match ? `classgo_session=${match[1]}` : '';
-
-    const res = await fetch(`${BASE_URL}/api/v1/import`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: studentCookie },
-    });
-    expect(res.status).toBe(403);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // No-cache headers
@@ -175,15 +108,7 @@ test.describe('No-cache headers', () => {
 test.describe('Tracker progress', () => {
 
   test('progress endpoint returns valid structure', async () => {
-    const loginRes = await fetch(`${BASE_URL}/api/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'S001', password: 'test1234', action: 'login' }),
-      redirect: 'manual',
-    });
-    const sc = loginRes.headers.get('set-cookie');
-    const match = sc?.match(/classgo_session=([^;]+)/);
-    const cookie = match ? `classgo_session=${match[1]}` : '';
+    const cookie = (await userLogin('S001', 'test1234')) || '';
     expect(cookie).toBeTruthy();
 
     const res = await fetch(`${BASE_URL}/api/dashboard/progress?student_id=S001`, {
@@ -206,15 +131,7 @@ test.describe('Tracker progress', () => {
   });
 
   test('admin progress summary rejects non-admin', async () => {
-    const loginRes = await fetch(`${BASE_URL}/api/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'S001', password: 'test1234', action: 'login' }),
-      redirect: 'manual',
-    });
-    const sc = loginRes.headers.get('set-cookie');
-    const match = sc?.match(/classgo_session=([^;]+)/);
-    const cookie = match ? `classgo_session=${match[1]}` : '';
+    const cookie = (await userLogin('S001', 'test1234')) || '';
 
     const res = await fetch(`${BASE_URL}/api/v1/admin/progress-summary`, {
       headers: { Cookie: cookie },

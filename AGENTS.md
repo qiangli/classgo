@@ -1,18 +1,17 @@
 # AGENTS.md
 
-This file provides guidance to AI coding assistants working in this repository. `CLAUDE.md` is a symlink to this file — edits to either path land here.
+This file provides guidance to AI coding assistants working in this repository.
 
 ## Build & Dev
 
-**Fresh clone**: run `git submodule update --init` first — `make build` compiles the `rclone-src/` and `frp-src/` submodules and will fail without them.
-
 ```bash
-make build        # Full build: Tailwind CSS + Memos frontend + rclone + frpc + Go binary
-make build-all    # Cross-compile classgo + rclone + frpc for 5 platforms
+make build        # Full build: Tailwind CSS + Go binary
+make build-all    # Cross-compile classgo for 5 platforms
 make package      # build-all + create release archives in dist/
 make test         # Run all tests: go test -v -count=1 ./internal/... .
 make tidy         # Format, vet, tidy modules
 make start        # Build and start server in background (PID tracked at bin/.pid)
+make start-test   # Build and start, seeded with data/csv.example into ~/.classgo
 make stop         # Stop running server
 make test-e2e     # Run Playwright E2E tests (headless)
 make test-e2e-headed  # Run E2E tests in headed browser
@@ -24,66 +23,108 @@ make clean        # Remove bin/ and dist/
 
 **Before committing Go changes**, always run `make tidy` (or manually: `go fmt ./...`, `go vet ./...`, `go mod tidy`). Go fmt enforces canonical formatting — committing unformatted code will cause the next build to produce a dirty diff.
 
-**Run single test**: scope to the package for fast iteration.
-- Root-level tests: `go test -v -run TestCheckInMobile .`
-- Subpackage: `go test -v -run TestMaterialize ./internal/scheduling/`
-- All packages (slower): `go test -v -run TestCheckInMobile ./...`
-
-**Build submodules independently**: `make rclone` / `make frp`
-
-**Agent playbooks**: `skills/build.md`, `skills/deploy.md`, `skills/validate.md` are the authoritative step-by-step recipes for those flows — consult them before re-deriving from the Makefile.
+**Run single test**: `go test -v -run TestCheckInMobile ./...`
 
 Server listens on `:8080`. Config priority: CLI flag (`-name`) > env var (`APP_NAME`) > `config.json` > default ("LERN").
 
 **Default home directory**: `~/.classgo/` — created on first run with sensible defaults (current user as superadmin). Contains `data/`, `classgo.db`, and `config.json`. Override with `--data-dir` or `config.json`.
 
+**CLI flags** (all override `config.json`): `-name`, `--data-dir`, `--db`, `--port`, `--backup-dir`, `--export-dir`, `--report-dir`, and `--rebuild-db` (drop and rebuild SQLite index tables from the spreadsheet source, then continue serving). The Go module is named `classgo`, so internal imports are `classgo/internal/...`.
+
 ### Frontend Build Requirements
 
 - **Tailwind CSS**: Requires `tailwindcss` CLI binary in repo root. Builds from `static/css/input.css` -> `static/css/tailwind.css` using templates in `templates/*.html`
-- **Memos frontend**: React/TypeScript in `memos/web/`. Requires `pnpm`. Built with `pnpm install --frozen-lockfile && pnpm run release`
 
 ## Architecture
 
 ### Package Structure
 
 ```
-main.go                      # Entry point: config, DB init, Memos init, routes
+main.go                      # Entry point: config, DB init, routes
 internal/
   models/models.go           # Data structs (Student, Attendance, TrackerItem, etc.)
   auth/                      # Session store for login/signup
-  backup/                    # Multi-DB CSV-in-ZIP backup (classgo + memos DBs)
+  backup/                    # CSV-in-ZIP backup of classgo.db
   database/
-    migrate.go               # SQLite schema + migrations
+    migrate.go               # SQLite schema + migrations (incl. one-shot Memos→users import)
     tracker.go               # Tracker items CRUD, signoff, bulk assign, auto-assign
   datastore/                 # XLSX/CSV import/export, fsnotify file watcher
-  handlers/                  # HTTP handlers: check-in/out, admin, tracker, schedule
+  handlers/                  # HTTP handlers: check-in/out, admin, tracker, schedule, reports
+  reports/                   # Report catalog + role-scoped report builders (admin/teacher/student/parent/timesheet)
+  scheduler/                 # gocron jobs: scheduled report generation + email subscriptions
   scheduling/                # Recurring schedule materialization, conflict detection
-  scheduler/                 # gocron-based job runner with WebSocket status UI (distinct from scheduling/)
-  reports/                   # Date-range report builders (admin, parent, student, teacher, timesheet, subscription)
-  cloudsync/                 # rclone-driven sync of backups/ and attendances/ to a remote
-  tunnel/                    # frpc subprocess control (config gen, start/stop) — see tunnel_guard_test.go
-  memos/                     # Memos client wrapper and sync
-memos/                       # Embedded Memos v0.27.1 (Echo server, React SPA, separate SQLite DB)
+  users/                     # Local credential store (username + bcrypt hash). Replaces Memos.
 ```
+
+Note the two similarly-named packages: `scheduling/` is the class-schedule
+engine (materializing recurring sessions, detecting conflicts), while
+`scheduler/` is the background gocron runner that emits reports on a cron.
 
 ### Routing & Middleware
 
 Uses stdlib `net/http` mux directly (no third-party router). Three middleware tiers:
-- **Public** (no auth): `/` (`home.html`), `/kiosk` (`kiosk.html`), `/api/checkin`, `/api/checkout`, `/api/tracker/*`
-- **Authenticated**: `RequireAuth(...)` — `/dashboard` (`dashboard.html`), `/profile` (`profile.html`, `profile_standalone.html`), `/memos/`
-- **Admin only**: `RequireAdmin(...)` / `RequireAdminAPI(...)` — `/admin/*` (`admin.html`, `admin_login.html`, `reports.html`), `/api/v1/*`
+- **Public** (no auth): `/`, `/kiosk`, `/api/checkin`, `/api/checkout`, `/api/tracker/*`
+- **Authenticated**: `RequireAuth(...)` — `/dashboard`, `/profile`
+- **Admin only**: `RequireAdmin(...)` / `RequireAdminAPI(...)` — `/admin/*`, `/api/v1/*`
 
-Templates live in `templates/*.html`; `entry.html` and `account_switcher.html` are shared partials. All routes wrapped in `handlers.NoCache(...)`.
+All routes wrapped in `handlers.NoCache(...)`.
 
-### Embedded Memos Integration
+### Authentication (local users table)
 
-Memos runs as an embedded Go server in the same process with its own SQLite DB at `<DataDir>/memos/memos_prod.db`. ClassGo creates a Memos admin user (`tutoros`) at startup and proxies requests behind `RequireAuth`. A `MemosSyncer` keeps student data in sync. Static assets from the Memos React SPA are proxied separately (unauth'd) since they hardcode paths without the `/memos/` prefix.
+ClassGo previously embedded the Memos server and used its `user` table as the
+credential store. Memos has been removed; credentials now live in the
+`users` table inside `classgo.db` (see `internal/users/`). Username convention
+is unchanged: lowercased entity_id (e.g. `s001`, `t042`). bcrypt hashes are
+stored in `password_hash`. SSO callers (cloudbox/outpost-stamped
+`Remote-User`) bypass this table entirely.
+
+### Admin accounts (two tiers: superadmin + admin)
+
+Admins are **not** in the `users` table — they map an OS account to a role via
+`getAdminRole`/`resolveAdmin` (`internal/handlers/app.go`). The process owner is
+always `superadmin`; everyone else comes from the `administrators` list in
+`config.json`. Each entry is `{username, email?, role}` where `role` is `admin`
+or `superadmin`.
+
+- **`email` is an optional alias.** When set, the admin can log in by email as
+  well as by OS username. On the LAN login form, *either* the username *or* the
+  email is accepted — the email is just a key to find the entry; classgo then
+  runs the unchanged OS-password login against that entry's `username`
+  (`LogonUserW`/`dscl`/PAM). Matching is case-insensitive.
+- **Web/cloud (outpost SSO):** a cloud-tunnel request whose stamped
+  `Remote-User` email matches an `admin` entry mints an admin session — even if
+  that email isn't in the student/parent/teacher roster (this is in addition to
+  the older `Remote-Groups=admin` path).
+- **Superadmin is barred over the cloud.** An SSO request is never elevated to
+  superadmin: a `superadmin` email with no roster entity is rejected (403); one
+  that *is* a roster entity logs in as a plain user. `IsSuperAdmin` is only ever
+  set by the LAN OS-password login, so `RequireSuperAdminAPI` routes stay
+  LAN-only. Adding an admin: edit `administrators` in `config.json` and restart
+  (no hot-reload). Tests: `internal/handlers/admin_role_test.go` (resolver) and
+  `outpost_test.go` (SSO email-admin + superadmin-cloud bar).
+
+**Upgrading from a Memos-era install:** on first start, classgo looks for a
+legacy `<DataDir>/memos/memos_prod.db`. If found and the local `users`
+table is empty, it does a one-shot, read-only import of usernames +
+password hashes + nicknames. Idempotent; the Memos DB is never modified.
+A log line `Migrated N user credential(s) from legacy Memos store` confirms
+success. Operators should:
+
+1. Back up `data/memos/memos_prod.db` before deploying the post-Memos build.
+2. Start classgo; verify the migration log line and `SELECT COUNT(*) FROM users`.
+3. After a week of clean operation, `rm -rf data/memos/` can reclaim disk.
+
+The `MigrateUsersFromMemos` helper in `internal/database/migrate.go` and its
+call site in `main.go` are marked `REMOVE_IN_FUTURE_RELEASE` — once every
+deployment has run at least once on the new binary, both can be deleted and
+the legacy DB path can be forgotten.
 
 ### Key Business Logic
 
 - **Checkout signoff enforcement**: `/api/checkout` blocks if student has pending `requires_signoff=true` tasks. Must use `/api/tracker/respond` to submit responses + checkout atomically.
 - **Auto-assign**: On profile save, system auto-assigns tracker items for missing data with grade-aware filtering.
 - **Spreadsheet source of truth**: `data/tutoros.xlsx` or `data/csv/*.csv`. SQLite indexes rebuildable via `--rebuild-db`. File watcher auto-reimports on changes.
+- **Reports**: `internal/reports/` exposes a catalog of role-scoped report builders behind `/reports` + `/api/v1/reports/*`. All report routes use `RequireAuth` (not admin-only); each builder filters rows by the caller's role/entity. `internal/scheduler/` runs the same builders on a gocron cron to write files into `report-dir` and drive email subscriptions.
 
 ### Data Model Notes
 
@@ -93,10 +134,99 @@ Memos runs as an embedded Go server in the same process with its own SQLite DB a
 
 ### Data Storage
 
-- `classgo.db` — ClassGo SQLite (attendance, entities)
-- `data/memos/memos_prod.db` — Memos SQLite (separate DB)
+- `classgo.db` — single SQLite (attendance, entities, users, tracker, etc.)
 - `data/tutoros.xlsx` or `data/csv/` — Spreadsheet source of truth
 - `data/csv.example/` — Sample data (committed)
+- `data/memos/memos_prod.db` — **legacy only**, read by the one-shot user
+  migration on first start of the post-Memos binary. Safe to delete after
+  the migration log line confirms success.
+
+## Outpost Integration (optional)
+
+When classgo is paired with Outpost +
+cloudbox, the `outpost` block in `config.json` enables two orthogonal features
+(both default off / no-op unless configured):
+
+- **Trusted-header SSO** (`sso`, `sso_secret`) — middleware in
+  `internal/handlers/outpost_sso.go` HMAC-verifies the request the cloudbox
+  → Outpost chain signed. ClassGo authorizes the verified email using its
+  local roster or administrator list. Anonymous callers see the login form.
+  Unknown emails receive a 403. Cloud sessions can have admin access
+  through ClassGo's administrator list. Superadmin access requires LAN login.
+- **Bottom-up provisioning** (`admin_url`, `provisioning_token`) — classgo
+  POSTs user grants to outpost on signup/admin-create so the granted user's
+  cloudbox dashboard shows the classgo tile.
+- **Cloud login button** (`cloud_login_url`) — when set, entry.html renders
+  a small "SSO Login →" pill chip in the top-right corner, linking to this
+  URL (usually the cloudbox tile URL, e.g.
+  `https://cloud.example.com/matrix/h/<host>/app/lern/`). Hidden on cloud-tunnel
+  requests (the user is on cloudbox already) and when the field is empty.
+  The original kiosk + email/password login form is unchanged.
+
+See `config.json.example` for the full block shape.
+
+### LAN-only paths — classgo is the authoritative enforcer
+
+Physical-presence surfaces (the front-desk kiosk, check-in/checkout, PIN
+endpoints) must never be reachable over the cloud tunnel — only on the local
+network. classgo owns this policy itself rather than relying on a hand-kept
+path list in outpost's config:
+
+- `IsCloudRequest(r)` (`internal/handlers/outpost_sso.go`) is the single
+  cloud-origin test — true when outpost stamped `X-Forwarded-Prefix` (every
+  tunnel request carries it; it's stripped on LAN-direct hits).
+- `RequireLAN(next)` (`internal/handlers/app.go`) wraps a route and 404s
+  cloud-tunnel callers, sitting alongside `RequireAuth`/`RequireAdmin`. In
+  `main.go` it wraps `/kiosk`, `/api/checkin`, `/api/checkout`, `/api/status`,
+  `/api/teacher/{checkin,checkout,status}`, `/api/pin/check`, and
+  `/api/student/pin/setup`.
+
+The check is **fail-safe**: a LAN attacker forging `X-Forwarded-Prefix` only
+makes itself look *more* like cloud, which can only restrict it further — never
+grant access. HMAC verification stays load-bearing solely for the *identity*
+(trust/SSO) decision, not for this block decision.
+
+Because classgo enforces LAN-only itself, outpost's per-app `lan_only_paths`
+list is **no longer required** and should be left empty — that list was also
+redundant for admin/superadmin/destructive routes, which are already gated by
+`RequireAdmin*` and the cloud-superadmin bar. This is the pattern future custom
+apps behind outpost should follow: declare your LAN-only routes in the app and
+enforce on `X-Forwarded-Prefix`, instead of maintaining a path list in the
+proxy config. The home.html tile-greying (`lanOnly` + `isCloud`) is the UI
+affordance; `RequireLAN` is the server-side enforcement that backs it. Tests:
+`lan_only_test.go`.
+
+### Config persistence — backward compat
+
+The runtime's `saveConfig()` (triggered by PIN-mode toggles and similar
+admin actions) does a read-modify-write on the on-disk `config.json`: it
+overwrites only the fields it owns (`app_name`, `data_dir`, `pin_mode`,
+`administrators`) and leaves everything else — `outpost`,
+`port`, `db_path`, `backup_dir`, `export_dir`, `report_dir`
+— exactly as the operator wrote it. The save target is the same path
+`loadConfig()` read from (tracked in `App.ConfigPath`), so a config that
+came from `~/.classgo/config.json` round-trips back to that same file
+rather than spawning a stray `./config.json` in the cwd.
+
+**Upgrade scenarios for existing installations:**
+
+- **Operator has `~/.classgo/config.json` only** — Pull the new code,
+  rebuild, restart. Their config is read and saved back in place. Adding
+  an `outpost` block (e.g. when integrating with cloudbox) just means
+  editing that file and restarting; no migration needed.
+- **Operator has both `./config.json` and `~/.classgo/config.json`** —
+  Precedence is unchanged: `./config.json` in the cwd wins. If the cwd
+  file is partial (older versions of this same `saveConfig` could only
+  persist 5 fields), the operator needs to ensure their `outpost` block
+  lives in whichever file actually wins. Look at the startup line
+  `WARN: outpost.sso is on but outpost.sso_secret is empty` to detect a
+  loaded config that's missing the secret.
+- **First-run on a fresh host** — Unchanged: `initHomeDir` creates
+  `~/.classgo/config.json` with sensible defaults, and `saveConfig`
+  writes back there. Operator pastes the `outpost` block once and it
+  sticks across pulls, tests, and PIN-mode toggles.
+
+Tests covering this live in `internal/handlers/save_config_test.go`.
 
 ## Testing
 
@@ -106,10 +236,8 @@ Integration tests using `httptest` with isolated temp databases. `setupTest(t)` 
 - `checkin_test.go` — PIN modes, rate limiting, audit trail
 - `signup_test.go` — Signup/login, profile workflow, auto-assign
 - `tracker_test.go` — Tracker CRUD, role-based access, bulk assign
-- `tunnel_guard_test.go` — frpc tunnel guard / lifecycle behavior
 - `e2e_test.go` — Full user flows (signup -> login -> checkin -> checkout -> signoff)
 - `internal/scheduling/engine_test.go` — Schedule materialization, conflicts
-- `internal/cloudsync/cloudsync_test.go` — rclone config generation and sync runner
 
 ### E2E Tests (Playwright)
 
@@ -118,7 +246,3 @@ Playwright tests in `e2e/` use page objects (`e2e/pages/`). Setup: `make test-e2
 ## Release
 
 GitHub Actions triggers on `v*` tags. Release workflow cross-compiles Go only — does NOT build frontend. Frontend must be pre-built before tagging.
-
-## Sub-directory Instructions
-
-- See `frp-src/AGENTS.md` or `frp-src/CLAUDE.md` for FRP (frp-src) submodule guidance.

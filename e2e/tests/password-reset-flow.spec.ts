@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures/auth.js';
 import { hasAdminAuth } from '../fixtures/auth.js';
+import { userLogin, loginEmailFor } from '../helpers/api.js';
 
 const BASE_URL = 'http://localhost:9090';
 const PASSWORD = 'test1234';
@@ -23,6 +24,10 @@ test.describe('Password reset full flow', () => {
     const cookie = await getAdminCookie(adminPage);
     const newPassword = `reset${Date.now()}`;
 
+    // Ensure the entity has an account + resolvable email (login is email-keyed).
+    await userLogin('S005', PASSWORD);
+    const email = await loginEmailFor('S005');
+
     // Reset password
     const resetRes = await fetch(`${BASE_URL}/api/v1/password-reset`, {
       method: 'POST',
@@ -40,7 +45,7 @@ test.describe('Password reset full flow', () => {
     const loginRes = await fetch(`${BASE_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'S005', password: newPassword, action: 'login' }),
+      body: JSON.stringify({ email, password: newPassword, action: 'login' }),
       redirect: 'manual',
     });
     const loginCookie = loginRes.headers.get('set-cookie');
@@ -51,6 +56,9 @@ test.describe('Password reset full flow', () => {
   test('admin resets parent password and parent can login', async ({ adminPage }) => {
     const cookie = await getAdminCookie(adminPage);
     const newPassword = `parentreset${Date.now()}`;
+
+    await userLogin('P002', PASSWORD);
+    const email = await loginEmailFor('P002');
 
     const resetRes = await fetch(`${BASE_URL}/api/v1/password-reset`, {
       method: 'POST',
@@ -68,7 +76,7 @@ test.describe('Password reset full flow', () => {
     const loginRes = await fetch(`${BASE_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'P002', password: newPassword, action: 'login' }),
+      body: JSON.stringify({ email, password: newPassword, action: 'login' }),
       redirect: 'manual',
     });
     const loginCookie = loginRes.headers.get('set-cookie');
@@ -79,6 +87,9 @@ test.describe('Password reset full flow', () => {
   test('admin resets teacher password and teacher can login', async ({ adminPage }) => {
     const cookie = await getAdminCookie(adminPage);
     const newPassword = `teacherreset${Date.now()}`;
+
+    await userLogin('T02', PASSWORD);
+    const email = await loginEmailFor('T02');
 
     const resetRes = await fetch(`${BASE_URL}/api/v1/password-reset`, {
       method: 'POST',
@@ -96,7 +107,7 @@ test.describe('Password reset full flow', () => {
     const loginRes = await fetch(`${BASE_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'T02', password: newPassword, action: 'login' }),
+      body: JSON.stringify({ email, password: newPassword, action: 'login' }),
       redirect: 'manual',
     });
     const loginCookie = loginRes.headers.get('set-cookie');
@@ -107,6 +118,10 @@ test.describe('Password reset full flow', () => {
   test('old password no longer works after reset', async ({ adminPage }) => {
     const cookie = await getAdminCookie(adminPage);
     const newPassword = `changed${Date.now()}`;
+
+    // Ensure the entity has an account + resolvable email (login is email-keyed).
+    await userLogin('S005', PASSWORD);
+    const email = await loginEmailFor('S005');
 
     // First setup a known password
     await fetch(`${BASE_URL}/api/v1/password-reset`, {
@@ -127,7 +142,7 @@ test.describe('Password reset full flow', () => {
     const oldLoginRes = await fetch(`${BASE_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'S005', password: 'knownpass123', action: 'login' }),
+      body: JSON.stringify({ email, password: 'knownpass123', action: 'login' }),
       redirect: 'manual',
     });
     // Should not get a session cookie (login fails)
@@ -141,7 +156,7 @@ test.describe('Password reset full flow', () => {
     const newLoginRes = await fetch(`${BASE_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'S005', password: newPassword, action: 'login' }),
+      body: JSON.stringify({ email, password: newPassword, action: 'login' }),
       redirect: 'manual',
     });
     const newCookie = newLoginRes.headers.get('set-cookie');

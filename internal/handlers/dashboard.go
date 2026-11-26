@@ -27,13 +27,13 @@ func (a *App) HandleDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := models.DashboardData{
-		PageHead: pageHead(r),
-		AppName:  a.AppName,
-		UserType: sess.UserType,
-		EntityID: sess.EntityID,
-		UserName: name,
-		Date:     time.Now().Format("Monday, January 2, 2006"),
-		Accounts: a.GetAccountInfo(r),
+		AppName:    a.AppName,
+		UserType:   sess.UserType,
+		EntityID:   sess.EntityID,
+		UserName:   name,
+		Date:       time.Now().Format("Monday, January 2, 2006"),
+		Accounts:   a.GetAccountInfo(r),
+		BasePrefix: BasePrefix(r),
 	}
 
 	a.Tmpl.ExecuteTemplate(w, "dashboard.html", data)

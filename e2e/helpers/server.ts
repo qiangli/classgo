@@ -21,8 +21,17 @@ export function startServer(port: number, dataDir: string): ServerState {
 
   const proc: ChildProcess = spawn(
     path.join(PROJECT_ROOT, 'bin', 'classgo'),
-    ['-port', String(port), '-data-dir', dataDir, '-db', dbPath],
-    { cwd: PROJECT_ROOT, detached: true, stdio: 'ignore' }
+    [
+      '-port', String(port), '-data-dir', dataDir, '-db', dbPath,
+      // Point backup/export/report dirs at the throwaway temp dir. The default
+      // (data-dir/backups) is data/csv.example/backups, which holds committed
+      // sample backups — classgo auto-restores from the latest one when the DB
+      // is empty, polluting the fresh DB with historical attendance/responses.
+      '-backup-dir', path.join(tmpDir, 'backups'),
+      '-export-dir', path.join(tmpDir, 'exports'),
+      '-report-dir', path.join(tmpDir, 'reports'),
+    ],
+    { cwd: PROJECT_ROOT, detached: true, stdio: 'ignore', env: { ...process.env, CLASSGO_DISABLE_LOGIN_LIMITER: '1' } }
   );
   proc.unref();
 
@@ -72,8 +81,17 @@ export async function restartServer(): Promise<void> {
 
   // Stop old server
   try { process.kill(oldState.pid, 'SIGTERM'); } catch {}
-  // Wait for process to exit
-  await new Promise(r => setTimeout(r, 1000));
+  // Wait until it stops accepting connections (port freed) — polling beats a
+  // fixed sleep when this runs many times (per-spec reset).
+  const downBy = Date.now() + 8000;
+  while (Date.now() < downBy) {
+    try {
+      await fetch(`${oldState.baseURL}/api/settings`);
+      await new Promise(r => setTimeout(r, 100));
+    } catch {
+      break; // connection refused → server is down
+    }
+  }
   // Clean up old DB
   try { rmSync(path.dirname(oldState.dbPath), { recursive: true, force: true }); } catch {}
 
@@ -82,13 +100,20 @@ export async function restartServer(): Promise<void> {
   const dbPath = path.join(tmpDir, 'classgo.db');
   const proc: ChildProcess = spawn(
     path.join(PROJECT_ROOT, 'bin', 'classgo'),
-    ['-port', String(port), '-data-dir', 'data/csv.example', '-db', dbPath],
-    { cwd: PROJECT_ROOT, detached: true, stdio: 'ignore' }
+    [
+      '-port', String(port), '-data-dir', 'data/csv.example', '-db', dbPath,
+      // Throwaway backup/export/report dirs — avoid auto-restoring the committed
+      // sample backups under data/csv.example/backups into the fresh DB.
+      '-backup-dir', path.join(tmpDir, 'backups'),
+      '-export-dir', path.join(tmpDir, 'exports'),
+      '-report-dir', path.join(tmpDir, 'reports'),
+    ],
+    { cwd: PROJECT_ROOT, detached: true, stdio: 'ignore', env: { ...process.env, CLASSGO_DISABLE_LOGIN_LIMITER: '1' } }
   );
   proc.unref();
 
   const state: ServerState = { pid: proc.pid!, dbPath, baseURL: oldState.baseURL };
   writeFileSync(STATE_FILE, JSON.stringify(state));
 
-  await waitForReady(state.baseURL);
+  await waitForReady(state.baseURL, 15_000);
 }

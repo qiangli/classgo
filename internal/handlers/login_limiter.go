@@ -1,0 +1,197 @@
+package handlers
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"sync"
+	"time"
+)
+
+// randomToken returns a hex-encoded random string. Used to stop browsers
+// from offering autofill suggestions keyed off field names on the login
+// form: each page render gets a fresh suffix on the email input's name
+// attribute, so the saved-credential database has no stable key to
+// suggest against.
+func randomToken(byteLen int) string {
+	b := make([]byte, byteLen)
+	if _, err := rand.Read(b); err != nil {
+		return "0"
+	}
+	return hex.EncodeToString(b)
+}
+
+// LoginLimiter implements per-email + per-IP brute-force defense for
+// the user login endpoint. Patterned after the check-in RateLimiter
+// but counts FAILURES (not all attempts) so a flurry of legitimate
+// logins from a shared family device doesn't trip the lockout. A
+// successful login clears the counters for that email and IP.
+//
+// Two parallel counters guard two different threat models:
+//
+//   - per-(email, IP): targeted password guessing against one account.
+//     Trips after PerEmailMax failures inside PerEmailWindow, locks
+//     the (email, IP) tuple for LockoutWindow.
+//
+//   - per-IP: credential stuffing — many distinct emails tried from
+//     one source. Trips after PerIPMax failures inside PerIPWindow,
+//     locks the IP for LockoutWindow.
+//
+// In-memory only. A classgo restart drops all counters, which is fine —
+// real attackers rotate IPs anyway, and we don't want a misconfigured
+// lockout to survive a fix.
+type LoginLimiter struct {
+	mu          sync.Mutex
+	emailFails  map[string][]time.Time // key = email + "\x00" + ip
+	ipFails     map[string][]time.Time // key = ip
+	emailLocked map[string]time.Time
+	ipLocked    map[string]time.Time
+
+	PerEmailMax    int
+	PerEmailWindow time.Duration
+	PerIPMax       int
+	PerIPWindow    time.Duration
+	LockoutWindow  time.Duration
+}
+
+// NewLoginLimiter returns a limiter pre-configured with the defaults
+// chosen for classgo's open-to-web login: 5 wrong passwords against
+// one account in 10 minutes triggers a 15-minute lockout; 50 failures
+// from one IP across any number of accounts triggers the same. A
+// background sweep clears expired records every 5 minutes so the
+// process doesn't grow unbounded.
+func NewLoginLimiter() *LoginLimiter {
+	l := &LoginLimiter{
+		emailFails:     make(map[string][]time.Time),
+		ipFails:        make(map[string][]time.Time),
+		emailLocked:    make(map[string]time.Time),
+		ipLocked:       make(map[string]time.Time),
+		PerEmailMax:    5,
+		PerEmailWindow: 10 * time.Minute,
+		PerIPMax:       50,
+		PerIPWindow:    10 * time.Minute,
+		LockoutWindow:  15 * time.Minute,
+	}
+	go func() {
+		for range time.Tick(5 * time.Minute) {
+			l.cleanup()
+		}
+	}()
+	return l
+}
+
+// Check returns the remaining lockout duration when the caller is
+// currently locked out; zero means "proceed". The longer of the
+// per-(email, IP) and per-IP lockouts wins.
+func (l *LoginLimiter) Check(email, ip string) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	var worst time.Duration
+	if until, ok := l.emailLocked[emailIPKey(email, ip)]; ok {
+		if remaining := until.Sub(now); remaining > 0 {
+			worst = remaining
+		} else {
+			delete(l.emailLocked, emailIPKey(email, ip))
+		}
+	}
+	if until, ok := l.ipLocked[ip]; ok {
+		if remaining := until.Sub(now); remaining > 0 && remaining > worst {
+			worst = remaining
+		} else if remaining <= 0 {
+			delete(l.ipLocked, ip)
+		}
+	}
+	return worst
+}
+
+// RecordFailure bumps both counters for a wrong-credentials attempt
+// and flips the lockout flags when their thresholds are crossed.
+func (l *LoginLimiter) RecordFailure(email, ip string) {
+	if email == "" && ip == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+
+	if email != "" {
+		key := emailIPKey(email, ip)
+		l.emailFails[key] = pruneAndAppend(l.emailFails[key], now, l.PerEmailWindow)
+		if len(l.emailFails[key]) >= l.PerEmailMax {
+			l.emailLocked[key] = now.Add(l.LockoutWindow)
+			l.emailFails[key] = nil
+		}
+	}
+	if ip != "" {
+		l.ipFails[ip] = pruneAndAppend(l.ipFails[ip], now, l.PerIPWindow)
+		if len(l.ipFails[ip]) >= l.PerIPMax {
+			l.ipLocked[ip] = now.Add(l.LockoutWindow)
+			l.ipFails[ip] = nil
+		}
+	}
+}
+
+// RecordSuccess clears the failure counters and any active lockout for
+// the (email, IP) tuple so a legitimate login after a few typos
+// doesn't get penalized. The per-IP counter is NOT cleared — one
+// successful login from an IP doesn't absolve that IP of a stuffing
+// attack across other accounts.
+func (l *LoginLimiter) RecordSuccess(email, ip string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	key := emailIPKey(email, ip)
+	delete(l.emailFails, key)
+	delete(l.emailLocked, key)
+}
+
+func (l *LoginLimiter) cleanup() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	for k, ts := range l.emailFails {
+		ts = pruneOlderThan(ts, now.Add(-l.PerEmailWindow))
+		if len(ts) == 0 {
+			delete(l.emailFails, k)
+		} else {
+			l.emailFails[k] = ts
+		}
+	}
+	for k, ts := range l.ipFails {
+		ts = pruneOlderThan(ts, now.Add(-l.PerIPWindow))
+		if len(ts) == 0 {
+			delete(l.ipFails, k)
+		} else {
+			l.ipFails[k] = ts
+		}
+	}
+	for k, until := range l.emailLocked {
+		if !until.After(now) {
+			delete(l.emailLocked, k)
+		}
+	}
+	for k, until := range l.ipLocked {
+		if !until.After(now) {
+			delete(l.ipLocked, k)
+		}
+	}
+}
+
+func emailIPKey(email, ip string) string {
+	return email + "\x00" + ip
+}
+
+func pruneAndAppend(ts []time.Time, now time.Time, window time.Duration) []time.Time {
+	cutoff := now.Add(-window)
+	ts = pruneOlderThan(ts, cutoff)
+	return append(ts, now)
+}
+
+func pruneOlderThan(ts []time.Time, cutoff time.Time) []time.Time {
+	out := ts[:0]
+	for _, t := range ts {
+		if t.After(cutoff) {
+			out = append(out, t)
+		}
+	}
+	return out
+}

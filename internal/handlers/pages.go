@@ -29,32 +29,35 @@ func (a *App) HandleHome(w http.ResponseWriter, r *http.Request) {
 		ipURL := fmt.Sprintf("http://%s:8080", GetLocalIP())
 		mdnsURL := fmt.Sprintf("http://%s:8080", GetMDNSHostname())
 		data := models.CheckInPageData{
-			PageHead:      pageHead(r),
-			AppName:       a.AppName,
-			ServerURLIP:   ipURL,
-			ServerURLMDNS: mdnsURL,
+			AppName:         a.AppName,
+			ServerURLIP:     ipURL,
+			ServerURLMDNS:   mdnsURL,
+			BasePrefix:      BasePrefix(r),
+			FromCloud:       IsCloudRequest(r),
+			NoAutofillToken: randomToken(16),
+			CloudLoginURL:   a.Outpost.CloudLoginURL,
 		}
 		a.Tmpl.ExecuteTemplate(w, "entry.html", data)
 		return
 	}
-	if sess.Role == "admin" {
-		http.Redirect(w, r, "/admin", http.StatusFound)
-		return
-	}
-
+	// /home is the shared landing page for every authenticated user,
+	// admins included. Admins simply see extra app tiles (Admin, Mobile,
+	// Kiosk) rendered by home.html; the admin surface is reached from the
+	// Admin tile rather than by auto-bouncing this route.
 	name, _ := a.lookupEntity(sess.EntityID)
 	if name == "" {
 		name = sess.Username
 	}
 
 	data := models.DashboardData{
-		PageHead: pageHead(r),
-		AppName:  a.AppName,
-		UserType: sess.UserType,
-		EntityID: sess.EntityID,
-		UserName: name,
-		Date:     time.Now().Format("Monday, January 2, 2006"),
-		Accounts: a.GetAccountInfo(r),
+		AppName:    a.AppName,
+		UserType:   sess.UserType,
+		EntityID:   sess.EntityID,
+		UserName:   name,
+		Date:       time.Now().Format("Monday, January 2, 2006"),
+		Accounts:   a.GetAccountInfo(r),
+		IsAdmin:    sess.Role == "admin",
+		BasePrefix: BasePrefix(r),
 	}
 	a.Tmpl.ExecuteTemplate(w, "home.html", data)
 }
@@ -64,27 +67,49 @@ func (a *App) HandleMobile(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// Cloud-tunnel auto-login bounce. When SSO minted a session for this
+	// caller (via outpost_sso.go) the login form is meaningless — send
+	// them to /home unconditionally. The tile picks the surface: the
+	// "lern" cloudbox tile opens at "/" and lands on /home (user
+	// dashboard) even for admin role — its /admin path is lan-only (404'd
+	// over the tunnel by outpost), so admins must use the separate
+	// "lern-admin" tile (index_path=/admin, admin paths allowed over
+	// cloud). LAN-direct callers keep the kiosk-style entry page even with
+	// a session — a teacher who's logged in for admin tasks may still want
+	// one-tap check-in from the front-desk tablet.
+	if IsCloudRequest(r) {
+		if sess := a.GetSession(r); sess != nil {
+			http.Redirect(w, r, PrefixPath(r, "/home"), http.StatusFound)
+			return
+		}
+	}
 	ipURL := fmt.Sprintf("http://%s:8080", GetLocalIP())
 	mdnsURL := fmt.Sprintf("http://%s:8080", GetMDNSHostname())
 	data := models.CheckInPageData{
-		PageHead:      pageHead(r),
-		AppName:       a.AppName,
-		ServerURLIP:   ipURL,
-		ServerURLMDNS: mdnsURL,
+		AppName:         a.AppName,
+		ServerURLIP:     ipURL,
+		ServerURLMDNS:   mdnsURL,
+		BasePrefix:      BasePrefix(r),
+		FromCloud:       IsCloudRequest(r),
+		NoAutofillToken: randomToken(16),
+		CloudLoginURL:   a.Outpost.CloudLoginURL,
 	}
 	a.Tmpl.ExecuteTemplate(w, "entry.html", data)
 }
 
 func (a *App) HandleKiosk(w http.ResponseWriter, r *http.Request) {
+	// Kiosk is a LAN-only front-desk surface (QR codes + local check-in). The
+	// cloud-tunnel rejection is enforced by RequireLAN at the route wiring in
+	// main.go, so this handler only ever runs for LAN-direct callers.
 	ipURL := fmt.Sprintf("http://%s:8080", GetLocalIP())
 	mdnsURL := fmt.Sprintf("http://%s:8080", GetMDNSHostname())
 	data := models.CheckInPageData{
-		PageHead:      pageHead(r),
 		AppName:       a.AppName,
 		QRDataURIIP:   template.URL(GenerateQR(ipURL)),
 		QRDataURIMDNS: template.URL(GenerateQR(mdnsURL)),
 		ServerURLIP:   ipURL,
 		ServerURLMDNS: mdnsURL,
+		BasePrefix:    BasePrefix(r),
 	}
 	a.Tmpl.ExecuteTemplate(w, "kiosk.html", data)
 }
@@ -108,7 +133,6 @@ func (a *App) HandleAdmin(w http.ResponseWriter, r *http.Request) {
 	sess := a.GetSession(r)
 
 	data := models.AdminData{
-		PageHead:      pageHead(r),
 		AppName:       a.AppName,
 		PIN:           pin,
 		RequirePIN:    a.RequirePIN(),
@@ -121,6 +145,7 @@ func (a *App) HandleAdmin(w http.ResponseWriter, r *http.Request) {
 		Date:          time.Now().Format("Monday, January 2, 2006"),
 		IsSuperAdmin:  sess != nil && sess.IsSuperAdmin,
 		Accounts:      a.GetAccountInfo(r),
+		BasePrefix:    BasePrefix(r),
 	}
 	a.Tmpl.ExecuteTemplate(w, "admin.html", data)
 }

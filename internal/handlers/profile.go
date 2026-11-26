@@ -22,10 +22,10 @@ func (a *App) HandleProfilePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := struct {
-		models.PageHead
-		AppName   string
-		StudentID string
-	}{pageHead(r), a.AppName, studentID}
+		AppName    string
+		StudentID  string
+		BasePrefix string
+	}{a.AppName, studentID, BasePrefix(r)}
 	a.Tmpl.ExecuteTemplate(w, "profile.html", data)
 }
 
@@ -104,13 +104,13 @@ func (a *App) HandleUserProfilePage(w http.ResponseWriter, r *http.Request) {
 		name = sess.Username
 	}
 	data := models.DashboardData{
-		PageHead: pageHead(r),
-		AppName:  a.AppName,
-		UserType: sess.UserType,
-		EntityID: sess.EntityID,
-		UserName: name,
-		Date:     time.Now().Format("Monday, January 2, 2006"),
-		Accounts: a.GetAccountInfo(r),
+		AppName:    a.AppName,
+		UserType:   sess.UserType,
+		EntityID:   sess.EntityID,
+		UserName:   name,
+		Date:       time.Now().Format("Monday, January 2, 2006"),
+		Accounts:   a.GetAccountInfo(r),
+		BasePrefix: BasePrefix(r),
 	}
 	a.Tmpl.ExecuteTemplate(w, "profile_standalone.html", data)
 }

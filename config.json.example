@@ -2,21 +2,15 @@
   "app_name": "LERN",
   "data_dir": "./data",
   "administrators": [
-    { "username": "jdoe", "role": "admin" },
+    { "username": "jdoe", "email": "jdoe@example.org", "role": "admin" },
     { "username": "jsmith", "role": "superadmin" }
   ],
-  "cloud_sync": {
-    "enabled": false,
-    "provider": "drive",
-    "service_account_file": "config/service-account.json",
-    "folder_id": "",
-    "schedule": "30 22 * * *"
-  },
-  "tunnel": {
-    "enabled": false,
-    "server_addr": "your-vps-ip:7000",
-    "token": "change-me",
-    "domain": "classgo.example.com",
-    "allowed_routes": ["home", "tracker"]
+  "outpost": {
+    "sso": true,
+    "sso_secret": "<paste from `outpost apps secret lern`>",
+    "admin_url": "http://127.0.0.1:17777",
+    "app_name": "lern",
+    "provisioning_token": "<paste from outpost admin UI>",
+    "cloud_login_url": ""
   }
 }

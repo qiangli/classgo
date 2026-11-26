@@ -2,6 +2,7 @@ package database
 
 import (
 	"database/sql"
+	"os"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -34,6 +35,30 @@ func MigrateDB(db *sql.DB) error {
 		check_out_time DATETIME
 	);
 	CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance(date(check_in_time));
+
+	CREATE TABLE IF NOT EXISTS teacher_attendance (
+		id             INTEGER PRIMARY KEY AUTOINCREMENT,
+		teacher_id     TEXT NOT NULL DEFAULT '',
+		teacher_name   TEXT NOT NULL,
+		device_type    TEXT NOT NULL CHECK(device_type IN ('mobile','kiosk')),
+		check_in_time  DATETIME DEFAULT (datetime('now','localtime')),
+		check_out_time DATETIME
+	);
+	CREATE INDEX IF NOT EXISTS idx_teacher_attendance_date ON teacher_attendance(date(check_in_time));
+
+	CREATE TABLE IF NOT EXISTS attendance_edits (
+		id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+		attendance_id         INTEGER NOT NULL,
+		user_type             TEXT NOT NULL CHECK(user_type IN ('student','teacher')),
+		old_check_in_time     DATETIME,
+		new_check_in_time     DATETIME,
+		old_check_out_time    DATETIME,
+		new_check_out_time    DATETIME,
+		reason                TEXT NOT NULL,
+		edited_by             TEXT NOT NULL,
+		edited_at             DATETIME DEFAULT (datetime('now','localtime'))
+	);
+	CREATE INDEX IF NOT EXISTS idx_attendance_edits_row ON attendance_edits(attendance_id, user_type);
 
 	CREATE TABLE IF NOT EXISTS students (
 		id               TEXT PRIMARY KEY,
@@ -243,7 +268,8 @@ func MigrateDB(db *sql.DB) error {
 		attendance_id INTEGER,
 		responded_at  DATETIME DEFAULT (datetime('now','localtime')),
 		due_date      TEXT,
-		is_late       INTEGER NOT NULL DEFAULT 0
+		is_late       INTEGER NOT NULL DEFAULT 0,
+		responded_by  TEXT
 	);
 	CREATE INDEX IF NOT EXISTS idx_tr_student_date ON tracker_responses(student_id, response_date);
 	CREATE INDEX IF NOT EXISTS idx_tr_attendance ON tracker_responses(attendance_id);
@@ -306,9 +332,98 @@ func MigrateDB(db *sql.DB) error {
 	);
 	CREATE INDEX IF NOT EXISTS idx_timeoff_user ON timeoff(user_id, user_type);
 	CREATE INDEX IF NOT EXISTS idx_timeoff_date ON timeoff(date);
+
+	-- Local credential store. Replaces the embedded Memos user table.
+	-- Username convention: lowercased entity_id (e.g. "s001", "t042").
+	CREATE TABLE IF NOT EXISTS users (
+		username       TEXT PRIMARY KEY,
+		password_hash  TEXT NOT NULL,
+		nickname       TEXT NOT NULL DEFAULT '',
+		email          TEXT NOT NULL DEFAULT '',
+		created_at     DATETIME DEFAULT (datetime('now','localtime')),
+		updated_at     DATETIME DEFAULT (datetime('now','localtime'))
+	);
 	`
 	_, err := db.Exec(schema)
 	return err
+}
+
+// MigrateUsersFromMemos imports credentials from a legacy embedded-Memos sqlite
+// store, if one is present and the local users table is still empty. Idempotent
+// and non-destructive — the Memos DB is opened read-only and never touched.
+// Reads only the columns we care about (username, password_hash, nickname,
+// email), so it survives minor Memos schema drift.
+//
+// REMOVE_IN_FUTURE_RELEASE: once all production deployments have been started
+// at least once on the post-migration binary, this function and its call site
+// in main.go can be deleted along with any leftover memos_prod.db files.
+func MigrateUsersFromMemos(db *sql.DB, memosDBPath string) (int, error) {
+	if memosDBPath == "" {
+		return 0, nil
+	}
+	if _, err := os.Stat(memosDBPath); err != nil {
+		return 0, nil // no legacy DB → nothing to migrate
+	}
+	var localCount int
+	if err := db.QueryRow("SELECT COUNT(*) FROM users").Scan(&localCount); err != nil {
+		return 0, err
+	}
+	if localCount > 0 {
+		return 0, nil // already migrated (or fresh user added) — leave alone
+	}
+
+	src, err := sql.Open("sqlite", memosDBPath+"?mode=ro")
+	if err != nil {
+		return 0, err
+	}
+	defer src.Close()
+
+	rows, err := src.Query(`SELECT LOWER(username), password_hash,
+	         COALESCE(nickname,''), COALESCE(email,'')
+	    FROM user WHERE password_hash != ''`)
+	if err != nil {
+		// Table missing or schema drift — treat as nothing-to-migrate rather than fail boot.
+		return 0, nil
+	}
+	defer rows.Close()
+
+	tx, err := db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(`INSERT OR IGNORE INTO users (username, password_hash, nickname, email)
+	    VALUES (?, ?, ?, ?)`)
+	if err != nil {
+		return 0, err
+	}
+	defer stmt.Close()
+
+	var imported int
+	for rows.Next() {
+		var u, h, n, e string
+		if err := rows.Scan(&u, &h, &n, &e); err != nil {
+			return imported, err
+		}
+		if u == "" || h == "" {
+			continue
+		}
+		res, err := stmt.Exec(u, h, n, e)
+		if err != nil {
+			return imported, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			imported++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return imported, err
+	}
+	if err := tx.Commit(); err != nil {
+		return imported, err
+	}
+	return imported, nil
 }
 
 // migrateColumns renames sign_in_time/sign_out_time to check_in_time/check_out_time
@@ -359,7 +474,8 @@ func migrateTrackerItemType(db *sql.DB) {
 		notes         TEXT,
 		response_date DATE NOT NULL DEFAULT (date('now','localtime')),
 		attendance_id INTEGER,
-		responded_at  DATETIME DEFAULT (datetime('now','localtime'))
+		responded_at  DATETIME DEFAULT (datetime('now','localtime')),
+		responded_by  TEXT
 	)`)
 	tx.Exec(`INSERT INTO tracker_responses_new (id, student_id, student_name, item_type, item_id, item_name, status, notes, response_date, attendance_id, responded_at)
 		SELECT id, student_id, student_name, CASE WHEN item_type = 'adhoc' THEN 'personal' ELSE item_type END, item_id, item_name, status, notes, response_date, attendance_id, responded_at
@@ -440,6 +556,8 @@ func addMissingColumns(db *sql.DB) {
 		// Late signoff support on tracker_responses
 		"ALTER TABLE tracker_responses ADD COLUMN due_date TEXT",
 		"ALTER TABLE tracker_responses ADD COLUMN is_late INTEGER NOT NULL DEFAULT 0",
+		// Admin override attribution — who authored this response (admin entity_id on override, else student_id/empty)
+		"ALTER TABLE tracker_responses ADD COLUMN responded_by TEXT",
 		// Soft-delete audit columns
 		"ALTER TABLE students ADD COLUMN deleted_at DATETIME",
 		"ALTER TABLE students ADD COLUMN deleted_by TEXT",

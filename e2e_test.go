@@ -25,8 +25,8 @@ func TestPhase1_SignupLoginCheckinCheckout(t *testing.T) {
 	app.PinMode = "off"
 	app.SetRequirePIN(false)
 
-	// 1. Signup with just first name, last name, and password
-	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","password":"pass1234"}`)
+	// 1. Signup with name + email + password
+	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"pass1234"}`)
 	resp := mustDecode(t, w)
 	if resp["ok"] != true {
 		t.Fatalf("signup failed: %v", resp)
@@ -35,8 +35,8 @@ func TestPhase1_SignupLoginCheckinCheckout(t *testing.T) {
 		t.Errorf("expected redirect to /profile after signup, got %v", resp["redirect"])
 	}
 
-	// 2. Login with the entity_id returned (simulates second visit)
-	w = signupJSON(app, `{"action":"login","entity_id":"S010","password":"pass1234"}`)
+	// 2. Login with the email (simulates second visit)
+	w = signupJSON(app, `{"action":"login","email":"grace@example.com","password":"pass1234"}`)
 	resp = mustDecode(t, w)
 	if resp["ok"] != true {
 		t.Fatalf("login failed: %v", resp)
@@ -325,7 +325,7 @@ func TestPhase2_UserLoginSeesDueTasks(t *testing.T) {
 	})
 
 	// Signup
-	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","password":"pass1234"}`)
+	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"pass1234"}`)
 	resp := mustDecode(t, w)
 	if resp["ok"] != true {
 		t.Fatalf("signup failed: %v", resp)
@@ -548,8 +548,8 @@ func TestAdminDataPage_ReturnFromProfile(t *testing.T) {
 		t.Fatalf("profile page: expected 200, got %d", w.Code)
 	}
 	profileBody := w.Body.String()
-	if !strings.Contains(profileBody, "/admin#data") {
-		t.Error("profile page should contain back link to /admin#data")
+	if !strings.Contains(profileBody, "admin#data") {
+		t.Error("profile page should contain back link to admin#data")
 	}
 
 	// 4. Profile API returns student data

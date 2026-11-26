@@ -1,16 +1,13 @@
 package handlers
 
 import (
-	"context"
 	"encoding/json"
 	"log"
 	"net/http"
 	"strings"
 
-	"golang.org/x/crypto/bcrypt"
-
 	"classgo/internal/auth"
-	memosstore "classgo/memos/store"
+	"classgo/internal/users"
 )
 
 // HandleAccountList returns all identities in the current session.
@@ -65,7 +62,7 @@ func (a *App) HandleAccountSwitch(w http.ResponseWriter, r *http.Request) {
 	} else if active.Role == "guest" {
 		redirect = "/kiosk"
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "active": active, "redirect": redirect})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "active": active, "redirect": PrefixPath(r, redirect)})
 }
 
 // HandleAccountRemove removes an identity from the session.
@@ -96,7 +93,7 @@ func (a *App) HandleAccountRemove(w http.ResponseWriter, r *http.Request) {
 	if !hasMore {
 		// Last identity removed — clear the session cookie.
 		auth.ClearSessionCookie(w)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": auth.LoginPath})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": PrefixPath(r, auth.LoginPath)})
 		return
 	}
 	sess, _ := a.Sessions.Get(token)
@@ -143,26 +140,26 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.Sessions.SwitchIdentity(token, idx)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "index": idx, "redirect": "/kiosk"})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "index": idx, "redirect": PrefixPath(r, "/kiosk")})
 
 	case "admin":
 		if req.Username == "" || req.Password == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Username and password required"})
 			return
 		}
-		if err := auth.Authenticate(req.Username, req.Password); err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
-			return
-		}
-		adminRole := a.getAdminRole(req.Username)
+		osUser, adminRole := a.resolveAdmin(req.Username)
 		if adminRole == "" {
 			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Not authorized as administrator"})
 			return
 		}
+		if err := auth.Authenticate(osUser, req.Password); err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
+			return
+		}
 		id := auth.Identity{
-			Username:     req.Username,
+			Username:     osUser,
 			Role:         "admin",
-			DisplayName:  req.Username,
+			DisplayName:  osUser,
 			IsSuperAdmin: adminRole == "superadmin",
 		}
 		idx, err := a.Sessions.AddIdentity(token, id)
@@ -172,7 +169,7 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 		}
 		a.Sessions.SwitchIdentity(token, idx)
 		log.Printf("Account add (admin): %s (role: %s)", req.Username, adminRole)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "index": idx, "redirect": "/admin"})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "index": idx, "redirect": PrefixPath(r, "/admin")})
 
 	case "user":
 		if req.EntityID == "" || req.Password == "" {
@@ -180,13 +177,12 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		username := strings.ToLower(req.EntityID)
-		ctx := context.Background()
-		user, err := a.MemosStore.GetUser(ctx, &memosstore.FindUser{Username: &username})
+		user, err := users.Get(a.DB, username)
 		if err != nil || user == nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
-		if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
+		if err := users.VerifyPassword(user, req.Password); err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
@@ -209,7 +205,7 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 		}
 		a.Sessions.SwitchIdentity(token, idx)
 		log.Printf("Account add (user): %s (%s, %s)", displayName, username, userType)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "index": idx, "redirect": "/home"})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "index": idx, "redirect": PrefixPath(r, "/home")})
 
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid type, must be 'admin', 'user', or 'guest'"})

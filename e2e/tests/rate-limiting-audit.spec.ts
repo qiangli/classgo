@@ -8,7 +8,7 @@
  */
 import { test, expect } from '../fixtures/auth.js';
 import { hasAdminAuth } from '../fixtures/auth.js';
-import { forceCheckoutViaAPI, setPinModeViaAPI } from '../helpers/api.js';
+import { forceCheckoutViaAPI, setPinModeViaAPI, userLogin } from '../helpers/api.js';
 
 const BASE_URL = 'http://localhost:9090';
 
@@ -248,31 +248,7 @@ test.describe('Buddy-punching detection (audit flags)', () => {
 
   test('audit endpoints reject non-admin users', async () => {
     // Login as student
-    const setupRes = await fetch(`${BASE_URL}/api/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'S001', password: 'test1234', action: 'setup' }),
-      redirect: 'manual',
-    });
-    let studentCookie = '';
-    const sc = setupRes.headers.get('set-cookie');
-    if (sc) {
-      const m = sc.match(/classgo_session=([^;]+)/);
-      if (m) studentCookie = `classgo_session=${m[1]}`;
-    }
-    if (!studentCookie) {
-      const loginRes = await fetch(`${BASE_URL}/api/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ entity_id: 'S001', password: 'test1234', action: 'login' }),
-        redirect: 'manual',
-      });
-      const lc = loginRes.headers.get('set-cookie');
-      if (lc) {
-        const m = lc.match(/classgo_session=([^;]+)/);
-        if (m) studentCookie = `classgo_session=${m[1]}`;
-      }
-    }
+    const studentCookie = (await userLogin('S001', 'test1234')) || '';
     expect(studentCookie).toBeTruthy();
 
     const flagRes = await fetch(`${BASE_URL}/api/v1/audit/flags?from=${todayDateStr()}`, {

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <base href="{{.BasePath}}/">
+    <base href="{{.BasePrefix}}">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{.AppName}} - Profile</title>
@@ -195,7 +195,7 @@
         async function loadProfileData() {
             if (profileLoaded) return;
             try {
-                const res = await fetch('/api/v1/user/profile?student_id=' + encodeURIComponent(profileStudentID));
+                const res = await fetch('api/v1/user/profile?student_id=' + encodeURIComponent(profileStudentID));
                 const data = await res.json();
                 if (!data.ok) { showProfileStatus(data.error || 'Failed to load', 'error'); return; }
                 profileData = data;
@@ -331,7 +331,7 @@
             const btn = document.getElementById('parent-save-btn');
             btn.disabled = true; btn.textContent = 'Saving...';
             try {
-                const res = await fetch('/api/v1/user/profile', {
+                const res = await fetch('api/v1/user/profile', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ student, parent, tracker_values: {} })
@@ -426,7 +426,7 @@
             btn.disabled = true; btn.textContent = 'Saving...';
 
             try {
-                const res = await fetch('/api/v1/user/profile', {
+                const res = await fetch('api/v1/user/profile', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ student, parent, tracker_values })

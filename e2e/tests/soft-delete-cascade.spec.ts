@@ -90,10 +90,12 @@ test.describe('Student soft-delete', () => {
   test('soft-deleted student can be restored', async ({ adminPage }) => {
     const cookie = await getAdminCookie(adminPage);
 
-    // Restore by saving with active=true
+    // Restore by saving with active=true (original_id marks this as an edit of
+    // the existing soft-deleted row, not a create).
     const { data } = await dataCRUD(cookie, {
       action: 'save',
       type: 'students',
+      original_id: testStudentId,
       data: {
         id: testStudentId,
         first_name: 'Delete',

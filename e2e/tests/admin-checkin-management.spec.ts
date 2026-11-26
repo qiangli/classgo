@@ -367,7 +367,12 @@ test.describe('Student status API', () => {
     const cookie = await getAdminCookie(adminPage);
     await setPinModeViaAPI(cookie, 'off');
 
-    // Check status for a student — should return a valid status object
+    // The status endpoint only includes pin_mode/require_pin for a student who
+    // is checked in today, so check the student in first rather than relying on
+    // pre-existing attendance.
+    await forceCheckoutViaAPI('Alice Wang');
+    await checkinViaAPI('Alice Wang', 'mobile');
+
     const status = await getStatusViaAPI('Alice Wang');
     expect(status).toHaveProperty('checked_in');
     expect(status).toHaveProperty('pin_mode');

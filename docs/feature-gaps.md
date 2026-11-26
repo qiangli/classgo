@@ -11,9 +11,9 @@ ClassGo covers operations well:
 - Weekly schedule management with conflict detection
 - Role-based access (admin, teacher, parent, student)
 - Data import/export (XLSX/CSV)
-- Automated backups with cloud sync
+- Automated local backups (off-site share/backup handled by outpost picking up the backup folder)
 - Embedded Memos for general note-taking
-- FRP tunnel for public access
+- Public access via outpost (SSO-verified reverse proxy through cloudbox)
 
 ## Priority Definitions
 
