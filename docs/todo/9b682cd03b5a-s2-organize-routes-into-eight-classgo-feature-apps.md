@@ -1,0 +1,27 @@
+---
+id: 9b682cd03b5a
+kind: refactor
+title: S2 Organize routes into eight ClassGo feature apps
+seq: 3
+status: todo
+priority: p1
+created: 2026-11-26T20:47:00.485081Z
+sprint: 733
+sprint_id: 3c30ec91-67f6-5b4d-822d-32181b401eba
+sprint_title: ClassGo sub-apps and Bashy shaping pilot
+---
+
+Group the existing route registrations and the matching UI ownership in one Go deployment, by feature (re-scoped 2026-11-27 from four sub-apps). Each app gets its own route file; every registration moves verbatim with its wrappers.
+
+- Shell (shared): home and navigation, login, account switching, Outpost authentication, preferences, shared lookups, the admin and dashboard frames, and the scheduler monitor.
+- Check-in: mobile and kiosk attendance for students and staff, PINs, PIN and audit admin, and checkout sign-off. One app; features differ by user type.
+- Attendance records: admin attendee lists, metrics, and corrections. One app; features differ by user type.
+- Tasks: the tracker library, assignments, completion, progress, and admin overrides.
+- Classes & Schedule: classes, enrollment, teacher schedules, rooms, conflicts, and staff time off.
+- People & Profiles: roster directory, profiles, data CRUD, and password reset.
+- Data management: import/export, backup/restore, and purge.
+- Reports: the catalog, role-scoped views, subscriptions, and scheduled reports.
+
+The route-by-route table and the per-user features are in docs/sprint-733-master-execution-plan.md, to be published as docs/sub-apps.md.
+
+Acceptance: existing paths, response shapes, middleware, templates, config, and schema are preserved. Maintain the atomic checkout and tracker sign-off transaction, profile-triggered task assignment, and the single scheduler. Repeat S1 and compare results; the route golden, including each route's owning app, must be identical. Keep security fixes and product behavior changes outside the partition diff.
