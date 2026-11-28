@@ -1,13 +1,13 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "9c2a262915847377c03a8e1290d0fe309bfdddad25530719a53cf8da45633e93",
+  "contract_sha256": "81f0bb343adbd78e299edb0b1ad0425501b134484cdcfa15b20eefe33dfa3021",
   "candidate": {
     "name": "session",
-    "digest": "sha256:0f3482693085c46fb11702179722e57687deb656e85ba74ba917a8f73ac7fa67"
+    "digest": "sha256:ddec50e206f35b7cc33aa16cfbf1ba4dc698ac5e69f0d25ef7553e124c940395"
   },
   "reference": {
     "name": "session",
-    "digest": "sha256:0f3482693085c46fb11702179722e57687deb656e85ba74ba917a8f73ac7fa67"
+    "digest": "sha256:ddec50e206f35b7cc33aa16cfbf1ba4dc698ac5e69f0d25ef7553e124c940395"
   },
   "environment": {
     "os": "darwin",
@@ -196,7 +196,10 @@
         "C-174": "PASS",
         "C-175": "PASS",
         "C-176": "PASS",
-        "C-177": "PASS"
+        "C-177": "PASS",
+        "C-178": "PASS",
+        "C-179": "PASS",
+        "C-180": "PASS"
       },
       {
         "C-001": "PASS",
@@ -375,7 +378,10 @@
         "C-174": "PASS",
         "C-175": "PASS",
         "C-176": "PASS",
-        "C-177": "PASS"
+        "C-177": "PASS",
+        "C-178": "PASS",
+        "C-179": "PASS",
+        "C-180": "PASS"
       },
       {
         "C-001": "PASS",
@@ -554,7 +560,10 @@
         "C-174": "PASS",
         "C-175": "PASS",
         "C-176": "PASS",
-        "C-177": "PASS"
+        "C-177": "PASS",
+        "C-178": "PASS",
+        "C-179": "PASS",
+        "C-180": "PASS"
       }
     ]
   },
@@ -1664,6 +1673,27 @@
     },
     {
       "layer": "cli",
+      "name": "C-180",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "C-179",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "C-178",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
       "name": "C-177",
       "status": "PASS",
       "detail": "ok",
@@ -1803,6 +1833,6 @@
       "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T23:03:52Z",
-  "seal": "2bdfd401c53d3c42e4988b7b685e2a8720404205e7f9784a28e0f592a5824304"
+  "timestamp": "2026-11-28T23:37:45Z",
+  "seal": "ac393642a747b2cba9cc116610b0ac803bdc2b3631349b74e29e0770907d2457"
 }

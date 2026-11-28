@@ -127,9 +127,12 @@ func verifyOutpostSignature(r *http.Request, secret string) bool {
 //     and ts must be within 60s of now. A LAN attacker without the
 //     secret can't forge a valid signature even if they set Remote-*
 //     and X-Forwarded-Prefix directly.
-//  3. If a valid session cookie already exists with a matching email,
-//     the middleware is a no-op — avoids minting a new session on
-//     every request.
+//  3. If the request's session is valid and its active identity carries
+//     an SSO principal (auth.Identity.SSOPrincipal, set only by this
+//     path) equal to the verified email, the middleware is a no-op —
+//     avoids minting a new session on every request. An identity made
+//     any other way (a LAN login, the switcher) is never reused, whatever
+//     its username or email.
 //  4. Otherwise, authorizes the signed email (X-Periscope-User) against
 //     classgo's own records: a student/parent/teacher with that email
 //     gets a "user" session with the detected user_type; an email
@@ -141,7 +144,9 @@ func verifyOutpostSignature(r *http.Request, secret string) bool {
 //  5. A signed email that is neither in the roster nor a configured
 //     admin email gets a 403 page ("ask your administrator to add you
 //     first"; cloudbox's bottom-up provisioning is the cure). A signed
-//     request with no email falls through to classgo's own login form.
+//     request with no email, or one under the logout marker, continues as
+//     anonymous: its session cookie is dropped and it reaches classgo's
+//     own login form.
 //
 // Implementation note: the freshly-minted session cookie is set on the
 // response AND injected into the inbound request (via AddCookie) so
@@ -193,7 +198,11 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		// and the user could never log out. While the marker is present, fall
 		// through unauthenticated so the redirect chain settles on the login
 		// form; the marker self-expires so the next deliberate visit logs in.
+		// The request continues as anonymous: any session cookie it carries
+		// is dropped, so no other session (a LAN login, say) supplies
+		// authority to a signed request during the logout window.
 		if auth.LogoutRequested(r) {
+			stripSessionCookie(r)
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -264,6 +273,9 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		//     sharee, so trusting it would make every shared user an
 		//     app-admin.
 		if email == "" {
+			// Anonymous: drop any session cookie so no other session
+			// supplies authority to this signed request.
+			stripSessionCookie(r)
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -364,30 +376,32 @@ func (a *App) lookupEntityByEmail(email string) (entityID, name, userType string
 // duplicated (browsers handle dup-cookies inconsistently, and the
 // classgo handlers use the first one they find).
 func injectSessionCookie(r *http.Request, token string) {
-	// Drop any prior classgo_session cookie from the inbound header so
-	// we don't end up with two values. r.AddCookie appends; the
-	// receiver's net/http cookie parser reads in order, but being
-	// explicit prevents the (rare) case where a stale cookie shadows
-	// our freshly-minted token.
-	if existing := r.Header.Get("Cookie"); existing != "" {
-		filtered := make([]string, 0)
-		for _, part := range strings.Split(existing, ";") {
+	stripSessionCookie(r)
+	r.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: token})
+}
+
+// stripSessionCookie removes every classgo_session cookie from the request's
+// Cookie headers (all of them, not just the first), keeping other cookies such
+// as the logout marker. Downstream handlers then see no session at all.
+func stripSessionCookie(r *http.Request) {
+	var kept []string
+	for _, line := range r.Header.Values("Cookie") {
+		for _, part := range strings.Split(line, ";") {
 			p := strings.TrimSpace(part)
 			if p == "" {
 				continue
 			}
-			if strings.HasPrefix(p, auth.SessionCookie+"=") {
+			name, _, _ := strings.Cut(p, "=")
+			if strings.TrimSpace(name) == auth.SessionCookie {
 				continue
 			}
-			filtered = append(filtered, p)
-		}
-		if len(filtered) > 0 {
-			r.Header.Set("Cookie", strings.Join(filtered, "; "))
-		} else {
-			r.Header.Del("Cookie")
+			kept = append(kept, p)
 		}
 	}
-	r.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: token})
+	r.Header.Del("Cookie")
+	if len(kept) > 0 {
+		r.Header.Set("Cookie", strings.Join(kept, "; "))
+	}
 }
 
 // renderSSOForbidden writes a friendly 403 page when an SSO-vouched

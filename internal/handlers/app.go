@@ -38,6 +38,7 @@ type App struct {
 	Administrators []models.Administrator // from config.json
 	ProcessUser    string                 // OS user who started this process (always superadmin)
 	principalOS    string                 // overrides runtime.GOOS for the admin name rules (tests)
+	principalHost  string                 // overrides the Windows computer name for the admin lockout key (tests)
 	Outpost        models.OutpostConfig   // SSO + bottom-up provisioning when classgo runs behind outpost
 	ConfigPath     string                 // absolute path of the config.json that was loaded; saveConfig writes back here
 
@@ -346,16 +347,52 @@ func (a *App) resolveAdminAccount(idOrEmail string) (username, role, limiterKey 
 	if a.windowsNames() {
 		// On Windows the account is the full principal, DOMAIN\user: its
 		// bare, qualified and email forms all resolved to this record, and
-		// two principals with the same account part are two accounts.
-		if strings.EqualFold(strings.TrimSpace(record), strings.TrimSpace(a.ProcessUser)) {
-			record = a.ProcessUser
-		}
-		return username, role, "admin:" + strings.ToLower(strings.TrimSpace(record))
+		// two principals with the same account part are two accounts. The
+		// key is the canonical principal, so equivalent forms of one local
+		// account in different records share one budget.
+		return username, role, "admin:" + a.windowsPrincipalKey(record)
 	}
 	if sameUser(record, a.ProcessUser) {
 		record = a.ProcessUser
 	}
 	return username, role, "admin:" + bareUser(record)
+}
+
+// windowsPrincipalKey canonicalizes a Windows principal for the lockout key,
+// lower-cased. The OS authenticates a bare "user", ".\user" and
+// "COMPUTER\user" (this machine's name) as the same local account
+// (auth.Authenticate gives a bare name the "." local domain), so all three
+// map to ".\user". Any other domain keeps its "DOMAIN\user" form, and a UPN
+// ("user@domain") is kept whole.
+func (a *App) windowsPrincipalKey(record string) string {
+	r := strings.ToLower(strings.TrimSpace(record))
+	i := strings.LastIndex(r, `\`)
+	if i < 0 {
+		if strings.Contains(r, "@") {
+			return r
+		}
+		return `.\` + r
+	}
+	domain, user := r[:i], r[i+1:]
+	if domain == "" || domain == "." || domain == a.windowsComputerName() {
+		return `.\` + user
+	}
+	return domain + `\` + user
+}
+
+// windowsComputerName is this machine's name, lower-cased: principalHost in
+// tests, else COMPUTERNAME, else the first label of the host name.
+func (a *App) windowsComputerName() string {
+	name := a.principalHost
+	if name == "" {
+		name = os.Getenv("COMPUTERNAME")
+	}
+	if name == "" {
+		if h, err := os.Hostname(); err == nil {
+			name, _, _ = strings.Cut(h, ".")
+		}
+	}
+	return strings.ToLower(strings.TrimSpace(name))
 }
 
 // resolveAdminByEmail maps a verified SSO email to the administrators entry
@@ -695,26 +732,54 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		// anything changes the roster or issues a session. The account is
 		// the entity the name names, else the one the email names; a new
 		// person is keyed on the email (userLimiterKey's unresolved key).
-		existingID, _, _ := a.resolveLoginEntityByEmail(email)
-		existingByName := a.findEntityByName(req.FirstName, req.LastName)
-		att, locked := a.beginLogin(w, userLimiterKey(firstNonEmpty(existingByName, existingID), email), clientIP)
-		if locked {
-			return
+		//
+		// The binding is read again once the reservation is held: a signup
+		// queued behind another may find the email or name bound meanwhile,
+		// and then takes the reservation of the account they now name.
+		var existingID, existingByName string
+		var ambiguous bool
+		var att *LoginAttempt
+		for tries := 0; ; tries++ {
+			existingID, _, ambiguous = a.resolveLoginEntityByEmail(email)
+			existingByName = a.findEntityByName(req.FirstName, req.LastName)
+			key := userLimiterKey(firstNonEmpty(existingByName, existingID), email)
+			next, locked := a.beginLogin(w, key, clientIP)
+			if locked {
+				return
+			}
+			existingID, _, ambiguous = a.resolveLoginEntityByEmail(email)
+			existingByName = a.findEntityByName(req.FirstName, req.LastName)
+			if userLimiterKey(firstNonEmpty(existingByName, existingID), email) == key {
+				att = next
+				break
+			}
+			next.End()
+			if tries >= 3 {
+				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "Signup is busy for this account. Please try again."})
+				return
+			}
 		}
 		defer att.End()
-		// If the email is already attached to a different entity, the
-		// caller is the wrong person trying to claim someone else's
-		// identity. Block at the door.
-		if existingID != "" && existingByName != "" && existingByName != existingID {
+		// An email already on the roster belongs to that entity only: a
+		// signup under another name (or under no roster name) never binds it
+		// a second time.
+		if ambiguous || (existingID != "" && existingByName != existingID) {
 			att.Fail()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is already associated with a different account."})
 			return
 		}
 		// Find existing student by name, or create a new one with the
-		// supplied email.
+		// supplied email. Both claim the email atomically: the write
+		// happens only while no live roster entity has that email.
 		entityID := existingByName
 		if entityID == "" {
-			entityID = a.createStudent(req.FirstName, req.LastName, email)
+			var taken bool
+			entityID, taken = a.createStudent(req.FirstName, req.LastName, email)
+			if taken {
+				att.Fail()
+				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is already associated with a different account."})
+				return
+			}
 			if entityID == "" {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to create student record"})
 				return
@@ -725,7 +790,11 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			_, existingEmail := a.lookupEntity(entityID)
 			existingEmail = strings.ToLower(strings.TrimSpace(existingEmail))
 			if existingEmail == "" {
-				a.setEntityEmail(entityID, email)
+				if !a.setEntityEmail(entityID, email) {
+					att.Fail()
+					writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is already associated with a different account."})
+					return
+				}
 			} else if existingEmail != email {
 				att.Fail()
 				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "An account for this name is already registered under a different email. Please contact your administrator."})
@@ -881,8 +950,17 @@ func (a *App) resolveLoginEntityByEmail(email string) (entityID, name string, am
 	return matches[0].id, matches[0].name, false
 }
 
-// createStudent inserts a new student with an auto-generated ID and returns the ID.
-func (a *App) createStudent(firstName, lastName, email string) string {
+// emailFreeClause is the SQL condition, with one email parameter, that no
+// live student, parent or teacher has that email (in any letter case).
+const emailFreeClause = `NOT EXISTS (SELECT 1 FROM students WHERE deleted = 0 AND LOWER(COALESCE(email,'')) = LOWER(?1))
+	AND NOT EXISTS (SELECT 1 FROM parents WHERE deleted = 0 AND LOWER(COALESCE(email,'')) = LOWER(?1))
+	AND NOT EXISTS (SELECT 1 FROM teachers WHERE deleted = 0 AND LOWER(COALESCE(email,'')) = LOWER(?1))`
+
+// createStudent inserts a new student with an auto-generated ID and the given
+// email, and returns the ID. The insert claims the email atomically: it
+// happens only while no live roster entity has that email; otherwise nothing
+// is written and taken is true. It returns ("", false) on a database error.
+func (a *App) createStudent(firstName, lastName, email string) (id string, taken bool) {
 	// Generate next student ID: find max numeric suffix and increment
 	var maxID string
 	a.DB.QueryRow("SELECT id FROM students WHERE id LIKE 'S%' ORDER BY CAST(SUBSTR(id, 2) AS INTEGER) DESC LIMIT 1").Scan(&maxID)
@@ -892,34 +970,38 @@ func (a *App) createStudent(firstName, lastName, email string) string {
 		nextNum++
 	}
 	newID := fmt.Sprintf("S%03d", nextNum)
-	_, err := a.DB.Exec(
-		"INSERT INTO students (id, first_name, last_name, email, active) VALUES (?, ?, ?, ?, 1)",
-		newID, firstName, lastName, email,
+	res, err := a.DB.Exec(
+		"INSERT INTO students (id, first_name, last_name, email, active) SELECT ?2, ?3, ?4, ?1, 1 WHERE "+emailFreeClause,
+		email, newID, firstName, lastName,
 	)
 	if err != nil {
 		log.Printf("createStudent error: %v", err)
-		return ""
+		return "", false
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", true
 	}
 	log.Printf("Created new student: %s %s (%s)", firstName, lastName, newID)
-	return newID
+	return newID, false
 }
 
-// setEntityEmail backfills the email column for an existing entity. Used
-// during signup when an existing student/parent/teacher row has no email
-// on file. Returns silently on no-match — the signup case has already
-// resolved the entity ID so this should always hit.
-func (a *App) setEntityEmail(entityID, email string) {
+// setEntityEmail backfills the email column for an existing entity that has
+// none, during signup. The update claims the email atomically: it happens
+// only while no live roster entity has that email. It reports whether the
+// email was set.
+func (a *App) setEntityEmail(entityID, email string) bool {
 	for _, tbl := range []string{"students", "parents", "teachers"} {
 		res, err := a.DB.Exec(
-			fmt.Sprintf("UPDATE %s SET email = ? WHERE id = ? AND COALESCE(email,'') = ''", tbl),
+			fmt.Sprintf("UPDATE %s SET email = ?1 WHERE id = ?2 AND COALESCE(email,'') = '' AND ", tbl)+emailFreeClause,
 			email, entityID,
 		)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n > 0 {
-				return
+				return true
 			}
 		}
 	}
+	return false
 }
 
 // findEntityByName searches students, parents, teachers by first+last name and returns the entity ID.

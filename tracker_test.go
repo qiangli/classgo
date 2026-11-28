@@ -1607,3 +1607,129 @@ func TestStudentTrackerItemsScope(t *testing.T) {
 		t.Errorf("admin editing a personal item: status %d, want 200", c)
 	}
 }
+
+// TestStudentTrackerItemsRejectsNonPositiveID: the personal tracker items
+// save takes id 0 for a new item or the positive id of an existing one. Any
+// other id is refused with 400 before any write, for every caller, so a new
+// item always goes through the one authorized insert (the caller's student
+// access and a server-assigned owner).
+func TestStudentTrackerItemsRejectsNonPositiveID(t *testing.T) {
+	app, cleanup := setupTrackerTest(t)
+	defer cleanup()
+	count := func() int {
+		var n int
+		app.DB.QueryRow("SELECT COUNT(*) FROM task_items").Scan(&n)
+		return n
+	}
+	before := count()
+	for _, tc := range []struct{ role, userType, entity, body string }{
+		{"user", "parent", "P001", `{"id":-1,"student_id":"S003","name":"Not mine","created_by":"T001","owner_type":"teacher"}`},
+		{"user", "teacher", "T001", `{"id":-7,"student_id":"S004","name":"Not mine"}`},
+		{"user", "student", "S001", `{"id":-2,"name":"Neg"}`},
+		{"admin", "", "", `{"id":-3,"student_id":"S001","name":"Neg"}`},
+	} {
+		req := reqWithSession("POST", "/api/tracker/student-items", tc.body, app, tc.role, tc.userType, tc.entity)
+		if w := doReq(app.HandleStudentTrackerItems, req); w.Code != http.StatusBadRequest {
+			t.Errorf("%s %s %s: status %d, want 400", tc.role, tc.userType, tc.body, w.Code)
+		}
+	}
+	if count() != before {
+		t.Errorf("refused saves wrote %d rows", count()-before)
+	}
+	if _, err := database.InsertStudentTrackerItem(app.DB, models.TaskItem{ID: -1, Name: "x"}); err == nil {
+		t.Error("InsertStudentTrackerItem accepted a negative id")
+	}
+	if _, err := database.SaveTaskItem(app.DB, models.TaskItem{ID: -1, Name: "x"}); err == nil {
+		t.Error("SaveTaskItem accepted a negative id")
+	}
+	if count() != before {
+		t.Errorf("database refusals wrote %d rows", count()-before)
+	}
+
+	// A new item (id 0) from a parent for their own child gets a
+	// server-assigned owner, whatever the request names.
+	req := reqWithSession("POST", "/api/tracker/student-items", `{"student_id":"S001","name":"Mine","created_by":"T001","owner_type":"teacher"}`, app, "user", "parent", "P001")
+	w := doReq(app.HandleStudentTrackerItems, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("parent create for own child: status %d %s", w.Code, w.Body.String())
+	}
+	var by, ot string
+	app.DB.QueryRow("SELECT created_by, owner_type FROM task_items WHERE name = 'Mine'").Scan(&by, &ot)
+	if by != "P001" || ot != "parent" {
+		t.Errorf("owner = %q/%q, want P001/parent", by, ot)
+	}
+}
+
+// TestTrackerCompleteScope: /api/tracker/complete writes only a live item
+// assigned to a student the caller may act for. An item with no student (a
+// library template, a center item) is refused with 400 for everyone, a
+// deleted item is not found, and undoing a completion removes only that
+// item's dashboard responses for its own student.
+func TestTrackerCompleteScope(t *testing.T) {
+	app, cleanup := setupTrackerTest(t)
+	defer cleanup()
+	completed := func(id int64) bool {
+		var c bool
+		app.DB.QueryRow("SELECT completed FROM task_items WHERE id = ?", id).Scan(&c)
+		return c
+	}
+	post := func(id int64, complete bool, role, userType, entity string) int {
+		body := `{"id":` + strconv.FormatInt(id, 10) + `,"complete":` + strconv.FormatBool(complete) + `}`
+		return doReq(app.HandleTrackerComplete, reqWithSession("POST", "/api/tracker/complete", body, app, role, userType, entity)).Code
+	}
+
+	template, _ := database.SaveStudentTrackerItem(app.DB, models.TaskItem{Name: "Template", Priority: "medium", Recurrence: "none", CreatedBy: "P001", OwnerType: "parent", Active: true})
+	center, _ := database.SaveTrackerItem(app.DB, models.TaskItem{Name: "Center", Priority: "medium", Recurrence: "none", CreatedBy: "admin", OwnerType: "admin", Active: true})
+	for _, tc := range []struct {
+		id                     int64
+		userType, entity, what string
+	}{
+		{template, "parent", "P001", "own unassigned template"},
+		{center, "student", "S001", "center item"},
+		{center, "teacher", "T001", "center item"},
+	} {
+		for _, complete := range []bool{true, false} {
+			if code := post(tc.id, complete, "user", tc.userType, tc.entity); code != http.StatusBadRequest {
+				t.Errorf("%s %s, %s, complete=%v: status %d, want 400", tc.userType, tc.entity, tc.what, complete, code)
+			}
+		}
+	}
+	for _, complete := range []bool{true, false} {
+		if code := post(center, complete, "admin", "", ""); code != http.StatusBadRequest {
+			t.Errorf("admin, center item, complete=%v: status %d, want 400", complete, code)
+		}
+	}
+	if completed(template) || completed(center) {
+		t.Error("a refused completion wrote the item")
+	}
+
+	gone, _ := database.SaveStudentTrackerItem(app.DB, models.TaskItem{StudentID: "S001", Name: "Gone", Priority: "medium", Recurrence: "none", CreatedBy: "admin", OwnerType: "admin", Active: true})
+	app.DB.Exec("UPDATE task_items SET deleted = 1 WHERE id = ?", gone)
+	for _, who := range [][3]string{{"admin", "", ""}, {"user", "student", "S001"}} {
+		if code := post(gone, true, who[0], who[1], who[2]); code != http.StatusNotFound {
+			t.Errorf("%v completing a deleted item: status %d, want 404", who, code)
+		}
+	}
+	if completed(gone) {
+		t.Error("a deleted item was completed")
+	}
+
+	// Undo removes only the item's own student's dashboard response.
+	mine, _ := database.SaveStudentTrackerItem(app.DB, models.TaskItem{StudentID: "S001", Name: "Mine", Priority: "medium", Recurrence: "none", CreatedBy: "admin", OwnerType: "admin", Active: true})
+	if code := post(mine, true, "user", "student", "S001"); code != http.StatusOK {
+		t.Fatalf("S001 completing own item: status %d", code)
+	}
+	app.DB.Exec("INSERT INTO tracker_responses (student_id, student_name, item_type, item_id, item_name, status, attendance_id) VALUES ('S002', 'Bob', 'personal', ?, 'Other', 'done', 0)", mine)
+	app.DB.Exec("INSERT INTO tracker_responses (student_id, student_name, item_type, item_id, item_name, status, attendance_id) VALUES ('S001', 'Alice', 'global', ?, 'Other', 'done', 0)", mine)
+	if code := post(mine, false, "user", "student", "S002"); code != http.StatusForbidden {
+		t.Errorf("S002 undoing S001's item: status %d, want 403", code)
+	}
+	if code := post(mine, false, "user", "student", "S001"); code != http.StatusOK || completed(mine) {
+		t.Fatalf("S001 undoing own item: status %d, completed %v", code, completed(mine))
+	}
+	var left int
+	app.DB.QueryRow("SELECT COUNT(*) FROM tracker_responses WHERE item_id = ?", mine).Scan(&left)
+	if left != 2 {
+		t.Errorf("undo left %d responses for the item id, want 2 (another student's, another item type's)", left)
+	}
+}
