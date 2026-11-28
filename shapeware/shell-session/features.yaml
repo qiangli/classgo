@@ -299,10 +299,11 @@
   critical: true
   effort: 1
   resolves: KI-9
-  intent: The SSO identity is the signed X-Periscope-User only; a Remote-User that is present must be exactly one value equal to it (in any letter case), and an empty, repeated or differing one is refused with 403 and no session.
+  intent: The SSO identity is the signed X-Periscope-User only; a Remote-User that is present must be exactly one value equal to it (in any letter case), and an empty, repeated or differing one is refused with 403 and no session; the unsigned Remote-Name never sets the display name.
   acceptance:
     - session request GET /api/account/list --sso wei@example.com --jar s12 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"active_index":0,"identities":[{"display_name":"Wei Wang","entity_id":"P001","role":"user","user_type":"parent","username":"p001"}],"ok":true}
     - session gotest . TestOutpostSSO_IdentityFromSignedHeaderOnly => PASS TestOutpostSSO_IdentityFromSignedHeaderOnly
+    - session gotest . TestOutpostSSO_DisplayNameIgnoresRemoteName => PASS TestOutpostSSO_DisplayNameIgnoresRemoteName
 - id: cloud-logout
   status: verified
   critical: true

@@ -71,6 +71,7 @@ The pages behind the middleware (dashboard, admin frame, scheduler monitor) belo
     - that is an `administrators` email alias (compared in any letter case, and never against the entries' account names, C-149 to C-153) with role `admin` gets an admin session under that entry's account name (C-113, C-114), never superadmin: the superadmin routes answer it 404 over the tunnel (C-115);
     - that is a `superadmin` alias is never elevated over the cloud: with no roster entity it is refused with 403 (C-116), and when it is also a roster email it gets that plain user session (C-117 to C-119);
     - that is neither is refused with a 403 page naming the email (C-120).
+    The session's display name is what classgo knows, never the unsigned `Remote-Name`: the roster name, else the verified email's local part (C-169).
     Over the tunnel the JSON `redirect` fields carry the tunnel prefix (C-111).
 14. **Superadmin is LAN-only.** It is set only by the admin password login (rule 8) and the admin add of rule 9, both LAN-only, never by SSO (C-115 to C-119), and the superadmin routes answer only LAN requests (rule 11; C-142 to C-148). Security findings are recorded only as known issues in `SKILL.md`.
 
@@ -1487,6 +1488,14 @@ ClassGo's own test: the SSO identity comes only from the signed header; an empty
 ```console
 $ session gotest . TestOutpostSSO_IdentityFromSignedHeaderOnly
 PASS TestOutpostSSO_IdentityFromSignedHeaderOnly
+```
+exit: 0
+
+### C-169
+ClassGo's own test: the unsigned Remote-Name never sets the SSO session's display name; a roster email gets the roster name and an administrator known only by email the email's local part.
+```console
+$ session gotest . TestOutpostSSO_DisplayNameIgnoresRemoteName
+PASS TestOutpostSSO_DisplayNameIgnoresRemoteName
 ```
 exit: 0
 
