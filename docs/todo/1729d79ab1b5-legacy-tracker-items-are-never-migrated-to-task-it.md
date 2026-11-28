@@ -3,9 +3,10 @@ id: 1729d79ab1b5
 kind: bug
 title: Legacy tracker_items are never migrated to task_items on upgrade; second MigrateDB can fail
 seq: 11
-status: todo
+status: assigned
 priority: p1
 created: 2026-11-28T00:14:30.26595Z
+assignee: claude-opus5.5-s741
 sprint: 741
 sprint_id: 258af253-76e9-5a18-bd74-b9c1d294671e
 sprint_title: 'ClassGo: fix production bugs pinned by the sprint 733 characterization tests'

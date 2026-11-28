@@ -3,11 +3,12 @@ id: 7160fa792a28
 kind: doc
 title: L-B Lift the Check-in app (students + staff) into shapeware, before any other app
 seq: 15
-status: todo
+status: assigned
 priority: p0
 labels:
     - shapeware
 created: 2026-11-28T06:50:35.588643Z
+assignee: claude-opus5.5-s741
 sprint: 741
 sprint_id: 258af253-76e9-5a18-bd74-b9c1d294671e
 sprint_title: 'ClassGo: fix production bugs pinned by the sprint 733 characterization tests'
