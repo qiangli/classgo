@@ -69,6 +69,7 @@ The alternative, only cited Go tests plus anonymous refusals over HTTP, was not 
 | `examples/edit-same-date.txt` | a create, then an edit that keeps the date and changes every other field, by another admin | T-18; `timeoff-edit-moves-date` |
 | `examples/update-collision.txt` | two records that differ only in schedule type, then an update that would make them equal | T-05 |
 | `examples/validation.txt` | each refusal of save and delete, two wrong methods, a delete of an id that no record has, an unchecked create | T-06 |
+| `examples/date-format.txt` | three creates with dates that are not `YYYY-MM-DD` calendar dates, a create on 29 February of a leap year with unchecked other values, two edits of it to malformed dates | T-19; `timeoff-date-format` |
 | `examples/my-timeoff.txt` | three records, then the own list of a teacher, with a date filter, of a student, and with the wrong method | T-07 |
 | `examples/access.txt` | each kind of refused caller on each route | T-08 |
 | `examples/other-route.txt` | a valid step, then a step on a route outside this surface | T-11 |
@@ -90,7 +91,8 @@ Errors of the harness itself (a scenario or request it refuses, a database it ca
 
 - **Settled by the fix of KI-1 and KI-2 (story B4).** A save with an unknown id is `404` (the status ClassGo already gives a missing record), a duplicate create is `409`, and an update into a duplicate (T-05) is `409` as well, all in the handlers' error shape (`{"error": "<message>"}`, no `ok` key). The fix chose the messages `Time off not found` and `Time off already exists for this date and schedule type`; the admin page shows them as is, so the owner may still rename them (a spec change of T-02, T-03, T-05 and their lines).
 - **An edit of the date (KI-3), settled by the owner on 2026-11-28 (story B4c).** An edit moves the record to the new date. If the new `(user_id, user_type, date, schedule_type)` is another record's, the edit answers `409` with the duplicate save's message, `Time off already exists for this date and schedule type`, and changes nothing. The failing example is the tbd feature `timeoff-edit-moves-date` (`resolves: KI-3`); T-04, T-16 and T-17 keep today's output until the fix.
-- **Unchecked values (rule 5).** Should save refuse a `user_id` that is no teacher, a `date` that is not `YYYY-MM-DD`, negative `hours`, or a `schedule_type` outside the four the page offers? Recorded as today's behaviour, not as known issues.
+- **The date's form (rule 5), settled by the owner on 2026-11-28 (story B4c).** Create and edit refuse a `date` that is not a valid calendar date written `YYYY-MM-DD` (Go's `time.Parse("2006-01-02", date)` succeeds and formatting the result gives the input back), with `400` `{"error":"Date must be YYYY-MM-DD"}`, and write nothing; an empty `date` keeps the required-fields refusal. The failing example is the tbd feature `timeoff-date-format`; T-06 and T-19 keep today's output until the fix.
+- **Unchecked values (rule 5).** Should save refuse a `user_id` that is no teacher, negative `hours`, or a `schedule_type` outside the four the page offers? Recorded as today's behaviour, not as known issues.
 
 ## Not covered
 
@@ -411,5 +413,35 @@ $ timeoff run examples/edit-same-date.txt
 {"id":1,"ok":true}
 rows: 1
 row 1 user_id="T001" user_type="teacher" date="2026-06-10" type="personal" schedule_type="class" hours=1.5 notes="changed" created_by="T009"
+```
+exit: 0
+
+### T-19
+Today's behaviour, which the owner's decision changes (`timeoff-date-format` states the correct output): a create with `2026-02-30`, with `2026-6-1` and with a time after the date is stored as sent, and so are two edits to malformed dates (the last edit's other values land on record 1, as KI-3 says); a create on `2028-02-29` with unchecked other values is stored (rule 5).
+```console
+$ timeoff run examples/date-format.txt
+> admin:T009 POST /api/v1/timeoff/save
+200 application/json
+{"id":1,"ok":true}
+> admin:T009 POST /api/v1/timeoff/save
+200 application/json
+{"id":2,"ok":true}
+> admin:T009 POST /api/v1/timeoff/save
+200 application/json
+{"id":3,"ok":true}
+> admin:T009 POST /api/v1/timeoff/save
+200 application/json
+{"id":4,"ok":true}
+> admin:T009 POST /api/v1/timeoff/save
+200 application/json
+{"id":1,"ok":true}
+> admin:T009 POST /api/v1/timeoff/save
+200 application/json
+{"id":1,"ok":true}
+rows: 4
+row 1 user_id="T001" user_type="teacher" date="2026-02-30" type="holiday" schedule_type="" hours=0 notes="" created_by="T009"
+row 2 user_id="T001" user_type="teacher" date="2026-6-1" type="sick" schedule_type="" hours=0 notes="" created_by="T009"
+row 3 user_id="T001" user_type="teacher" date="2026-06-01T00:00:00" type="sick" schedule_type="" hours=0 notes="" created_by="T009"
+row 4 user_id="NOBODY" user_type="martian" date="2028-02-29" type="holiday" schedule_type="" hours=-3 notes="" created_by="T009"
 ```
 exit: 0
