@@ -41,8 +41,8 @@ The people searches run against the sample roster: active students S001 to S010 
 | `/api/students/search`, `/api/teachers/search` | anyone | LAN and cloud | C-062 to C-075 |
 | `/api/users/search` | an admin session in these assertions (KI-1) | — | C-076 to C-080 |
 | `/static/` | anyone | LAN and cloud | C-081 to C-091 |
-| `/api/v1/scheduler/status`, `/api/v1/scheduler/jobs`, `/api/v1/scheduler/jobs/<id>`, `/api/v1/scheduler/jobs/<id>/run` | superadmin session (`RequireSuperAdminAPI`) | see KI-4 | C-092 to C-116, C-136 |
-| `/api/v1/scheduler/ws` | superadmin session (`RequireSuperAdminAPI`) | see KI-4 | C-117 to C-123 |
+| `/api/v1/scheduler/status`, `/api/v1/scheduler/jobs`, `/api/v1/scheduler/jobs/<id>`, `/api/v1/scheduler/jobs/<id>/run` | superadmin session (`RequireSuperAdminAPI`) | LAN only (404 over the tunnel) | C-092 to C-116, C-136, C-143 to C-145, C-147 |
+| `/api/v1/scheduler/ws` | superadmin session (`RequireSuperAdminAPI`) | LAN only (404 over the tunnel) | C-117 to C-123, C-146 |
 | `/static/scheduler/` | anyone (a static script) | LAN and cloud | C-124 to C-126 |
 
 The scheduler monitor routes are mounted after the background scheduler starts (`main.go`); with the six jobs ClassGo schedules: `daily-backup`, `daily-attendance-export`, `report-daily-attendance`, `report-weekly-audit`, `report-monthly-dashboard` and `report-subscriptions`.
@@ -59,8 +59,8 @@ The scheduler monitor routes are mounted after the background scheduler starts (
 8. **Student and teacher searches are public and list active people only, without contact details.** `q` matches the id, first, last or full name as a case-insensitive substring, ordered by first and last name; inactive people are left out; no `q`, an empty `q` or no match is `[]` (C-062 to C-075). The student result carries id, names, grade, school and the PIN flag; the teacher result carries id, names and subjects; the other fields are empty.
 9. **The people search** covers students, parents and teachers (up to five of each, inactive included) by id, name, email or phone, and needs at least two characters (C-076 to C-080). Who may call it is not specified here (KI-1).
 10. **Static files.** `/static/` serves the app's embedded static folder to anyone, with media types by extension, lists a folder without an index, and answers 404 for a missing file (C-081 to C-087). A `..` segment never reaches a file outside it: the router cleans the path and redirects (307) to the cleaned path, which the root does not serve (404), and an encoded `..` is 404 (C-088 to C-091).
-11. **The scheduler monitor is for the superadmin only.** Its APIs answer 401 `Authentication required` without a session and 403 `Superadmin access required` for any session that is not a superadmin's, user or plain admin (C-092 to C-102, C-111). For the superadmin: the status (one scheduler, six jobs), the job list, one job by id, and running a job now (C-103 to C-116). A job id that is not a UUID is 400, an unknown one 404; a job takes GET, and POST only on `/run` (C-112 to C-116).
-12. **The live WebSocket opens only for the superadmin.** The same gate runs before the upgrade: no session 401, other sessions 403, cloud identities refused (C-117 to C-121). The superadmin's handshake answers 101 with `Upgrade: websocket` (C-122); a plain GET without the upgrade headers is 400 (C-123).
+11. **The scheduler monitor is for the superadmin only, on the LAN only.** Over the cloud tunnel its APIs and its WebSocket answer 404 whatever the session, a plain admin's and a superadmin session made on the LAN included (C-094, C-096, C-099, C-102, C-119, C-121, C-143 to C-146). On the LAN its APIs answer 401 `Authentication required` without a session and 403 `Superadmin access required` for any session that is not a superadmin's (C-092, C-093, C-097, C-098, C-100, C-101, C-111). For the superadmin: the status (one scheduler, six jobs), the job list, one job by id, and running a job now (C-103 to C-116). A job id that is not a UUID is 400, an unknown one 404; a job takes GET, and POST only on `/run` (C-112 to C-116).
+12. **The live WebSocket opens only for the superadmin.** The same gate runs before the upgrade: on the LAN no session 401 and other sessions 403; over the cloud tunnel 404, whatever the session (C-117 to C-121, C-146). The superadmin's handshake answers 101 with `Upgrade: websocket` (C-122); a plain GET without the upgrade headers is 400 (C-123).
 13. **The monitor's script** is a static file under `/static/scheduler/`, reachable for the superadmin's admin page and, holding no data, for anyone (C-124 to C-126).
 14. **Stored state survives a restart; sessions do not** (C-127 to C-136).
 
@@ -91,7 +91,7 @@ The scheduler monitor routes are mounted after the background scheduler starts (
 
 - Login, logout, the account switcher, session lifetime and cookies, login rate limiting and the access-control middleware as such: specified by `shell-session`. This contract signs in only to judge the frame per role.
 - The pages' markup, styling and scripts beyond the title, navigation entries, folder listings and home tiles; the sections inside the dashboard and admin frames (other apps); the account switcher partial.
-- Who may call `/api/users/search` (KI-1), and the cloud-tunnel reach of the superadmin routes beyond the refusals asserted here (KI-4).
+- Who may call `/api/users/search` (KI-1).
 - Whether a redirect target is rewritten for the cloud tunnel: the frame's gates redirect to `/login` and `/admin/login` without the tunnel prefix (C-025, C-036); the proxy in front is out of scope.
 - The scheduler WebSocket's messages after the upgrade (an initial job list, then updates every second), and the scheduler monitor's page in the admin frame.
 - `tailwind.css`: a build output of `make build`, not committed; a `go build` alone serves no stylesheet (404).
@@ -939,11 +939,10 @@ $ shellframe request GET /api/v1/scheduler/status --as student
 exit: 0
 
 ### C-094
-A plain admin (cloud SSO) is refused with 403.
+A plain admin (cloud SSO) gets 404: the route is LAN-only.
 ```console
 $ shellframe request GET /api/v1/scheduler/status --sso frame.admin@example.test
-403 application/json
-{"error":"Superadmin access required"}
+404 text/plain
 ```
 exit: 0
 
@@ -956,11 +955,10 @@ $ shellframe request GET /api/v1/scheduler/status --sso frame.super@example.test
 exit: 0
 
 ### C-096
-The cloud tunnel with no identity is refused with 401.
+The cloud tunnel with no identity gets 404.
 ```console
 $ shellframe request GET /api/v1/scheduler/status --cloud
-401 application/json
-{"error":"Authentication required"}
+404 text/plain
 ```
 exit: 0
 
@@ -983,11 +981,10 @@ $ shellframe request GET /api/v1/scheduler/jobs --as teacher
 exit: 0
 
 ### C-099
-The job list refuses a plain admin.
+The job list answers a plain admin (cloud SSO) 404.
 ```console
 $ shellframe request GET /api/v1/scheduler/jobs --sso frame.admin@example.test
-403 application/json
-{"error":"Superadmin access required"}
+404 text/plain
 ```
 exit: 0
 
@@ -1010,11 +1007,10 @@ $ shellframe request POST /api/v1/scheduler/jobs/00000000-0000-0000-0000-0000000
 exit: 0
 
 ### C-102
-Running a job refuses a plain admin.
+Running a job answers a plain admin (cloud SSO) 404.
 ```console
 $ shellframe request POST /api/v1/scheduler/jobs/00000000-0000-0000-0000-000000000000/run --sso frame.admin@example.test
-403 application/json
-{"error":"Superadmin access required"}
+404 text/plain
 ```
 exit: 0
 
@@ -1163,11 +1159,10 @@ $ shellframe ws --as student
 exit: 0
 
 ### C-119
-A plain admin (cloud SSO) is refused with 403.
+A plain admin (cloud SSO) gets 404 before any upgrade.
 ```console
 $ shellframe ws --sso frame.admin@example.test
-403 application/json
-{"error":"Superadmin access required"}
+404 text/plain
 ```
 exit: 0
 
@@ -1180,11 +1175,10 @@ $ shellframe ws --sso frame.super@example.test
 exit: 0
 
 ### C-121
-The cloud tunnel with no identity is refused with 401.
+The cloud tunnel with no identity gets 404 before any upgrade.
 ```console
 $ shellframe ws --cloud
-401 application/json
-{"error":"Authentication required"}
+404 text/plain
 ```
 exit: 0
 
@@ -1201,6 +1195,47 @@ A plain GET without the upgrade headers is refused by the WebSocket server.
 ```console
 $ shellframe request GET /api/v1/scheduler/ws --as superadmin
 400 text/plain
+```
+exit: 0
+
+### C-143
+The scheduler status is LAN-only: a superadmin session made on the LAN gets 404 through the tunnel.
+```console
+$ shellframe request GET /api/v1/scheduler/status --as superadmin --cloud
+404 text/plain
+```
+exit: 0
+
+### C-144
+So does the job list.
+```console
+$ shellframe request GET /api/v1/scheduler/jobs --as superadmin --cloud
+404 text/plain
+```
+exit: 0
+
+### C-145
+Running a job through the tunnel gets 404 and runs nothing.
+```console
+$ shellframe request POST /api/v1/scheduler/jobs/@job:report-daily-attendance/run --as superadmin --cloud
+404 text/plain
+```
+exit: 0
+
+### C-146
+The WebSocket handshake through the tunnel gets 404 before any upgrade.
+```console
+$ shellframe ws --as superadmin --cloud
+404 text/plain
+```
+exit: 0
+
+### C-147
+The same session still reads the scheduler status on the LAN.
+```console
+$ shellframe request GET /api/v1/scheduler/status --as superadmin
+200 application/json
+{"schedulers":1,"totalJobs":6}
 ```
 exit: 0
 

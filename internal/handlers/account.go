@@ -143,6 +143,12 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "index": idx, "redirect": PrefixPath(r, "/kiosk")})
 
 	case "admin":
+		// Admin sign-in is LAN-only, like /admin/api/login: over the cloud
+		// tunnel an admin identity comes only from Outpost SSO.
+		if IsCloudRequest(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Admin sign-in is available on the local network only"})
+			return
+		}
 		if req.Username == "" || req.Password == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Username and password required"})
 			return

@@ -221,19 +221,19 @@
   status: verified
   critical: true
   effort: 1
-  intent: The scheduler monitor's APIs answer only a superadmin session: no session is 401, any other session (user, plain admin) is 403, and a cloud SSO identity is never elevated.
+  intent: The scheduler monitor's APIs answer only a superadmin session on the LAN: on the LAN no session is 401 and any other session is 403; over the cloud tunnel they answer 404, and a cloud SSO identity is never elevated.
   acceptance:
     - shellframe request GET /api/v1/scheduler/status => 401 application/json / {"error":"Authentication required"}
     - shellframe request GET /api/v1/scheduler/status --as student => 403 application/json / {"error":"Superadmin access required"}
-    - shellframe request GET /api/v1/scheduler/status --sso frame.admin@example.test => 403 application/json / {"error":"Superadmin access required"}
+    - shellframe request GET /api/v1/scheduler/status --sso frame.admin@example.test => 404 text/plain
     - shellframe request GET /api/v1/scheduler/status --sso frame.super@example.test => 403 text/html
-    - shellframe request GET /api/v1/scheduler/status --cloud => 401 application/json / {"error":"Authentication required"}
+    - shellframe request GET /api/v1/scheduler/status --cloud => 404 text/plain
     - shellframe request GET /api/v1/scheduler/jobs => 401 application/json / {"error":"Authentication required"}
     - shellframe request GET /api/v1/scheduler/jobs --as teacher => 403 application/json / {"error":"Superadmin access required"}
-    - shellframe request GET /api/v1/scheduler/jobs --sso frame.admin@example.test => 403 application/json / {"error":"Superadmin access required"}
+    - shellframe request GET /api/v1/scheduler/jobs --sso frame.admin@example.test => 404 text/plain
     - shellframe request GET /api/v1/scheduler/jobs/00000000-0000-0000-0000-000000000000 => 401 application/json / {"error":"Authentication required"}
     - shellframe request POST /api/v1/scheduler/jobs/00000000-0000-0000-0000-000000000000/run --as parent => 403 application/json / {"error":"Superadmin access required"}
-    - shellframe request POST /api/v1/scheduler/jobs/00000000-0000-0000-0000-000000000000/run --sso frame.admin@example.test => 403 application/json / {"error":"Superadmin access required"}
+    - shellframe request POST /api/v1/scheduler/jobs/00000000-0000-0000-0000-000000000000/run --sso frame.admin@example.test => 404 text/plain
 - id: scheduler-monitor
   status: verified
   critical: false
@@ -266,15 +266,27 @@
   status: verified
   critical: true
   effort: 1
-  intent: The scheduler monitor's live WebSocket upgrades only for a superadmin session; every other caller, including cloud-tunnel callers, is refused before the upgrade.
+  intent: The scheduler monitor's live WebSocket upgrades only for a superadmin session on the LAN; every other caller is refused before the upgrade, cloud-tunnel callers with 404.
   acceptance:
     - shellframe ws => 401 application/json / {"error":"Authentication required"}
     - shellframe ws --as student => 403 application/json / {"error":"Superadmin access required"}
-    - shellframe ws --sso frame.admin@example.test => 403 application/json / {"error":"Superadmin access required"}
+    - shellframe ws --sso frame.admin@example.test => 404 text/plain
     - shellframe ws --sso frame.super@example.test => 403 text/html
-    - shellframe ws --cloud => 401 application/json / {"error":"Authentication required"}
+    - shellframe ws --cloud => 404 text/plain
     - shellframe ws --as superadmin => 101 upgrade: websocket
     - shellframe request GET /api/v1/scheduler/ws --as superadmin => 400 text/plain
+- id: scheduler-lan-only
+  status: verified
+  critical: true
+  effort: 1
+  resolves: KI-4
+  intent: The scheduler monitor is LAN-only: a superadmin session made on the LAN gets 404 from its APIs and its WebSocket when it comes through the cloud tunnel, and nothing runs.
+  acceptance:
+    - shellframe request GET /api/v1/scheduler/status --as superadmin --cloud => 404 text/plain
+    - shellframe request GET /api/v1/scheduler/jobs --as superadmin --cloud => 404 text/plain
+    - shellframe request POST /api/v1/scheduler/jobs/@job:report-daily-attendance/run --as superadmin --cloud => 404 text/plain
+    - shellframe ws --as superadmin --cloud => 404 text/plain
+    - shellframe request GET /api/v1/scheduler/status --as superadmin => 200 application/json / {"schedulers":1,"totalJobs":6}
 - id: scheduler-static
   status: verified
   critical: false

@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"classgo/internal/auth"
@@ -82,6 +83,74 @@ func TestLANOnlyRoutesBlockedOverCloud(t *testing.T) {
 		handler.ServeHTTP(w, req)
 		if w.Code == http.StatusNotFound {
 			t.Errorf("cloud %s: got 404, want reachable (must not be treated as LAN-only)", path)
+		}
+	}
+}
+
+// TestSuperadminIsLANOnly proves superadmin access is LAN-only on every path:
+// the admin login page and API are LAN-only, the switcher refuses to add an
+// admin identity over the cloud tunnel, and RequireSuperAdminAPI answers 404
+// to a cloud-tunnel request even with a superadmin session made on the LAN.
+func TestSuperadminIsLANOnly(t *testing.T) {
+	const prefix = "/h/test/app/lern"
+
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+
+	mux := http.NewServeMux()
+	if err := app.RegisterRoutes(mux, staticFS); err != nil {
+		t.Fatal(err)
+	}
+	handler := app.OutpostSSO(mux)
+
+	token := app.Sessions.Create("owner", "admin", "", "")
+	app.Sessions.SetSuperAdmin(token)
+	cookie := &http.Cookie{Name: "classgo_session", Value: token}
+
+	do := func(method, path, body string, cloud bool) *httptest.ResponseRecorder {
+		var req *http.Request
+		if body != "" {
+			req = httptest.NewRequest(method, path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+		} else {
+			req = httptest.NewRequest(method, path, nil)
+		}
+		req.AddCookie(cookie)
+		if cloud {
+			req.Header.Set("X-Forwarded-Prefix", prefix)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+
+	// The admin login page and its API are LAN-only.
+	for _, path := range []string{"/admin/login", "/admin/api/login"} {
+		if w := do(http.MethodGet, path, "", true); w.Code != http.StatusNotFound {
+			t.Errorf("cloud %s: status %d, want 404", path, w.Code)
+		}
+		if w := do(http.MethodGet, path, "", false); w.Code == http.StatusNotFound {
+			t.Errorf("LAN %s: status 404, want the handler to run", path)
+		}
+	}
+	if w := do(http.MethodPost, "/admin/api/login", `{"username":"owner","password":"x"}`, true); w.Code != http.StatusNotFound {
+		t.Errorf("cloud POST /admin/api/login: status %d, want 404", w.Code)
+	}
+
+	// The switcher adds an admin identity on the LAN only.
+	w := do(http.MethodPost, "/api/account/add", `{"type":"admin","username":"owner","password":"x"}`, true)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "local network only") {
+		t.Errorf("cloud account add admin: status %d body %s, want 403 local network only", w.Code, w.Body.String())
+	}
+
+	// Superadmin routes answer the LAN superadmin session on the LAN only.
+	for _, path := range []string{"/api/v1/purge/preview?type=students", "/api/v1/restore"} {
+		if w := do(http.MethodGet, path, "", true); w.Code != http.StatusNotFound {
+			t.Errorf("cloud %s with a superadmin session: status %d, want 404", path, w.Code)
+		}
+		if w := do(http.MethodGet, path, "", false); w.Code == http.StatusNotFound || w.Code == http.StatusForbidden || w.Code == http.StatusUnauthorized {
+			t.Errorf("LAN %s with a superadmin session: status %d, want the handler to run", path, w.Code)
 		}
 	}
 }

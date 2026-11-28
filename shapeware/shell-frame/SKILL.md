@@ -85,12 +85,12 @@ The launcher builds the e2efake sandbox binary (`go build -tags e2efake`; `inter
   forbidden: serving real data through the launcher; deploying the e2efake binary
   expires: 2027-02-28
   todo: none
-- KI-4 [open] feature:scheduler-gate security finding, see manager
+- KI-4 [fixed] feature:scheduler-gate the scheduler monitor was not LAN-only -> fixed: its APIs and its WebSocket answer 404 to every cloud-tunnel request, whatever the session, a superadmin session made on the LAN included (C-094, C-096, C-099, C-102, C-119, C-121, C-143 to C-146); on the LAN nothing changes (C-147)
   retry: 0
-  cause: proven (run 2026-11-28 on the synthetic sample with the e2efake sandbox admin; details reported to the manager, not in this public spec)
-  forbidden: relying on the scheduler monitor being reachable on the LAN only; describing the finding here
+  cause: proven (run 2026-11-28 on the synthetic sample with the e2efake sandbox admin; the fix makes RequireSuperAdminAPI, the monitor's gate, answer 404 when IsCloudRequest is true)
   expires: 2027-02-28
   todo: none
+  fixed-by: scheduler-lan-only
 
 ## Venue
 

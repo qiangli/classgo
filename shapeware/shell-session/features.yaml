@@ -145,7 +145,7 @@
   status: verified
   critical: true
   effort: 1
-  intent: Superadmin APIs answer 401 without a session and 403 unless the active identity is a superadmin admin.
+  intent: Superadmin APIs answer 401 without a session and 403 unless the active identity is a superadmin admin; over the cloud tunnel they answer 404 whatever the session.
   acceptance:
     - session request GET /api/v1/scheduler/status => 401 application/json / {"error":"Authentication required"}
     - session request GET /api/v1/scheduler/status --cookie classgo_session=0123abcd => 401 application/json / {"error":"Session expired"}
@@ -213,11 +213,11 @@
   status: verified
   critical: true
   effort: 1
-  intent: A cloud caller whose Outpost-signed email is an administrators alias with role admin gets an admin session, never a superadmin one.
+  intent: A cloud caller whose Outpost-signed email is an administrators alias with role admin gets an admin session, never a superadmin one; the superadmin routes stay closed to it over the tunnel.
   acceptance:
     - session request GET /api/account/list --sso pat.admin@example.test --jar s2 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"active_index":0,"identities":[{"display_name":"pat.admin","entity_id":"","role":"admin","user_type":"","username":"pat"}],"ok":true}
     - session request GET /api/attendees --jar s2 --cloud => 200 application/json / []
-    - session request GET /api/v1/scheduler/status --jar s2 --cloud => 403 application/json / {"error":"Superadmin access required"}
+    - session request GET /api/v1/scheduler/status --jar s2 --cloud => 404 text/plain
 - id: sso-superadmin-bar
   status: verified
   critical: true
@@ -226,8 +226,22 @@
   acceptance:
     - session request GET /api/account/list --sso owner.admin@example.test --jar s3 --has 'Access denied' => 403 text/html / has Access denied
     - session request GET /api/account/list --sso smith@example.com --jar s4 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"active_index":0,"identities":[{"display_name":"Sarah Smith","entity_id":"T01","role":"user","user_type":"teacher","username":"t01"}],"ok":true}
-    - session request GET /api/v1/scheduler/status --jar s4 --cloud => 403 application/json / {"error":"Superadmin access required"}
+    - session request GET /api/v1/scheduler/status --jar s4 --cloud => 404 text/plain
     - session request GET /api/attendees --jar s4 --cloud => 403 application/json / {"error":"Admin access required"}
+- id: admin-lan-only
+  status: verified
+  critical: true
+  effort: 2
+  resolves: KI-5
+  intent: Superadmin access is LAN-only on every path. The admin login page and its API answer 404 over the cloud tunnel; the switcher refuses to add an admin identity over the tunnel; a superadmin session made on the LAN gets 404 from the superadmin routes when it comes through the tunnel.
+  acceptance:
+    - session request GET /admin/login --cloud => 404 text/plain
+    - session request POST /admin/api/login '{"username":"{OWNER}","password":"{PASS}"}' --cloud => 404 text/plain
+    - session request GET /api/v1/scheduler/status --jar a --cloud => 404 text/plain
+    - session request GET /api/v1/scheduler/status --jar a => 200 application/json / {"schedulers":1,"totalJobs":6}
+    - session request POST /api/account/add '{"type":"admin","username":"{OWNER}","password":"{PASS}"}' --jar s1 --cloud => 403 application/json / {"error":"Admin sign-in is available on the local network only","ok":false}
+    - session request GET /api/account/list --jar s1 --cloud => 200 application/json / {"active_index":0,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"}],"ok":true}
+    - session gotest . TestSuperadminIsLANOnly => PASS TestSuperadminIsLANOnly
 - id: sso-refusals
   status: verified
   critical: true

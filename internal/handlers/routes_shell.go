@@ -22,8 +22,8 @@ func (app *App) registerShellRoutes(mux routeRegistrar, staticFS fs.FS) error {
 	mux.HandleFunc("/api/students/search", NoCache(app.HandleStudentSearch))
 	mux.HandleFunc("/api/teachers/search", NoCache(app.HandleTeacherSearch))
 	mux.HandleFunc("/dashboard", NoCache(app.RequireAuth(app.HandleDashboard)))
-	mux.HandleFunc("/admin/login", NoCache(app.HandleAdminLogin))
-	mux.HandleFunc("/admin/api/login", NoCache(app.HandleAdminLoginAPI))
+	mux.HandleFunc("/admin/login", NoCache(app.RequireLAN(app.HandleAdminLogin)))
+	mux.HandleFunc("/admin/api/login", NoCache(app.RequireLAN(app.HandleAdminLoginAPI)))
 	mux.HandleFunc("/admin", NoCache(app.RequireAdmin(app.HandleAdmin)))
 	mux.HandleFunc("/api/v1/preferences", NoCache(app.RequireAuth(app.HandlePreferences)))
 

@@ -171,8 +171,15 @@ func (a *App) RequireAdminAPI(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // RequireSuperAdminAPI wraps an API handler to require superadmin role.
+// Superadmin routes are LAN-only: a cloud-tunnel request gets the same 404
+// RequireLAN gives, whatever its session, so a superadmin session made on the
+// local network cannot be used through the tunnel either.
 func (a *App) RequireSuperAdminAPI(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if IsCloudRequest(r) {
+			http.NotFound(w, r)
+			return
+		}
 		token := auth.GetSessionToken(r)
 		if token == "" {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Authentication required"})

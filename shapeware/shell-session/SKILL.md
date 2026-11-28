@@ -91,11 +91,12 @@ The launcher never reads a real ClassGo database, `~/.classgo`, a repository `co
   forbidden: serving real data through this launcher (a real data folder, database, roster or `config.json`); pointing `SESSION_STATE` at a real ClassGo home; copying the e2efake binary out of the bin folder
   expires: 2027-02-28
   todo: none
-- KI-5 [open] feature:admin-login security finding, see manager
+- KI-5 [fixed] feature:admin-login superadmin access was not LAN-only on every path -> fixed: the admin login page and API answer 404 over the cloud tunnel (C-142, C-143), the switcher refuses to add an admin identity over the tunnel (C-146), and the superadmin routes answer 404 to every cloud-tunnel request, whatever the session (C-115, C-118, C-144); on the LAN nothing changes (C-145)
   retry: 0
-  cause: proven (run 2026-11-28; the details are with the manager)
+  cause: proven (run 2026-11-28; the fix wraps the admin login routes in RequireLAN, refuses the switcher's admin branch over the tunnel, and makes RequireSuperAdminAPI answer 404 when IsCloudRequest is true)
   expires: 2027-02-28
   todo: none
+  fixed-by: admin-lan-only
 - KI-6 [open] feature:sso-admin security finding, see manager
   retry: 0
   cause: proven (run 2026-11-28; the details are with the manager)

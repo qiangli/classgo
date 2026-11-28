@@ -63,6 +63,17 @@
   acceptance:
     - >-
       cg-data gates anonymous destructive --json => {"/api/v1/purge":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/purge/bulk":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/purge/preview?type=students":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/restore":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+- id: destructive-lan-only
+  status: verified
+  critical: true
+  effort: 1
+  resolves: KI-3
+  intent: Restore, purge preview, purge and bulk purge are LAN-only; every cloud-tunnel request gets 404, a signed admin's included.
+  acceptance:
+    - >-
+      cg-data gates forwarded destructive --json => {"/api/v1/purge":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/purge/bulk":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/purge/preview?type=students":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/restore":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"}}
+    - >-
+      cg-data gates admin destructive --json => {"/api/v1/purge":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/purge/bulk":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/purge/preview?type=students":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/restore":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"}}
 - id: restore
   status: verified
   critical: true
