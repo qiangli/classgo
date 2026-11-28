@@ -78,13 +78,27 @@ Six git worktrees of the lift branch (commit `f2af9d5`):
 | a four-line KI-1 fix in `internal/handlers/tracker.go` | acceptance passes (the KI-1 line turns PASS, 5 TBD), but the regression suite fails on `TestS1C_TrackerRespond_UnknownStudentName`, which pins today's behaviour |
 | the same fix plus a change to `s1c_cross_app_test.go` | failed on the file set: the test file is not a candidate file |
 
+Those two rows led to an owner decision: a fix must be able to flip its
+pinned test in the same change. The Go test files holding the cited tests or
+pinning Check-in behaviour are now candidate files, a changed test file
+needs `--spec-change`, and the SPEC-CHANGE section lists each changed test
+function. Trial on commit `f26e31f`, one work copy with the KI-1 fix in
+`tracker.go`, `TestS1C_TrackerRespond_UnknownStudentName` flipped to expect
+the 400, `respond-unknown-student` promoted to `verified`, KI-1 set to
+`fixed` with `fixed-by: respond-unknown-student`, and C-040 changed to the
+fixed reply (the copy lints clean):
+
+| Grading | Result |
+|---|---|
+| without `--spec-change` | failed fast: `test edits ride with a spec change` (s1c_cross_app_test.go), the protected spec files, `features.yaml only adds lines`; nothing built or run |
+| with `--spec-change` | passed: 126 PASS, 5 TBD, `respond-unknown-student#1` PASS, regression passes; SPEC-CHANGE lists `CONTRACT.md SKILL.md features.yaml`, the `status: tbd` to `verified` line, `assertion C-040 changed` and `test s1c_cross_app_test.go TestS1C_TrackerRespond_UnknownStudentName changed`; `VARIANT 0.1.0+shaped.b8dc8c4` |
+
 No trial left a file in its work copy (the regression suite ran on a scratch
 copy, the pinned tests on the build snapshot), and no app was left running.
-The last two rows mean that the KI-1 fix, as todo `2e4900ff3135` asks
-("then update the pinned tests"), cannot pass this grader until the owner
-lets a candidate change that test, for example by adding the pinned test
-files to `metadata.candidate-files`, or ships the test change as a spec
-change.
+
+One `test` run on this host failed 4 lines with `fork: Resource temporarily
+unavailable`: the host was near its per-user process limit because of
+processes unrelated to this surface. The rerun passed (127 PASS, 6 TBD).
 
 ## Read this before relying on it
 
