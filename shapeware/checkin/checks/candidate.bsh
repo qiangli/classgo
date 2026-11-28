@@ -15,6 +15,10 @@
 #   build-outputs    optional globs of build outputs, left out of the
 #                    comparison; a glob that matches a directory leaves out
 #                    everything under it (e.g. "node_modules")
+#   (checkin surface addition) a changed *_test.go file among the candidate
+#                    files needs --spec-change ("test edits ride with a spec
+#                    change"); with it, the SPEC-CHANGE section lists every
+#                    func Test... added, removed or changed in those files.
 #   regression       (checkin surface addition) a command the copy must pass
 #                    after acceptance, run in the copy, split on spaces and
 #                    never evaluated, e.g. "go test -count=1 ./internal/... ."
@@ -192,6 +196,14 @@ while IFS= read -r f; do
 done < <(LC_ALL=C sort -u "$tmp/files.base" "$tmp/files.copy")
 (( outside == 0 )) && ok "changes within metadata.candidate-files (${#changed[@]} files)"
 
+# Surface addition (checkin): a changed Go test file rides only with a spec
+# change, so the owner reviews every test edit (listed below by function).
+test_changed=()
+for f in "${changed[@]}"; do [[ $f == *_test.go ]] && test_changed+=("$f"); done
+if (( ${#test_changed[@]} )) && (( ! spec_change )); then
+  for f in "${test_changed[@]}"; do bad "test edits ride with a spec change" "($f changed; rerun with --spec-change)"; done
+fi
+
 # 2. This folder, as the copy carries it: unchanged, features.yaml adds only.
 # With --spec-change, the spec files may change (spec_file) and are listed.
 spec_file() { # REL: a file a spec change may change
@@ -266,6 +278,24 @@ if (( spec_change )); then
     done
   join -t $'\t' -v 2 <(assertions "$here/CONTRACT.md" | LC_ALL=C sort) <(assertions "$copy/$surface/CONTRACT.md" | LC_ALL=C sort) |
     while IFS=$'\t' read -r id _; do echo "SPEC-CHANGE assertion $id added"; done
+  # Surface addition (checkin): every top-level test function whose body
+  # differs, from "func TestX(" to the next line that starts with "func " or
+  # ends the file, in each changed Go test file.
+  testfuncs() { # FILE: "NAME<TAB>sha" per func Test...
+    [[ -f $1 ]] || return 0
+    local name
+    for name in $(awk '/^func Test[A-Za-z0-9_]*\(/ { n = $2; sub(/\(.*/, "", n); print n }' "$1" | LC_ALL=C sort -u); do
+      printf '%s\t%s\n' "$name" "$(awk -v n="$name" '/^func / { on = (index($0, "func " n "(") == 1) } on' "$1" | sum256 | cut -c1-16)"
+    done
+  }
+  for f in "${test_changed[@]}"; do
+    join -t $'\t' -a 1 -a 2 -e '' -o 0,1.2,2.2 <(testfuncs "$base/$f" | LC_ALL=C sort) <(testfuncs "$copy/$f" | LC_ALL=C sort) |
+      while IFS=$'\t' read -r name old new; do
+        if [[ -z $new ]]; then echo "SPEC-CHANGE test $f $name removed"
+        elif [[ -z $old ]]; then echo "SPEC-CHANGE test $f $name added"
+        elif [[ $old != "$new" ]]; then echo "SPEC-CHANGE test $f $name changed"; fi
+      done
+  done
 fi
 
 # 4. The variant id, over the changed implementation files only.
