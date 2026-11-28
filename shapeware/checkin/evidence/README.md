@@ -67,9 +67,24 @@ on any FAIL nothing of the copy is built or run), and after acceptance it
 runs `metadata.regression` (`go test -count=1 ./internal/... .`, `GOWORK=off`)
 on a scratch copy of the work tree. The trials are in the table below.
 
+Six git worktrees of the lift branch (commit `f2af9d5`):
+
 | Work copy | Result |
 |---|---|
-| (trials appended below) | |
+| unchanged | passed: 125 PASS, 6 TBD, regression passes, `VARIANT 0.1.0+shaped.none` |
+| a comment added to `internal/handlers/app.go` (not a candidate file) | failed on the file set; nothing built or run |
+| a line added to this folder's `CONTRACT.md` in the copy | failed on the protected file; nothing built or run |
+| the check-in greeting changed in `internal/handlers/api.go` | failed on 5 acceptance lines; regression passes |
+| a four-line KI-1 fix in `internal/handlers/tracker.go` | acceptance passes (the KI-1 line turns PASS, 5 TBD), but the regression suite fails on `TestS1C_TrackerRespond_UnknownStudentName`, which pins today's behaviour |
+| the same fix plus a change to `s1c_cross_app_test.go` | failed on the file set: the test file is not a candidate file |
+
+No trial left a file in its work copy (the regression suite ran on a scratch
+copy, the pinned tests on the build snapshot), and no app was left running.
+The last two rows mean that the KI-1 fix, as todo `2e4900ff3135` asks
+("then update the pinned tests"), cannot pass this grader until the owner
+lets a candidate change that test, for example by adding the pinned test
+files to `metadata.candidate-files`, or ships the test change as a spec
+change.
 
 ## Read this before relying on it
 
