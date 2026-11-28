@@ -94,7 +94,9 @@ behaviour; the fix promotes the feature, sets KI-1 to `fixed` with
   stray apps after the mutation run, all on synthetic temp folders; they
   were stopped by hand). The launcher now starts the app with `/bin/sh` by
   path, and every stop also ends the children of the recorded process; a
-  run then leaves no app behind. `test`, `cert`, `mutate`, `alone` and the
+  run then leaves no app behind. A mutated contract run whose stop step is
+  the mutant can leave its app running until the launcher's watchdog ends
+  it, at most 30 minutes, when the judge does not remove that run's HOME. `test`, `cert`, `mutate`, `alone` and the
   candidate trials above were all rerun on the fixed launcher.
 - `bashy dag` prints `effect cap` lines for `build` (it does not know that
   `go build` here uses only the local module cache, nor `chmod`). They are
