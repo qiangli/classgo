@@ -182,20 +182,47 @@ func SaveStudentTrackerItem(db *sql.DB, item models.TaskItem) (int64, error) {
 	return SaveTaskItem(db, item)
 }
 
-// DeleteTaskItem soft-deletes a task item with audit info.
-func DeleteTaskItem(db *sql.DB, id int, deletedBy string) error {
-	_, err := db.Exec("UPDATE task_items SET deleted = 1, deleted_at = datetime('now','localtime'), deleted_by = ? WHERE id = ?", deletedBy, id)
+// softDeleteWhere soft-deletes the live task item id when it also matches
+// the scope predicate pred (with its args), recording who deleted it. The
+// predicate is part of the UPDATE itself, so an item outside the scope is
+// never written. It reports whether a row was deleted.
+func softDeleteWhere(db *sql.DB, id int, deletedBy, pred string, args ...any) (bool, error) {
+	q := "UPDATE task_items SET deleted = 1, deleted_at = datetime('now','localtime'), deleted_by = ? WHERE id = ? AND deleted = 0 AND " + pred
+	res, err := db.Exec(q, append([]any{deletedBy, id}, args...)...)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// DeleteTrackerItem soft-deletes a center-scoped (global) task item. Its
+// only route is the LAN-only superadmin /api/v1/tracker/items/delete.
+func DeleteTrackerItem(db *sql.DB, id int, deletedBy string) error {
+	_, err := softDeleteWhere(db, id, deletedBy, "scope = ?", models.ScopeCenter)
 	return err
 }
 
-// DeleteTrackerItem soft-deletes a task item. Backward-compat wrapper.
-func DeleteTrackerItem(db *sql.DB, id int, deletedBy string) error {
-	return DeleteTaskItem(db, id, deletedBy)
+// DeleteStudentTrackerItem soft-deletes a personal-scoped task item. With
+// a non-empty ownerID only an item created by ownerID is deleted; an empty
+// ownerID (an admin caller) deletes any personal item. Center and class
+// items are never deleted here. It reports whether a row was deleted.
+func DeleteStudentTrackerItem(db *sql.DB, id int, ownerID, deletedBy string) (bool, error) {
+	if ownerID == "" {
+		return softDeleteWhere(db, id, deletedBy, "scope = ?", models.ScopePersonal)
+	}
+	return softDeleteWhere(db, id, deletedBy, "scope = ? AND created_by = ?", models.ScopePersonal, ownerID)
 }
 
-// DeleteStudentTrackerItem soft-deletes a task item. Backward-compat wrapper.
-func DeleteStudentTrackerItem(db *sql.DB, id int, deletedBy string) error {
-	return DeleteTaskItem(db, id, deletedBy)
+// RetireLibraryItem soft-deletes an unassigned personal library template
+// (personal scope, no student) once it has been assigned. With a non-empty
+// ownerID only a template created by ownerID is retired. A center-scoped
+// or assigned item is never retired here.
+func RetireLibraryItem(db *sql.DB, id int, ownerID, retiredBy string) (bool, error) {
+	if ownerID == "" {
+		return softDeleteWhere(db, id, retiredBy, "scope = ? AND COALESCE(student_id,'') = ''", models.ScopePersonal)
+	}
+	return softDeleteWhere(db, id, retiredBy, "scope = ? AND COALESCE(student_id,'') = '' AND created_by = ?", models.ScopePersonal, ownerID)
 }
 
 // --- Complete / Uncomplete ---

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -447,11 +448,19 @@ func (a *App) HandleStudentTrackerItems(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-// HandleStudentTrackerItemDelete soft-deletes a per-student ad hoc tracker item.
-// Only the owner (created_by) or admin can delete.
+// HandleStudentTrackerItemDelete soft-deletes a personal tracker item. It
+// requires a login: an admin deletes any personal item, anyone else only an
+// item they created. The scope is enforced in the UPDATE's WHERE clause;
+// center-scoped items are deleted only through the superadmin route
+// /api/v1/tracker/items/delete.
 func (a *App) HandleStudentTrackerItemDelete(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	sess := a.GetSession(r)
+	if sess == nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Authentication required"})
 		return
 	}
 	var req struct {
@@ -461,25 +470,31 @@ func (a *App) HandleStudentTrackerItemDelete(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid request"})
 		return
 	}
-	// Enforce ownership
-	sess := a.GetSession(r)
-	if sess != nil && sess.Role != "admin" {
-		var createdBy string
-		err := a.DB.QueryRow("SELECT COALESCE(created_by,'') FROM task_items WHERE id = ?", req.ID).Scan(&createdBy)
-		if err == nil && createdBy != sess.EntityID {
+	ownerID := ""
+	if sess.Role != "admin" {
+		ownerID = sess.EntityID
+		if ownerID == "" {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Only the owner can delete this item"})
 			return
 		}
 	}
-	deletedBy := "admin"
-	if sess != nil {
-		deletedBy = sess.EntityID
-		if deletedBy == "" {
-			deletedBy = sess.Username
-		}
+	deletedBy := sess.EntityID
+	if deletedBy == "" {
+		deletedBy = sess.Username
 	}
-	if err := database.DeleteStudentTrackerItem(a.DB, req.ID, deletedBy); err != nil {
+	ok, err := database.DeleteStudentTrackerItem(a.DB, req.ID, ownerID, deletedBy)
+	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Database error"})
+		return
+	}
+	if !ok {
+		var n int
+		a.DB.QueryRow("SELECT COUNT(*) FROM task_items WHERE id = ? AND deleted = 0 AND scope = ?", req.ID, models.ScopePersonal).Scan(&n)
+		if n > 0 {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Only the owner can delete this item"})
+			return
+		}
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Item not found"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -811,7 +826,9 @@ func (a *App) HandleAssignLibraryItem(w http.ResponseWriter, r *http.Request) {
 
 	// Load the source item
 	var src models.StudentTrackerItem
-	row := a.DB.QueryRow("SELECT "+database.StudentItemCols+" FROM task_items WHERE id = ? AND deleted = 0", req.ItemID)
+	// Only personal items are library sources; a center-scoped item is
+	// never read, copied or retired here.
+	row := a.DB.QueryRow("SELECT "+database.StudentItemCols+" FROM task_items WHERE id = ? AND deleted = 0 AND scope = ?", req.ItemID, models.ScopePersonal)
 	var err error
 	src, err = database.ScanStudentItemRow(row)
 	if err != nil {
@@ -821,7 +838,15 @@ func (a *App) HandleAssignLibraryItem(w http.ResponseWriter, r *http.Request) {
 
 	// Verify ownership
 	sess := a.GetSession(r)
-	if sess != nil && sess.Role != "admin" && src.CreatedBy != sess.EntityID {
+	if sess == nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Authentication required"})
+		return
+	}
+	ownerID := ""
+	if sess.Role != "admin" {
+		ownerID = sess.EntityID
+	}
+	if sess.Role != "admin" && (ownerID == "" || src.CreatedBy != ownerID) {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Only the owner can assign this item"})
 		return
 	}
@@ -847,15 +872,16 @@ func (a *App) HandleAssignLibraryItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Remove the unassigned template now that it has been assigned
+	// (the write is limited to an unassigned personal template of the same
+	// owner, so nothing else can be retired).
 	if src.StudentID == "" {
-		assignedBy := "system"
-		if sess := a.GetSession(r); sess != nil {
-			assignedBy = sess.EntityID
-			if assignedBy == "" {
-				assignedBy = sess.Username
-			}
+		assignedBy := sess.EntityID
+		if assignedBy == "" {
+			assignedBy = sess.Username
 		}
-		database.DeleteTaskItem(a.DB, src.ID, assignedBy)
+		if _, err := database.RetireLibraryItem(a.DB, src.ID, ownerID, assignedBy); err != nil {
+			log.Printf("assign library item: retire template %d: %v", src.ID, err)
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": len(req.StudentIDs)})

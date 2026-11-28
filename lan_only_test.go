@@ -469,3 +469,101 @@ func TestDataSaveKeepsDeletionState(t *testing.T) {
 		t.Errorf("save did not update the record's fields: last_name=%q", last)
 	}
 }
+
+// TestTrackerDeleteScope: deleting a personal tracker item needs a login and
+// writes only the caller's own scope; library assignment reads and retires
+// only an unassigned personal template; a center-scoped item is never
+// deleted, copied or retired outside the superadmin route.
+func TestTrackerDeleteScope(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	do := superadminHandler(t, app)
+
+	student := app.Sessions.Create("s001", "user", "student", "S001")
+	teacher := app.Sessions.Create("t001", "user", "teacher", "T001")
+	other := app.Sessions.Create("t002", "user", "teacher", "T002")
+	admin := app.Sessions.Create("pat", "admin", "", "")
+
+	center, err := database.SaveTrackerItem(app.DB, models.TrackerItem{
+		Name: "Center Task", Priority: "medium", Recurrence: "daily", Type: models.TaskTypeTodo, Active: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	personal := func(studentID, createdBy string) int64 {
+		id, err := database.SaveStudentTrackerItem(app.DB, models.StudentTrackerItem{
+			StudentID: studentID, Name: "Item", Priority: "low", Recurrence: "none",
+			CreatedBy: createdBy, OwnerType: "teacher", Type: models.TaskTypeTask, Active: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	isDeleted := func(id int64) bool {
+		var d int
+		if err := app.DB.QueryRow("SELECT deleted FROM task_items WHERE id = ?", id).Scan(&d); err != nil {
+			t.Fatal(err)
+		}
+		return d == 1
+	}
+	del := func(id int64, tok string) int {
+		return do(http.MethodPost, "/api/tracker/student-items/delete", fmt.Sprintf(`{"id":%d}`, id), tok, false).Code
+	}
+
+	mine := personal("S001", "T001")
+	if c := del(mine, ""); c != http.StatusUnauthorized || isDeleted(mine) {
+		t.Errorf("anonymous personal delete: status %d deleted %v, want 401 and kept", c, isDeleted(mine))
+	}
+	if c := del(mine, student); c != http.StatusForbidden || isDeleted(mine) {
+		t.Errorf("student deleting a teacher's item: status %d, want 403 and kept", c)
+	}
+	if c := del(mine, other); c != http.StatusForbidden || isDeleted(mine) {
+		t.Errorf("another teacher deleting the item: status %d, want 403 and kept", c)
+	}
+	for _, tok := range []string{"", student, teacher, admin} {
+		if c := del(center, tok); c == http.StatusOK || isDeleted(center) {
+			t.Errorf("center item through the personal delete route: status %d deleted %v", c, isDeleted(center))
+		}
+	}
+	if c := del(mine, teacher); c != http.StatusOK || !isDeleted(mine) {
+		t.Errorf("owner delete: status %d, want 200 and deleted", c)
+	}
+	own := personal("S001", "S001")
+	if c := del(own, student); c != http.StatusOK || !isDeleted(own) {
+		t.Errorf("student deleting their own item: status %d, want 200 and deleted", c)
+	}
+	anyItem := personal("S002", "T002")
+	if c := del(anyItem, admin); c != http.StatusOK || !isDeleted(anyItem) {
+		t.Errorf("admin deleting a personal item: status %d, want 200 and deleted", c)
+	}
+
+	assign := func(id int64, tok string) int {
+		return do(http.MethodPost, "/api/dashboard/assign-library-item", fmt.Sprintf(`{"item_id":%d,"student_ids":["S002"]}`, id), tok, false).Code
+	}
+	count := func() int {
+		var n int
+		app.DB.QueryRow("SELECT COUNT(*) FROM task_items WHERE student_id = 'S002' AND name = 'Center Task' AND deleted = 0").Scan(&n)
+		return n
+	}
+	for _, tok := range []string{teacher, admin} {
+		if c := assign(center, tok); c != http.StatusNotFound || isDeleted(center) || count() != 0 {
+			t.Errorf("assigning a center item as a library item: status %d deleted %v copies %d, want 404, kept, none", c, isDeleted(center), count())
+		}
+	}
+	lib := personal("", "T001")
+	if c := assign(lib, other); c != http.StatusForbidden || isDeleted(lib) {
+		t.Errorf("another teacher assigning the template: status %d, want 403 and kept", c)
+	}
+	if c := assign(lib, teacher); c != http.StatusOK || !isDeleted(lib) {
+		t.Errorf("owner assigning the template: status %d deleted %v, want 200 and retired", c, isDeleted(lib))
+	}
+	assigned := personal("S001", "T001")
+	if c := assign(assigned, teacher); c != http.StatusOK || isDeleted(assigned) {
+		t.Errorf("copying an assigned item: status %d deleted %v, want 200 and kept", c, isDeleted(assigned))
+	}
+	if !isDeleted(mine) || isDeleted(center) {
+		t.Error("final state: the center item must stay live")
+	}
+}
