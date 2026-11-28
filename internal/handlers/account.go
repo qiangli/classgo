@@ -194,23 +194,25 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		username := strings.ToLower(req.EntityID)
-		// The same lockout as /api/login, keyed on the account (the
-		// lower-cased entity id); unknown ids count as failures too.
-		if a.limitLogin(w, username, clientIP) {
+		// The same lockout as /api/login (userLimiterKey): a known
+		// account's budget is shared whether it is reached by email
+		// there or by id here; unknown ids count as failures too.
+		limiterKey := userLimiterKey(a.canonicalAccountID(req.EntityID), req.EntityID)
+		if a.limitLogin(w, limiterKey, clientIP) {
 			return
 		}
 		user, err := users.Get(a.DB, username)
 		if err != nil || user == nil {
-			a.recordLoginFailure(username, clientIP)
+			a.recordLoginFailure(limiterKey, clientIP)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		if err := users.VerifyPassword(user, req.Password); err != nil {
-			a.recordLoginFailure(username, clientIP)
+			a.recordLoginFailure(limiterKey, clientIP)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
-		a.recordLoginSuccess(username, clientIP)
+		a.recordLoginSuccess(limiterKey, clientIP)
 		userType := a.detectUserType(req.EntityID)
 		displayName := user.Nickname
 		if displayName == "" {

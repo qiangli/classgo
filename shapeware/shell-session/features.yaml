@@ -55,7 +55,7 @@
   status: verified
   critical: true
   effort: 2
-  intent: Five failed logins for one email from one address lock that email for that address for 15 minutes, with 429 and Retry-After, also for first-time setup; other emails stay open.
+  intent: Five failed logins for one account from one address lock that account for that address for 15 minutes, with 429 and Retry-After, also for first-time setup; other accounts stay open.
   acceptance:
     - session request POST /api/login '{"email":"nora.quinn@example.test","password":"wrong-2"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
     - session request POST /api/login '{"email":"nora.quinn@example.test","password":"wrong-3"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
@@ -191,17 +191,17 @@
     - session request POST /api/account/switch 'not json' --jar n1 => 400 application/json / {"error":"Invalid request","ok":false}
     - session request POST /api/account/add '{"type":"guest"}' --jar n1 => 200 application/json / {"index":2,"ok":true,"redirect":"/kiosk"}
     - session request GET /login --jar n1 => 302 text/html / -> /kiosk
-    - session request POST /api/account/add '{"type":"user","entity_id":"S013","password":"pw-nora-1"}' --jar n1 => 200 application/json / {"index":0,"ok":true,"redirect":"/home"}
-    - session request POST /api/account/add '{"type":"user","entity_id":"S013","password":"wrong-1"}' --jar n1 => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/account/add '{"type":"admin","username":"{OWNER}","password":"{PASS}"}' --jar n1 => 200 application/json / {"index":1,"ok":true,"redirect":"/admin"}
+    - session request POST /api/account/add '{"type":"user","entity_id":"T01","password":"wrong-1"}' --jar n1 => 401 application/json / {"error":"Invalid credentials","ok":false}
     - session request POST /api/account/add '{"type":"user"}' --jar n1 => 400 application/json / {"error":"ID and password required","ok":false}
     - session request POST /api/account/add '{"type":"admin"}' --jar n1 => 400 application/json / {"error":"Username and password required","ok":false}
     - session request POST /api/account/add '{"type":"admin","username":"mallory","password":"{PASS}"}' --jar n1 => 403 application/json / {"error":"Not authorized as administrator","ok":false}
     - session request POST /api/account/add '{"type":"admin","username":"{OWNER}","password":"wrong-password-2"}' --jar n1 => 401 application/json / {"error":"Invalid credentials","ok":false}
     - session request POST /api/account/add '{"type":"root"}' --jar n1 => 400 application/json / {"error":"Invalid type, must be 'admin', 'user', or 'guest'","ok":false}
-    - session request GET /api/account/list --jar n1 => 200 application/json / {"active_index":0,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"},{"display_name":"{OWNER}","entity_id":"","is_super_admin":true,"role":"admin","user_type":"","username":"{OWNER}"},{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
+    - session request GET /api/account/list --jar n1 => 200 application/json / {"active_index":1,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"},{"display_name":"{OWNER}","entity_id":"","is_super_admin":true,"role":"admin","user_type":"","username":"{OWNER}"},{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
     - session request POST /api/account/remove '{"index":9}' --jar n1 => 400 application/json / {"error":"identity index 9 out of range (have 3)","ok":false}
     - session request POST /api/account/remove 'not json' --jar n1 => 400 application/json / {"error":"Invalid request","ok":false}
-    - session request POST /api/account/remove '{"index":1}' --jar n1 => 200 application/json / {"active_index":0,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"},{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
+    - session request POST /api/account/remove '{"index":1}' --jar n1 => 200 application/json / {"active_index":1,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"},{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
     - session request POST /api/account/remove '{"index":0}' --jar n1 => 200 application/json / {"active_index":0,"identities":[{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
     - session request POST /api/account/remove '{"index":0}' --jar n1 => 200 application/json / set-cookie classgo_session=; Path=/; Max-Age=0; HttpOnly / {"ok":true,"redirect":"/login"}
     - session request GET /api/account/list --jar n1 => 401 application/json / {"error":"Not authenticated","ok":false}
@@ -221,6 +221,8 @@
     - session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-6"}' --jar m1 => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
     - session request POST /api/account/add '{"type":"admin","username":"pat","password":"{PASS}"}' --jar m1 => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
     - session gotest . TestAccountAdd_RateLimitLocksOutAfterFailures => PASS TestAccountAdd_RateLimitLocksOutAfterFailures
+    - session request POST /api/account/add '{"type":"user","entity_id":"S013","password":"pw-nora-1"}' --jar m1 => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
+    - session gotest . TestUserLockoutSharedAcrossLoginAndAccountAdd => PASS TestUserLockoutSharedAcrossLoginAndAccountAdd
 - id: sso-user
   status: verified
   critical: true

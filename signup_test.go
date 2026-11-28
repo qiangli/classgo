@@ -696,3 +696,59 @@ func jsonInt(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
 }
+
+// TestUserLockoutSharedAcrossLoginAndAccountAdd: /api/login and the
+// switcher's user add spend one lockout budget per account, keyed on the
+// account's entity id: failures by email at /api/login lock the account for
+// an add by id (in any case), and failures by id lock /api/login by email. A
+// caller whose email or id resolves to no account has a separate budget and
+// never locks a known account.
+func TestUserLockoutSharedAcrossLoginAndAccountAdd(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+
+	signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"mypassword"}`)
+	signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"gracepass"}`)
+	token := app.Sessions.Create("p010", "user", "parent", "P010")
+	add := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/account/add", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(&http.Cookie{Name: "classgo_session", Value: token})
+		w := httptest.NewRecorder()
+		app.HandleAccountAdd(w, req)
+		return w
+	}
+
+	// Henry (S011): five failed logins by email lock the add by id.
+	for i := 0; i < 5; i++ {
+		if w := signupJSON(app, `{"action":"login","email":"Henry@Example.com","password":"wrongpass"}`); w.Code != http.StatusUnauthorized {
+			t.Fatalf("login attempt %d: expected 401, got %d", i+1, w.Code)
+		}
+	}
+	if w := add(`{"type":"user","entity_id":"s011","password":"mypassword"}`); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("add by id after 5 login failures: expected 429, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// Grace (S010): five failed adds by id lock the login by email.
+	for i := 0; i < 5; i++ {
+		if w := add(`{"type":"user","entity_id":"S010","password":"wrongpass"}`); w.Code != http.StatusUnauthorized {
+			t.Fatalf("add attempt %d: expected 401, got %d", i+1, w.Code)
+		}
+	}
+	if w := signupJSON(app, `{"action":"login","email":"grace@example.com","password":"gracepass"}`); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("login after 5 add failures: expected 429, got %d", w.Code)
+	}
+
+	// Unresolved emails and ids have their own budget.
+	for i := 0; i < 6; i++ {
+		signupJSON(app, `{"action":"login","email":"nobody@nowhere.test","password":"x"}`)
+		add(`{"type":"user","entity_id":"S999","password":"x"}`)
+	}
+	if w := signupJSON(app, `{"action":"login","email":"nobody@nowhere.test","password":"x"}`); w.Code != http.StatusTooManyRequests {
+		t.Errorf("unknown email after 6 failures: expected 429, got %d", w.Code)
+	}
+	signupJSON(app, `{"action":"signup","first_name":"Ivy","last_name":"Park","email":"ivy@example.com","password":"ivypass1"}`)
+	if w := signupJSON(app, `{"action":"login","email":"ivy@example.com","password":"ivypass1"}`); w.Code != http.StatusOK {
+		t.Errorf("a known account untouched by the unresolved failures: expected 200, got %d", w.Code)
+	}
+}

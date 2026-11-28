@@ -1,13 +1,13 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "e21aeeebfe88650d9b434b809c49e7181b05902f6515520cf0238541862a66ba",
+  "contract_sha256": "3751318ad01826cb3691698fb5d9950b2e1bada8baa9572856beeec0e9f8311a",
   "candidate": {
     "name": "session",
-    "digest": "sha256:78f09fd66c3385bd9736fd7493ca68b80fc6e4a1ae6d06b92779642353d749a3"
+    "digest": "sha256:21aa4a3ad1de6af7b2ca907d43a50005a6f7e341dcc820c1459f50ebb604d0d7"
   },
   "reference": {
     "name": "session",
-    "digest": "sha256:78f09fd66c3385bd9736fd7493ca68b80fc6e4a1ae6d06b92779642353d749a3"
+    "digest": "sha256:21aa4a3ad1de6af7b2ca907d43a50005a6f7e341dcc820c1459f50ebb604d0d7"
   },
   "environment": {
     "os": "darwin",
@@ -184,7 +184,9 @@
         "C-162": "PASS",
         "C-163": "PASS",
         "C-164": "PASS",
-        "C-165": "PASS"
+        "C-165": "PASS",
+        "C-166": "PASS",
+        "C-167": "PASS"
       },
       {
         "C-001": "PASS",
@@ -351,7 +353,9 @@
         "C-162": "PASS",
         "C-163": "PASS",
         "C-164": "PASS",
-        "C-165": "PASS"
+        "C-165": "PASS",
+        "C-166": "PASS",
+        "C-167": "PASS"
       },
       {
         "C-001": "PASS",
@@ -518,7 +522,9 @@
         "C-162": "PASS",
         "C-163": "PASS",
         "C-164": "PASS",
-        "C-165": "PASS"
+        "C-165": "PASS",
+        "C-166": "PASS",
+        "C-167": "PASS"
       }
     ]
   },
@@ -1348,6 +1354,20 @@
     },
     {
       "layer": "cli",
+      "name": "C-166",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "C-167",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
       "name": "C-108",
       "status": "PASS",
       "detail": "ok",
@@ -1683,6 +1703,6 @@
       "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T20:42:00Z",
-  "seal": "7096755c38c63ae6076a6d1230de885899290f64bf2f9112cae23497cf76dbde"
+  "timestamp": "2026-11-28T21:00:35Z",
+  "seal": "e69675703ad3fc0e182c7c86c1094946cb251394439e683d9cd5e275c9ede30e"
 }

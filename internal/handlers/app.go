@@ -484,17 +484,14 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		email := strings.ToLower(strings.TrimSpace(req.Email))
-		// Pre-resolution lockout check — symmetric with the login path
-		// so a setup-endpoint probe can't bypass the limiter that the
-		// login endpoint enforces.
-		if a.LoginLimiter != nil {
-			if retryAfter := a.LoginLimiter.Check(email, clientIP); retryAfter > 0 {
-				w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
-				writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
-				return
-			}
-		}
+		// The same lockout key as the login path (userLimiterKey), checked
+		// before any differing answer, so a setup-endpoint probe can't
+		// bypass the limiter that the login endpoint enforces.
 		entityID, name, ambiguous := a.resolveLoginEntityByEmail(email)
+		limiterKey := userLimiterKey(entityID, email)
+		if a.limitLogin(w, limiterKey, clientIP) {
+			return
+		}
 		// Both "unknown email" and "ambiguous email" return the same
 		// generic rejection. Distinct messages would let an attacker
 		// probe the setup endpoint to enumerate which emails are on
@@ -503,7 +500,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		// same lockout the login endpoint uses.
 		if ambiguous || entityID == "" {
 			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(email, clientIP)
+				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account setup is not available for this email. Please contact your administrator."})
 			return
@@ -528,7 +525,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		// isn't wired.
 		a.ProvisionUser(email, name, "user")
 		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordSuccess(email, clientIP)
+			a.LoginLimiter.RecordSuccess(limiterKey, clientIP)
 		}
 		log.Printf("User setup + login: %s (%s, %s)", name, username, userType)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": PrefixPath(r, "/profile")})
@@ -543,24 +540,22 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		email := strings.ToLower(strings.TrimSpace(req.Email))
-		// Per-email + per-IP lockout. Checked BEFORE the credential
-		// lookup so a locked-out caller can't probe whether an email
-		// exists by timing the response.
-		if a.LoginLimiter != nil {
-			if retryAfter := a.LoginLimiter.Check(email, clientIP); retryAfter > 0 {
-				w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
-				writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
-				return
-			}
-		}
+		// Per-account + per-IP lockout, keyed like the switcher's user
+		// add (userLimiterKey) so the two share one budget per account.
+		// Checked BEFORE any credential check or differing answer, so a
+		// locked-out caller learns nothing about the email.
 		entityID, displayName, ambiguous := a.resolveLoginEntityByEmail(email)
+		limiterKey := userLimiterKey(entityID, email)
+		if a.limitLogin(w, limiterKey, clientIP) {
+			return
+		}
 		if ambiguous {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is associated with more than one account. Please contact your administrator."})
 			return
 		}
 		if entityID == "" {
 			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(email, clientIP)
+				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
 			}
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
@@ -569,20 +564,20 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		user, err := users.Get(a.DB, username)
 		if err != nil || user == nil {
 			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(email, clientIP)
+				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
 			}
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		if err := users.VerifyPassword(user, req.Password); err != nil {
 			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(email, clientIP)
+				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
 			}
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordSuccess(email, clientIP)
+			a.LoginLimiter.RecordSuccess(limiterKey, clientIP)
 		}
 		userType := a.detectUserType(entityID)
 		if user.Nickname != "" {
@@ -674,7 +669,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		a.addOrCreateSession(r, w, id)
 		a.ProvisionUser(email, name, "user")
 		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordSuccess(email, clientIP)
+			a.LoginLimiter.RecordSuccess(userLimiterKey(entityID, email), clientIP)
 		}
 		log.Printf("User signup: %s (%s, %s)", name, username, userType)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": PrefixPath(r, "/profile")})
@@ -854,6 +849,40 @@ func (a *App) detectUserType(entityID string) string {
 		err := a.DB.QueryRow(fmt.Sprintf("SELECT id FROM %s WHERE id = ?", tbl.name), entityID).Scan(&id)
 		if err == nil {
 			return tbl.typ
+		}
+	}
+	return ""
+}
+
+// userLimiterKey is the LoginLimiter key of a user credential check, shared
+// by /api/login (login and first-time setup) and the switcher's user add so
+// they spend one budget per account: "user:" and the lower-cased entity id for
+// a known account, whichever form the caller typed. A caller whose email or id
+// resolves to no single account gets a separate fallback key,
+// "unresolved:" and the lower-cased email or id.
+func userLimiterKey(entityID, typed string) string {
+	if id := strings.ToLower(strings.TrimSpace(entityID)); id != "" {
+		return "user:" + id
+	}
+	return "unresolved:" + strings.ToLower(strings.TrimSpace(typed))
+}
+
+// canonicalAccountID maps an entity id typed in any case to the known
+// account's id: the local credential row (users are keyed on the lower-cased
+// entity id) or a student, parent or teacher with that id. It returns "" when
+// no account has that id.
+func (a *App) canonicalAccountID(typed string) string {
+	id := strings.TrimSpace(typed)
+	if id == "" {
+		return ""
+	}
+	if u, err := users.Get(a.DB, strings.ToLower(id)); err == nil && u != nil {
+		return u.Username
+	}
+	for _, tbl := range []string{"students", "parents", "teachers"} {
+		var found string
+		if a.DB.QueryRow(fmt.Sprintf("SELECT id FROM %s WHERE LOWER(id) = LOWER(?)", tbl), id).Scan(&found) == nil {
+			return found
 		}
 	}
 	return ""
