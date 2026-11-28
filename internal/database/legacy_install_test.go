@@ -443,11 +443,11 @@ func captureLog(t *testing.T, fn func()) string {
 	return buf.String()
 }
 
-// recoveredLines lists the "Recovered ..." lines of a log.
+// recoveredLines lists the "Recovered ..." and "Skipped ..." lines of a log.
 func recoveredLines(logged string) []string {
 	var out []string
 	for _, line := range strings.Split(logged, "\n") {
-		if strings.HasPrefix(line, "Recovered ") {
+		if strings.HasPrefix(line, "Recovered ") || strings.HasPrefix(line, "Skipped ") {
 			out = append(out, line)
 		}
 	}
@@ -485,7 +485,8 @@ func tableDump(t *testing.T, db *sql.DB, table string) []string {
 }
 
 // bootTwice runs the production boot order (MigrateDB, then SeedSampleData)
-// twice and returns the "Recovered ..." log lines of each boot.
+// twice and returns the "Recovered ..." and "Skipped ..." log lines of each
+// boot.
 func bootTwice(t *testing.T, db *sql.DB) (first, second []string) {
 	t.Helper()
 	for run := 1; run <= 2; run++ {
@@ -504,48 +505,69 @@ func bootTwice(t *testing.T, db *sql.DB) (first, second []string) {
 	return first, second
 }
 
+// buggyUpgradedDB makes the state a build before the copy fix left: the
+// current schema and the sample items (as a first boot makes them), student
+// S001, the legacy rows that boot did not copy, and responses: two legacy ones
+// and two made since (#3 names sample item 1, the same id as legacy
+// tracker_items #1). extra statements run after that.
+func buggyUpgradedDB(t *testing.T, extra ...string) *sql.DB {
+	t.Helper()
+	db, err := database.OpenDB(filepath.Join(t.TempDir(), "classgo.db"))
+	if err != nil {
+		t.Fatalf("OpenDB: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+	captureLog(t, func() {
+		if err := database.MigrateDB(db); err != nil {
+			t.Fatalf("buggy-state MigrateDB: %v", err)
+		}
+		database.SeedSampleData(db)
+	})
+	stmts := []string{
+		`INSERT INTO students (id, first_name, last_name, grade, active) VALUES ('S001', 'Student', 'One', '10', 1)`,
+		`INSERT INTO tracker_items (id, name, notes, end_date, requires_signoff, active, deleted, created_at) VALUES
+			(1, 'Legacy Global Check', 'Daily check', '2026-02-28', 1, 1, 0, '2026-01-15 08:00:00'),
+			(2, 'Retired Legacy Check', 'Old check', NULL, 0, 0, 0, '2026-01-16 08:00:00')`,
+		`INSERT INTO student_tracker_items (id, student_id, name, end_date, created_by, requires_signoff, active, deleted, created_at) VALUES
+			(1, 'S001', 'Legacy Adhoc Homework', '2026-02-15', 'T01', 1, 1, 0, '2026-01-20 08:00:00')`,
+		`INSERT INTO tracker_responses (id, student_id, student_name, item_type, item_id, item_name, status, notes, response_date, attendance_id, responded_at, responded_by, due_date, is_late) VALUES
+			(1, 'S001', 'Student One', 'global', 1, 'Legacy Global Check', 'done', 'ok', '2026-02-01', 1, '2026-02-01 11:00:00', NULL, NULL, 0),
+			(2, 'S001', 'Student One', 'personal', 1, 'Legacy Adhoc Homework', 'not_done', 'retry', '2026-02-01', 1, '2026-02-01 11:00:00', NULL, NULL, 0),
+			(3, 'S001', 'Student One', 'global', 1, 'Weighted GPA Update', 'done', 'since upgrade', '2026-03-02', NULL, '2026-03-02 10:00:00', NULL, NULL, 0),
+			(4, 'S001', 'Student One', 'personal', 22, 'Algebra Chapter 5 Homework', 'done', 'late', '2026-03-11', NULL, '2026-03-11 10:00:00', 'T01', '2026-03-10', 1)`,
+	}
+	for _, stmt := range append(stmts, extra...) {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("buggy-state statement %q: %v", stmt, err)
+		}
+	}
+	return db
+}
+
+// The three legacy items of buggyUpgradedDB as they must be recovered.
+var wantRecoveredItems = []string{
+	"student_tracker_items #1 -> #34 scope 3 student S001 type todo name Legacy Adhoc Homework",
+	"tracker_items #1 -> #32 scope 1 student - type todo name Legacy Global Check",
+	"tracker_items #2 -> #33 scope 1 student - type task name Retired Legacy Check",
+}
+
+func joined(lines []string) string { return strings.Join(lines, "\n") }
+
 // TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered checks the recovery of
 // the legacy tracker items of an install that a build before the copy fix had
 // already upgraded (KI-3): task_items holds the sample items and responses
 // made since, the legacy rows are still in tracker_items and
 // student_tracker_items. The next boot appends each legacy item once, with its
 // own active state, logs how many, changes no existing task_items row and no
-// response; the boot after adds nothing. A new install and an install the
-// fixed copy step upgraded recover nothing.
+// response; the boot after adds nothing. It runs only on that signature (no
+// task_items row has a legacy marker), so a new install, an install the copy
+// step upgraded, a partly marked install and a recovered install whose item
+// was deleted are left alone; it skips a per-student item of an unknown
+// student, waits while students is empty, and never stops a start for a
+// task_items without the marker columns.
 func TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered(t *testing.T) {
 	t.Run("BuggyUpgradedInstall", func(t *testing.T) {
-		db, err := database.OpenDB(filepath.Join(t.TempDir(), "classgo.db"))
-		if err != nil {
-			t.Fatalf("OpenDB: %v", err)
-		}
-		defer db.Close()
-
-		// The state the buggy build left: the current schema and the sample
-		// items (as a first boot makes them), then the legacy rows that boot
-		// did not copy, and responses: two legacy ones and two made since
-		// (#3 names sample item 1, the same id as legacy tracker_items #1).
-		captureLog(t, func() {
-			if err := database.MigrateDB(db); err != nil {
-				t.Fatalf("buggy-state MigrateDB: %v", err)
-			}
-			database.SeedSampleData(db)
-		})
-		for _, stmt := range []string{
-			`INSERT INTO tracker_items (id, name, notes, end_date, requires_signoff, active, deleted, created_at) VALUES
-				(1, 'Legacy Global Check', 'Daily check', '2026-02-28', 1, 1, 0, '2026-01-15 08:00:00'),
-				(2, 'Retired Legacy Check', 'Old check', NULL, 0, 0, 0, '2026-01-16 08:00:00')`,
-			`INSERT INTO student_tracker_items (id, student_id, name, end_date, created_by, requires_signoff, active, deleted, created_at) VALUES
-				(1, 'S001', 'Legacy Adhoc Homework', '2026-02-15', 'T01', 1, 1, 0, '2026-01-20 08:00:00')`,
-			`INSERT INTO tracker_responses (id, student_id, student_name, item_type, item_id, item_name, status, notes, response_date, attendance_id, responded_at, responded_by, due_date, is_late) VALUES
-				(1, 'S001', 'Student One', 'global', 1, 'Legacy Global Check', 'done', 'ok', '2026-02-01', 1, '2026-02-01 11:00:00', NULL, NULL, 0),
-				(2, 'S001', 'Student One', 'personal', 1, 'Legacy Adhoc Homework', 'not_done', 'retry', '2026-02-01', 1, '2026-02-01 11:00:00', NULL, NULL, 0),
-				(3, 'S001', 'Student One', 'global', 1, 'Weighted GPA Update', 'done', 'since upgrade', '2026-03-02', NULL, '2026-03-02 10:00:00', NULL, NULL, 0),
-				(4, 'S001', 'Student One', 'personal', 22, 'Algebra Chapter 5 Homework', 'done', 'late', '2026-03-11', NULL, '2026-03-11 10:00:00', 'T01', '2026-03-10', 1)`,
-		} {
-			if _, err := db.Exec(stmt); err != nil {
-				t.Fatalf("buggy-state statement: %v", err)
-			}
-		}
+		db := buggyUpgradedDB(t)
 		itemsBefore := tableDump(t, db, "task_items")
 		responsesBefore := tableDump(t, db, "tracker_responses")
 		if len(itemsBefore) != 31 {
@@ -554,13 +576,8 @@ func TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered(t *testing.T) {
 
 		first, second := bootTwice(t, db)
 
-		wantItems := []string{
-			"student_tracker_items #1 -> #34 scope 3 student S001 type todo name Legacy Adhoc Homework",
-			"tracker_items #1 -> #32 scope 1 student - type todo name Legacy Global Check",
-			"tracker_items #2 -> #33 scope 1 student - type task name Retired Legacy Check",
-		}
-		if got := legacyTaskItemRows(t, db); strings.Join(got, "\n") != strings.Join(wantItems, "\n") {
-			t.Errorf("legacy task_items =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantItems, "\n"))
+		if got := legacyTaskItemRows(t, db); joined(got) != joined(wantRecoveredItems) {
+			t.Errorf("legacy task_items =\n%s\nwant\n%s", joined(got), joined(wantRecoveredItems))
 		}
 		// Each recovered item keeps its legacy active state (owner default).
 		for _, c := range []struct {
@@ -575,17 +592,17 @@ func TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered(t *testing.T) {
 		}
 		// No existing task_items row changed, and no response was copied,
 		// relinked or changed.
-		if got := tableDump(t, db, "task_items"); len(got) < 31 || strings.Join(got[:31], "\n") != strings.Join(itemsBefore, "\n") {
+		if got := tableDump(t, db, "task_items"); len(got) < 31 || joined(got[:31]) != joined(itemsBefore) {
 			t.Errorf("the 31 sample task_items changed during recovery")
 		}
-		if got := tableDump(t, db, "tracker_responses"); strings.Join(got, "\n") != strings.Join(responsesBefore, "\n") {
-			t.Errorf("tracker_responses changed during recovery:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(responsesBefore, "\n"))
+		if got := tableDump(t, db, "tracker_responses"); joined(got) != joined(responsesBefore) {
+			t.Errorf("tracker_responses changed during recovery:\n%s\nwant\n%s", joined(got), joined(responsesBefore))
 		}
 		var total int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM task_items`).Scan(&total); err != nil || total != 34 {
 			t.Errorf("task_items count = %d (err=%v), want 34 (31 sample items + 3 recovered)", total, err)
 		}
-		if want := []string{"Recovered 3 legacy tracker item(s) into task_items"}; strings.Join(first, "\n") != strings.Join(want, "\n") {
+		if want := []string{"Recovered 3 legacy tracker item(s) into task_items"}; joined(first) != joined(want) {
 			t.Errorf("boot 1 log = %q, want %q", first, want)
 		}
 		if len(second) != 0 {
@@ -616,5 +633,137 @@ func TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered(t *testing.T) {
 			t.Errorf("install upgraded by the copy step logged a recovery: %q, %q", first, second)
 		}
 		assertLegacyItemsCarried(t, db, "after two boots")
+	})
+
+	// Review point 1: a task_items that lacks the marker columns (a drifted
+	// install) must not stop the start; recovery logs one line and skips.
+	t.Run("TaskItemsWithoutMarkerColumns", func(t *testing.T) {
+		db := openLegacyTrackerDB(t,
+			`CREATE TABLE task_items (
+				id INTEGER PRIMARY KEY AUTOINCREMENT, scope INTEGER NOT NULL DEFAULT 1, schedule_id TEXT, student_id TEXT,
+				type TEXT NOT NULL DEFAULT 'task', name TEXT NOT NULL, notes TEXT, start_date TEXT, end_date TEXT,
+				priority TEXT NOT NULL DEFAULT 'medium', recurrence TEXT NOT NULL DEFAULT 'daily', category TEXT, criteria TEXT,
+				group_id TEXT, group_order INTEGER, created_by TEXT NOT NULL DEFAULT 'admin', owner_type TEXT NOT NULL DEFAULT 'admin',
+				completed INTEGER NOT NULL DEFAULT 0, completed_at TEXT, completed_by TEXT, active INTEGER NOT NULL DEFAULT 1,
+				deleted INTEGER NOT NULL DEFAULT 0, deleted_at DATETIME, deleted_by TEXT,
+				created_at DATETIME DEFAULT (datetime('now','localtime')), updated_at DATETIME DEFAULT (datetime('now','localtime')))`,
+			`INSERT INTO task_items (id, name) VALUES (1, 'Item Made Since')`,
+		)
+		var logs []string
+		for run := 1; run <= 2; run++ {
+			logged := captureLog(t, func() {
+				if err := database.MigrateDB(db); err != nil {
+					t.Fatalf("boot %d MigrateDB on a task_items without legacy columns: %v", run, err)
+				}
+			})
+			for _, line := range strings.Split(logged, "\n") {
+				if strings.Contains(line, "recovery skipped") {
+					logs = append(logs, line)
+				}
+			}
+		}
+		want := "Legacy tracker item recovery skipped: task_items has no legacy_table/legacy_id column"
+		if len(logs) != 2 || logs[0] != want {
+			t.Errorf("skip log = %q, want one %q per start", logs, want)
+		}
+	})
+
+	// Review points 2 and 3: the step runs only when no task_items row has a
+	// legacy marker. A row with only half a marker (legacy_id NULL) counts as
+	// marked, so its legacy item is not appended a second time, and a legacy
+	// row added after a correct upgrade is not picked up on every start.
+	t.Run("PartlyMarkedInstallIsLeftAlone", func(t *testing.T) {
+		db := openLegacyTrackerDB(t)
+		bootTwice(t, db)
+		for _, stmt := range []string{
+			`UPDATE task_items SET legacy_id = NULL WHERE legacy_table = 'tracker_items'`,
+			`UPDATE task_items SET legacy_table = NULL WHERE legacy_table = 'student_tracker_items'`,
+			`INSERT INTO tracker_items (id, name, requires_signoff, active, deleted) VALUES (2, 'Late Legacy Row', 0, 1, 0)`,
+		} {
+			if _, err := db.Exec(stmt); err != nil {
+				t.Fatalf("%s: %v", stmt, err)
+			}
+		}
+		before := tableDump(t, db, "task_items")
+		first, second := bootTwice(t, db)
+		if len(first) != 0 || len(second) != 0 {
+			t.Errorf("a partly marked install logged a recovery: %q, %q", first, second)
+		}
+		if got := tableDump(t, db, "task_items"); joined(got) != joined(before) {
+			t.Errorf("task_items of a partly marked install changed:\n%s\nwant\n%s", joined(got), joined(before))
+		}
+	})
+
+	// Review point 4: a recovered item an admin hard-deleted stays deleted
+	// after a restart.
+	t.Run("HardDeletedRecoveredItemStaysDeleted", func(t *testing.T) {
+		db := buggyUpgradedDB(t)
+		bootTwice(t, db)
+		if _, err := db.Exec(`DELETE FROM task_items WHERE legacy_table = 'tracker_items' AND legacy_id = 1`); err != nil {
+			t.Fatalf("hard delete: %v", err)
+		}
+		first, second := bootTwice(t, db)
+		if len(first) != 0 || len(second) != 0 {
+			t.Errorf("restart after a hard delete logged a recovery: %q, %q", first, second)
+		}
+		want := []string{wantRecoveredItems[0], wantRecoveredItems[2]}
+		if got := legacyTaskItemRows(t, db); joined(got) != joined(want) {
+			t.Errorf("legacy task_items after hard delete and restart =\n%s\nwant\n%s", joined(got), joined(want))
+		}
+	})
+
+	// Review point 5: a per-student legacy item whose student is not in
+	// students is skipped and counted; one of an inactive student is kept.
+	t.Run("UnknownStudentItemSkipped", func(t *testing.T) {
+		db := buggyUpgradedDB(t,
+			`INSERT INTO students (id, first_name, last_name, grade, active) VALUES ('S002', 'Student', 'Two', '10', 0)`,
+			`INSERT INTO student_tracker_items (id, student_id, name, requires_signoff, active, deleted) VALUES
+				(2, 'S999', 'Orphan Homework', 1, 1, 0),
+				(3, 'S002', 'Inactive Student Homework', 0, 1, 0)`,
+		)
+		first, second := bootTwice(t, db)
+		want := []string{
+			wantRecoveredItems[0],
+			"student_tracker_items #3 -> #35 scope 3 student S002 type task name Inactive Student Homework",
+			wantRecoveredItems[1], wantRecoveredItems[2],
+		}
+		if got := legacyTaskItemRows(t, db); joined(got) != joined(want) {
+			t.Errorf("legacy task_items =\n%s\nwant\n%s", joined(got), joined(want))
+		}
+		wantLog := []string{
+			"Recovered 4 legacy tracker item(s) into task_items",
+			"Skipped 1 legacy student tracker item(s) whose student is not in students",
+		}
+		if joined(first) != joined(wantLog) || len(second) != 0 {
+			t.Errorf("logs = %q then %q, want %q then none", first, second, wantLog)
+		}
+	})
+
+	// The safety of point 5: with legacy per-student items and no student at
+	// all yet (as during --rebuild-db, before the spreadsheet import), the
+	// step waits instead of skipping every per-student item for good.
+	t.Run("DeferredWhileStudentsEmpty", func(t *testing.T) {
+		db := buggyUpgradedDB(t, `DELETE FROM students`)
+		logged := captureLog(t, func() {
+			if err := database.MigrateDB(db); err != nil {
+				t.Fatalf("MigrateDB: %v", err)
+			}
+		})
+		if !strings.Contains(logged, "Legacy tracker item recovery deferred") || strings.Contains(logged, "Recovered ") {
+			t.Errorf("log with no students = %q, want the deferral line and no recovery", logged)
+		}
+		if got := legacyTaskItemRows(t, db); len(got) != 0 {
+			t.Errorf("recovered with no students: %q", got)
+		}
+		if _, err := db.Exec(`INSERT INTO students (id, first_name, last_name, grade, active) VALUES ('S001', 'Student', 'One', '10', 1)`); err != nil {
+			t.Fatalf("insert student: %v", err)
+		}
+		first, _ := bootTwice(t, db)
+		if got := legacyTaskItemRows(t, db); joined(got) != joined(wantRecoveredItems) {
+			t.Errorf("legacy task_items after the students arrive =\n%s\nwant\n%s", joined(got), joined(wantRecoveredItems))
+		}
+		if want := []string{"Recovered 3 legacy tracker item(s) into task_items"}; joined(first) != joined(want) {
+			t.Errorf("log after the students arrive = %q, want %q", first, want)
+		}
 	})
 }
