@@ -274,3 +274,45 @@ func TestInitHomeDir_WritesOwnerOnly(t *testing.T) {
 		}
 	}
 }
+
+// TestRestrictStoragePerms_SkipsAncestorsOfWorkingDir: when the working
+// directory is inside the database's directory (cwd /srv/classgo/app, DB
+// in /srv/classgo), that directory's mode is left alone, also when the
+// two paths reach it through different symlinked parents.
+func TestRestrictStoragePerms_SkipsAncestorsOfWorkingDir(t *testing.T) {
+	for _, resolveCwd := range []bool{false, true} {
+		name := "same-path"
+		if resolveCwd {
+			name = "cwd-via-resolved-path"
+		}
+		t.Run(name, func(t *testing.T) {
+			withUmask022(t)
+			captureLog(t)
+			dbDir := filepath.Join(t.TempDir(), "classgo")
+			app := filepath.Join(dbDir, "app")
+			if err := os.MkdirAll(app, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			os.Chmod(dbDir, 0o755)
+			cwd := app
+			if resolveCwd {
+				r, err := filepath.EvalSymlinks(app)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cwd = r
+			}
+			t.Chdir(cwd)
+			dbPath := filepath.Join(dbDir, "classgo.db")
+			writeFileMode(t, dbPath, 0o644)
+
+			restrictStoragePerms(models.Config{DataDir: dbDir, DBPath: dbPath}, "", "")
+			if m := modeOf(t, dbDir); m != 0o755 {
+				t.Errorf("ancestor of the working directory changed to %04o", m)
+			}
+			if m := modeOf(t, dbPath); m != 0o640 {
+				t.Errorf("db mode %04o, want 0640", m)
+			}
+		})
+	}
+}

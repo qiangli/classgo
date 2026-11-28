@@ -21,7 +21,9 @@ import (
 //
 // Directories considered: the data directory, the database's directory
 // and the classgo home (when the loaded config.json lives there), but never
-// the process working directory. Files: an existing database and its -wal,
+// the process working directory or any directory that contains it
+// (compared as absolute paths with symlinks resolved), e.g. a database in
+// /srv/classgo while running from /srv/classgo/app. Files: an existing database and its -wal,
 // -shm and -journal files, and the loaded config.json. "", ":memory:" and
 // "file:" database paths are skipped, as in database.OpenDB.
 //
@@ -36,7 +38,7 @@ func restrictStoragePerms(cfg models.Config, configPath, homeDir string) {
 	}
 	cwd := ""
 	if wd, err := os.Getwd(); err == nil {
-		cwd = absClean(wd)
+		cwd = resolved(wd)
 	}
 	fileDB := database.IsFileDB(cfg.DBPath)
 
@@ -56,7 +58,7 @@ func restrictStoragePerms(cfg models.Config, configPath, homeDir string) {
 			continue
 		}
 		dir = absClean(dir)
-		if seen[dir] || dir == cwd {
+		if seen[dir] || containsDir(resolved(dir), cwd) {
 			continue
 		}
 		seen[dir] = true
@@ -93,6 +95,31 @@ func restrictStoragePerms(cfg models.Config, configPath, homeDir string) {
 	if len(changed) > 0 {
 		log.Printf("Removed other users' access: %s", strings.Join(changed, ", "))
 	}
+}
+
+// resolved returns p as an absolute path with symlinks resolved, or just
+// absolute and cleaned if it cannot be resolved.
+func resolved(p string) string {
+	abs := absClean(p)
+	if r, err := filepath.EvalSymlinks(abs); err == nil {
+		return r
+	}
+	return abs
+}
+
+// containsDir reports whether dir is target or one of its ancestors.
+func containsDir(dir, target string) bool {
+	if dir == "" || target == "" {
+		return false
+	}
+	if dir == target {
+		return true
+	}
+	prefix := dir
+	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
+		prefix += string(filepath.Separator)
+	}
+	return strings.HasPrefix(target, prefix)
 }
 
 func absClean(p string) string {
