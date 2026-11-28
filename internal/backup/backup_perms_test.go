@@ -3,14 +3,17 @@
 package backup_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"database/sql"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"classgo/internal/backup"
 	"classgo/internal/database"
@@ -110,5 +113,55 @@ func TestBackupRun_TightensExistingOpenDirAndLogsOnce(t *testing.T) {
 	}
 	if n := strings.Count(buf.String(), "restricted backup directory"); n != 1 {
 		t.Errorf("permission notice logged %d times, want 1; log:\n%s", n, buf.String())
+	}
+}
+
+// TestBackupRun_DoesNotWriteThroughPlantedSymlink: a symlink sitting at the
+// backup's (predictable) file name must be replaced, never written through.
+func TestBackupRun_DoesNotWriteThroughPlantedSymlink(t *testing.T) {
+	withUmask022(t)
+	tmp := t.TempDir()
+	dbs := openMigrated(t, tmp)
+	backupDir := filepath.Join(tmp, "backups")
+	if err := os.Mkdir(backupDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(tmp, "precious.db")
+	const original = "do not overwrite"
+	if err := os.WriteFile(target, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Cover the names of the next few seconds.
+	now := time.Now()
+	for i := 0; i < 4; i++ {
+		name := fmt.Sprintf("backup-%s.zip", now.Add(time.Duration(i)*time.Second).Format("2006-01-02_150405"))
+		if err := os.Symlink(target, filepath.Join(backupDir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	zipPath, err := backup.Run(backupDir, dbs)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != original {
+		t.Fatalf("symlink target was overwritten (%d bytes)", len(got))
+	}
+	info, err := os.Lstat(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+		t.Errorf("backup at %s: mode %v, want a regular 0600 file", zipPath, info.Mode())
+	}
+	if _, err := zip.OpenReader(zipPath); err != nil {
+		t.Errorf("backup is not a readable zip: %v", err)
+	}
+	// No temp files left behind.
+	entries, _ := os.ReadDir(backupDir)
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".tmp") {
+			t.Errorf("temp file left behind: %s", e.Name())
+		}
 	}
 }

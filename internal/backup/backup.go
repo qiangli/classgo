@@ -2,9 +2,12 @@ package backup
 
 import (
 	"archive/zip"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/csv"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -84,27 +87,46 @@ func isBackupName(name string) bool {
 // The ZIP is saved to backupDir with a timestamped filename.
 // Returns the path to the created backup file.
 func Run(backupDir string, databases map[string]*sql.DB) (string, error) {
+	path, _, _, err := writeBackup(backupDir, databases)
+	return path, err
+}
+
+// writeBackup writes the backup ZIP and returns its path with the SHA-256
+// and size of the bytes it wrote (hashed while writing, not re-read).
+//
+// The ZIP is written to a new temp file in backupDir (os.CreateTemp:
+// O_CREATE|O_EXCL, mode 0600), synced, closed and then renamed onto the
+// final name. The final name is predictable, so it is never opened for
+// writing: if something already sits there (a file or a symlink), the
+// rename replaces that entry itself and never writes through it.
+func writeBackup(backupDir string, databases map[string]*sql.DB) (string, string, int64, error) {
 	if err := ensurePrivateDir(backupDir); err != nil {
-		return "", fmt.Errorf("create backup dir: %w", err)
+		return "", "", 0, fmt.Errorf("create backup dir: %w", err)
 	}
 
 	timestamp := time.Now().Format("2006-01-02_150405")
 	filename := fmt.Sprintf("backup-%s.zip", timestamp)
 	zipPath := filepath.Join(backupDir, filename)
 
-	f, err := os.OpenFile(zipPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, backupFileMode)
+	tmp, err := os.CreateTemp(backupDir, ".backup-*.zip.tmp")
 	if err != nil {
-		return "", fmt.Errorf("create backup file: %w", err)
+		return "", "", 0, fmt.Errorf("create backup file: %w", err)
 	}
-	defer f.Close()
-	// OpenFile only applies the mode when it creates the file; make sure a
-	// pre-existing file of the same name ends up owner-only too.
-	if err := f.Chmod(backupFileMode); err != nil {
-		return "", fmt.Errorf("set backup file mode: %w", err)
+	tmpName := tmp.Name()
+	committed := false
+	defer func() {
+		if !committed {
+			tmp.Close()
+			os.Remove(tmpName)
+		}
+	}()
+	if err := tmp.Chmod(backupFileMode); err != nil {
+		return "", "", 0, fmt.Errorf("set backup file mode: %w", err)
 	}
 
-	zw := zip.NewWriter(f)
-	defer zw.Close()
+	h := sha256.New()
+	cw := &countingWriter{w: io.MultiWriter(tmp, h)}
+	zw := zip.NewWriter(cw)
 
 	totalTables := 0
 	totalRows := 0
@@ -127,8 +149,33 @@ func Run(backupDir string, databases map[string]*sql.DB) (string, error) {
 		}
 	}
 
+	if err := zw.Close(); err != nil {
+		return "", "", 0, fmt.Errorf("finish backup zip: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return "", "", 0, fmt.Errorf("sync backup file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return "", "", 0, fmt.Errorf("close backup file: %w", err)
+	}
+	if err := os.Rename(tmpName, zipPath); err != nil {
+		return "", "", 0, fmt.Errorf("place backup file: %w", err)
+	}
+	committed = true
+
 	log.Printf("Backup: %s (%d tables, %d rows)", filename, totalTables, totalRows)
-	return zipPath, nil
+	return zipPath, hex.EncodeToString(h.Sum(nil)), cw.n, nil
+}
+
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
 }
 
 // RunOnShutdown creates a backup tagged as a shutdown backup.
