@@ -140,7 +140,7 @@ ${CONFORM:-"$BASHY" conform} cert --contract CONTRACT.md --reference-cmd "$ref" 
 ```
 
 ### mutate
-Mutation-test the contract against the built reference, a fresh HOME per run, loopback only. Each mutant is one contract run (the app starts twice per run); `SHARDS=N SHARD=K` runs one shard, and four shards run side by side.
+Mutation-test the contract against the built reference, a fresh HOME per run, loopback only. Each mutant is one contract run (the app starts twice per run, about 10 seconds). `SHARDS=N SHARD=K` runs one shard, with a judge that knows `--shards` (a standalone conform build passed as `CONFORM`; the conform 0.1.1 inside the host's bashy does not, so the recorded run is one process).
 Effects: read, write, exec, net
 Band: none
 
