@@ -1,13 +1,15 @@
 package backup
 
-import "os"
+import (
+	"os"
+
+	"classgo/internal/fsperm"
+)
 
 // SetOwnershipCheck replaces the "owned by the current user" test for the
 // duration of a test; the returned func restores it.
 func SetOwnershipCheck(f func(os.FileInfo) bool) func() {
-	old := isOwnedByCurrentUser
-	isOwnedByCurrentUser = f
-	return func() { isOwnedByCurrentUser = old }
+	return fsperm.SetOwnershipCheck(f)
 }
 
 // SetHooks installs the after-write and after-verify hooks for a test.

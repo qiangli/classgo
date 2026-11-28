@@ -165,8 +165,8 @@ func loadConfig() models.Config {
 
 // initHomeDir creates the ClassGo home directory with sensible defaults on first run.
 func initHomeDir(homeDir string, cfg *models.Config) {
-	os.MkdirAll(homeDir, 0755)
-	os.MkdirAll(filepath.Join(homeDir, "data"), 0755)
+	os.MkdirAll(homeDir, 0o700)
+	os.MkdirAll(filepath.Join(homeDir, "data"), 0o700)
 
 	// Create default config with current user as superadmin
 	username := ""
@@ -191,7 +191,7 @@ func initHomeDir(homeDir string, cfg *models.Config) {
 	data, err := json.MarshalIndent(defaultCfg, "", "  ")
 	if err == nil {
 		configPath := filepath.Join(homeDir, "config.json")
-		os.WriteFile(configPath, data, 0644)
+		os.WriteFile(configPath, data, 0o600) // owner-only: may hold the SSO secret
 		loadedConfigPath = configPath
 		log.Printf("Created default config: %s", configPath)
 	}
@@ -244,8 +244,10 @@ func autoRestoreIfEmpty(db *sql.DB, backupDir, manifestPath string) (string, int
 func main() {
 	cfg := loadConfig()
 
-	// Ensure data directory exists
-	os.MkdirAll(cfg.DataDir, 0755)
+	// Ensure the data directory exists, and remove other users' access to
+	// the database, its directory and config.json before it is opened.
+	os.MkdirAll(cfg.DataDir, 0o700)
+	restrictStoragePerms(cfg, loadedConfigPath, defaultHomeDir())
 
 	db, err := database.OpenDB(cfg.DBPath)
 	if err != nil {

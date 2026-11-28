@@ -72,6 +72,26 @@ on shutdown, as `backup-YYYY-MM-DD_HHMMSS.zip` in the backup directory
   a symlink or is owned by another user, ClassGo treats it as shared: it
   leaves its permissions alone and logs one warning that backups there may
   be readable by others.
+* **Database, data folder and config.json.** `classgo.db` holds the
+  `users` table and `config.json` may hold the outpost SSO secret, so other
+  accounts are kept out of them. What ClassGo creates is owner-only: a new
+  database is `0600` (SQLite gives its `-journal`, `-wal` and `-shm` files
+  the same mode), new folders are `0700`, and `config.json` is written
+  `0600` whenever ClassGo writes it. For what already exists, ClassGo
+  removes only world access at startup, before the database is opened, and
+  keeps group access: an operator who shares the data folder or the
+  database with a group on purpose keeps that sharing, including a
+  folder's setgid bit. This covers the database's folder, the data folder
+  (`--data-dir`) and `~/.classgo` (when it holds the loaded `config.json`),
+  the database and its side files, and the loaded `config.json`. The
+  working directory, and any folder that contains it, is never changed, even
+  when `--db` is a relative path, and in-memory or `file:` database paths
+  are skipped. Upgraded installs
+  see one log line, `Removed other users' access: ...`, on the first start
+  that changes anything, and none afterwards. Spreadsheet files are left as
+  they are. A folder that is a symlink or is owned by another user is
+  treated as shared: it and the files in it are left alone, with one
+  warning per start.
 * **Manifest.** Every backup ClassGo writes is recorded in
   `backup-manifest.json` (file name, size, SHA-256, time), kept next to
   `classgo.db` with mode `0600`. Each update re-reads the manifest just
@@ -90,10 +110,21 @@ on shutdown, as `backup-YYYY-MM-DD_HHMMSS.zip` in the backup directory
 ### Known limits
 
 * **Windows permissions.** ClassGo does not inspect or tighten Windows ACLs;
-  the Unix-style `0700`/`0600` modes do not apply there. Set the backup
-  folder's ACL (and the folder holding `classgo.db` and the manifest) so
-  only the account ClassGo runs as, such as its service account, can read
-  it.
+  the Unix-style `0700`/`0600` modes do not apply there. Set the ACLs of
+  the backup folder and of the folders holding `classgo.db`, the manifest
+  and `config.json` so only the account ClassGo runs as, such as its
+  service account, can read them.
+* **Permission changes that are not made.** ClassGo changes a mode
+  through the open file, so an owned file or folder whose mode prevents a
+  read-only open (for example a `0222` file) is left unchanged. At startup
+  a folder in that state is reported with a log line; a file is skipped
+  without one. On Linux, when the owning account is not a member of the
+  file's or folder's group and has no extra privileges, the kernel may
+  clear the setgid bit when ClassGo removes world access; set the group
+  so the ClassGo account is a member to keep it. A device node or FIFO put
+  in place of the database or a backup file after ClassGo checks it is
+  opened (without waiting) before its type is checked through the open
+  file; it is then left unchanged.
 * **Large backups.** Automatic restore reads at most 512 MiB. A valid
   backup larger than 512 MiB is skipped with a log line and must be
   restored manually, as below.
