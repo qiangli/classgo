@@ -77,8 +77,8 @@ teacher attendance row and the import-log marker come from
   import_log, recreates the schema and imports from the spreadsheet before
   serving HTTP. The marker in import_log distinguishes rebuilding from a
   normal startup import. Student and teacher attendance survive.
-- The HTTP restore action reverses a soft delete. Backup archive creation,
-  restore-on-startup and restore engine behavior are covered by
+- The HTTP restore action reverses a soft delete. Backup archive creation
+  and the database backup restore engine are covered by
   [data-backup-restore](../data-backup-restore/CONTRACT.md).
 
 ## Commands
