@@ -42,7 +42,7 @@ if [ -n "$top" ] && [ "$top" != "$PWD" ] && [ -f "$top/shapeware/index.bsh" ]; t
 else
   impl=$PWD/.shapeware/src
   [ -d "$impl/.git" ] || git clone -q "${REPO:-https://github.com/qiangli/classgo.git}" "$impl"
-  git -C "$impl" checkout -q --detach 1dd60641b46b27c3f2defeb2208873aee65da0b0
+  git -C "$impl" checkout -q --detach 6faaea5421699df49ae8b524465d2f649c460794
 fi
 printf '%s\n' "$impl" > .shapeware/impl
 printf 'implementation: %s\n' "$impl"
@@ -144,7 +144,7 @@ ${CONFORM:-"$BASHY" conform} cert --contract CONTRACT.md --reference-cmd "$ref" 
 ```
 
 ### mutate
-Mutation-test the contract against the built reference, a fresh HOME per run, loopback only. Size: 256 mutants at one contract run each (124 assertions; each run starts the app twice and runs 23 pinned go tests), well over an hour in one process; `SHARDS=N SHARD=K` runs one shard, and four shards run side by side in about 27 minutes.
+Mutation-test the contract against the built reference, a fresh HOME per run, loopback only. Size: 258 mutants at one contract run each (125 assertions; each run starts the app twice and runs 18 pinned go tests), well over an hour in one process; `SHARDS=N SHARD=K` runs one shard, and four shards run side by side in about 27 minutes.
 Effects: read, write, exec, net
 Band: none
 
