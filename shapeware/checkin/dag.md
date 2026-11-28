@@ -49,7 +49,7 @@ printf 'implementation: %s\n' "$impl"
 ```
 
 ### build
-Compile ClassGo from the resolved implementation (or the work copy named by `IMPL`) into the bin folder, compile its root test package once (outside any Go workspace, `GOWORK=off`) into the bin folder's Go build cache (so the pinned go tests need no network and no first-run compile), and write the `checkin` launcher beside the binary.
+Compile ClassGo from the resolved implementation (or the work copy named by `IMPL`) into the bin folder, snapshot the implementation into the bin folder (`src/`, without `.git` and `.shapeware`; the pinned go tests run there, so nothing they write lands in the implementation), compile the snapshot's root test package once (outside any Go workspace, `GOWORK=off`) into the bin folder's Go build cache (so the pinned go tests need no network and no first-run compile), and write the `checkin` launcher beside the binary.
 Effects: read, write, exec
 Band: unmeasured
 
@@ -63,20 +63,22 @@ quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 export GOWORK=off
 modcache=$(cd "$impl" && go env GOMODCACHE)
 (cd "$impl" && go build -o "$bin/classgo-checkin" .)
-(cd "$impl" && GOCACHE="$bin/gocache" GOFLAGS=-mod=readonly GOPROXY=off GOMODCACHE="$modcache" go test -count=1 -run '^$' . >/dev/null)
-printf '#!/bin/sh\nLAUNCHER_IMPL=%s LAUNCHER_APP=%s GOCACHE=%s GOMODCACHE=%s GOFLAGS=-mod=readonly GOPROXY=off GOWORK=off exec /bin/sh %s "$@"\n' \
-  "$(quote "$impl")" "$(quote "$bin/classgo-checkin")" "$(quote "$bin/gocache")" "$(quote "$modcache")" "$(quote "$PWD/scripts/launcher.sh")" > "$bin/checkin"
+rm -rf "$bin/src" && mkdir -p "$bin/src"
+(cd "$impl" && tar -cf - --exclude=.git --exclude=.shapeware .) | (cd "$bin/src" && tar -xf -)
+(cd "$bin/src" && GOCACHE="$bin/gocache" GOFLAGS=-mod=readonly GOPROXY=off GOMODCACHE="$modcache" go test -count=1 -run '^$' . >/dev/null)
+printf '#!/bin/sh\nLAUNCHER_IMPL=%s LAUNCHER_APP=%s LAUNCHER_TESTSRC=%s GOCACHE=%s GOMODCACHE=%s GOFLAGS=-mod=readonly GOPROXY=off GOWORK=off exec /bin/sh %s "$@"\n' \
+  "$(quote "$impl")" "$(quote "$bin/classgo-checkin")" "$(quote "$bin/src")" "$(quote "$bin/gocache")" "$(quote "$modcache")" "$(quote "$PWD/scripts/launcher.sh")" > "$bin/checkin"
 chmod +x "$bin/checkin"
 printf 'build: ok (%s)\n' "$(go version | cut -d' ' -f3)"
 ```
 
 ### test
-Run the acceptance checks against the built implementation. Only PASS, FAIL and TBD lines count; exit 1 on any FAIL. The checks start and stop their own app in a scratch HOME, on loopback.
+Run the acceptance checks against the built implementation, then the launcher's `gotest` refusal cases (`checks/gotest-refusals.bsh`). Only PASS, FAIL and TBD lines count; exit 1 on any FAIL. The checks start and stop their own app in a scratch HOME, on loopback.
 Effects: read, write, exec, net
 Band: none
 
 ```bash
-"$BASHY" --bashsharp ./checks/acceptance.bsh
+"$BASHY" --bashsharp ./checks/acceptance.bsh && "$BASHY" --bashsharp ./checks/gotest-refusals.bsh
 ```
 
 ### install

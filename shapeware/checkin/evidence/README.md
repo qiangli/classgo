@@ -24,10 +24,10 @@ The digest `cert.json` records for the reference is that of the launcher the
 | Target | Result | Wall |
 |---|---|---|
 | `check` | `conform spec check`: no finding; `shapeware/index.bsh check`: PASS for `checkin` and `reports-weekly-summary` | under 1 s |
-| `test` | 118 PASS, 6 TBD (the lines of `respond-unknown-student`, `respond-class-item`, `one-open-checkin`, `shared-first-name` that state the fixed behaviour), no FAIL | not timed |
+| `test` | 118 PASS and 6 TBD from the acceptance lines (the TBD are the lines of `respond-unknown-student`, `respond-class-item`, `one-open-checkin`, `shared-first-name` that state the fixed behaviour), then 9 PASS from `checks/gotest-refusals.bsh`; no FAIL | not timed |
 | `cert` | PASS: 124 of 124 assertions in each of 3 runs, fresh HOME and TMPDIR per run, none noisy (`cert.json`) | 68 s |
-| `mutate` | 256 mutants in 4 shards run side by side, strength 64/64 in each: every mutant killed (`mutate.K-of-4.log`); no app left running afterwards | 1622 s |
-| `alone` | the mechanical half only, from a local mirror: source (a clone at the reference commit), build, test all ok (118 PASS, 6 TBD) | not timed |
+| `mutate` | 256 mutants in 4 shards run side by side, strength 64/64 in each: every mutant killed (`mutate.K-of-4.log`); no app left running afterwards | 1756 s |
+| `alone` | the mechanical half only, from a local mirror: source (a clone at the reference commit), build, test all ok (127 PASS, 6 TBD) | not timed |
 | repository `make test` | all 8 packages ok, 555 tests passed, none failed; the route golden `e2e/golden/route-matrix.json` is unchanged | not timed |
 
 ## The known issues, as observed
@@ -96,6 +96,11 @@ on a scratch copy of the work tree. The trials are in the table below.
   the repository's own tests write a `config.json` in the repository root
   (ClassGo todo e4db3c2e). The one such file in the lift worktree was a test
   artefact and was removed before the trials.
+- The launcher's `gotest` takes one package (`.` or a clean `./path`) and
+  one name (`^Test[A-Za-z0-9_]+$`), refuses anything else with exit 2, and
+  needs exactly one `--- PASS: NAME` line. It runs the tests in a snapshot of
+  the implementation made by `build`: before that change the cited tests ran
+  in the implementation itself and left a test-written `config.json` there.
 - A mutated contract run whose stop step is the mutant can leave its app
   running until the launcher's watchdog ends it, at most 30 minutes, when the
   judge does not remove that run's HOME.

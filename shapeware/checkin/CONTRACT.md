@@ -75,7 +75,7 @@ Parents have no feature in this app.
 
   `JSON-BODY`, when given, is sent as is with `Content-Type: application/json`. `--cloud` adds the header `X-Forwarded-Prefix: /cloud`, which is how the app tells a request that came through the cloud tunnel (C-071 to C-081). It exits 0 whatever the status code. Without a running app it prints `error: the app is not running (start it with: checkin serve)` with exit 1 (C-121).
 - **`checkin stop`** stops this user's app and prints `stopped`, or `not running` when there was none, and exits 0 either way; the state folder is kept (C-100, C-118, C-119).
-- **`checkin gotest PKG NAME`** runs ClassGo's own go test `NAME` in package `PKG` of the implementation and prints exactly `PASS NAME` with exit 0, or `FAIL NAME` with exit 1 (shapeware spec §6).
+- **`checkin gotest PKG NAME`** runs ClassGo's own go test `NAME` in package `PKG` of the implementation (`go test -count=1 -v -run '^NAME$' PKG`) and prints exactly `PASS NAME` with exit 0 when the run passes and reports exactly one `--- PASS: NAME` line and no other test result, or `FAIL NAME` with exit 1 (shapeware spec §6). `PKG` is `.` or a clean `./path` (no `...` pattern, no `..` or `.` segment); `NAME` matches `^Test[A-Za-z0-9_]+$`. Anything else prints `error: gotest takes one package, . or ./path (got: PKG)` or `error: gotest takes one top-level test name, Test[A-Za-z0-9_]+ (got: NAME)` with exit 2 and runs nothing; the spec lint admits no such line as an assertion, so `checks/gotest-refusals.bsh` checks these refusals.
 - A command line that names no known form prints the usage text, starting `usage: checkin`, with exit 2 (C-123, C-124).
 
 ## Output rules

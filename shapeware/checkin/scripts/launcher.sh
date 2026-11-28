@@ -208,15 +208,32 @@ stop)
 gotest)
   [ $# -eq 3 ] || { echo "usage: gotest PKG NAME" >&2; exit 2; }
   pkg=$2 name=$3
-  case $name in
-    Test*) ;;
-    *) echo "FAIL $name"; exit 1 ;;
+  # PKG: "." or a clean ./path of the implementation (letters, digits, "_",
+  # "-", "." inside names); never a pattern ("..."), never "..", no empty or
+  # "." segment after the first. NAME: one top-level test, ^Test[A-Za-z0-9_]+$.
+  # Anything else is refused with exit 2 and runs nothing.
+  ok_pkg=false
+  case $pkg in
+    .) ok_pkg=true ;;
+    ./*)
+      rest=${pkg#./}
+      if printf '%s\n' "$rest" | grep -Eq '^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$'; then
+        case /$rest/ in */../* | *...* | */./*) ;; *) ok_pkg=true ;; esac
+      fi
+      ;;
   esac
-  # -v so a run that matched no test ("no tests to run", exit 0) is a FAIL:
-  # the named test itself must report "--- PASS: NAME".
-  log=$(cd "$impl" && go test -count=1 -v -run "^${name}\$" "$pkg" 2>&1)
+  [ $ok_pkg = true ] || { echo "error: gotest takes one package, . or ./path (got: $pkg)" >&2; exit 2; }
+  printf '%s\n' "$name" | grep -Eq '^Test[A-Za-z0-9_]+$' || { echo "error: gotest takes one top-level test name, Test[A-Za-z0-9_]+ (got: $name)" >&2; exit 2; }
+  # The tests run in the snapshot of the implementation the build step made
+  # (LAUNCHER_TESTSRC), so files they write (ClassGo's tests write a
+  # config.json) never land in the implementation. -v so a run that matched
+  # no test is a FAIL: exactly one "--- PASS: NAME" line must be reported.
+  src=${LAUNCHER_TESTSRC:?LAUNCHER_TESTSRC is not set (run the build step)}
+  log=$(cd "$src" && go test -count=1 -v -run "^${name}\$" "$pkg" 2>&1)
   rc=$?
-  if [ $rc -eq 0 ] && printf '%s\n' "$log" | grep -q "^--- PASS: ${name} "; then
+  passes=$(printf '%s\n' "$log" | grep -c "^--- PASS: ${name} ")
+  others=$(printf '%s\n' "$log" | grep -E '^--- (PASS|FAIL|SKIP): ' | grep -vc "^--- PASS: ${name} ")
+  if [ $rc -eq 0 ] && [ "$passes" -eq 1 ] && [ "$others" -eq 0 ]; then
     echo "PASS $name"
     exit 0
   fi
