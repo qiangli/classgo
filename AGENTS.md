@@ -244,6 +244,8 @@ Integration tests using `httptest` with isolated temp databases. `setupTest(t)` 
 
 Playwright tests in `e2e/` use page objects (`e2e/pages/`). Setup: `make test-e2e-setup` (installs npm deps + Chromium). The test suite auto-starts a Go server with a temp DB via `e2e/global-setup.ts`.
 
+Admin specs run against a **sandbox admin** by default: with no `CLASSGO_TEST_ADMIN_USER`/`PASS` set, global setup builds `bin/classgo-e2e` with `-tags e2efake` and logs in as the user running the suite with a random per-run password (`internal/auth/fake_e2e.go`). The OS is never asked and no real account is used. Normal and release builds never include that authenticator (`TestNormalBuildUsesOSAuthenticator`); the e2efake binary logs a warning at startup and must never be deployed. Set `CLASSGO_E2E_FAKE_ADMIN=0` to skip the admin specs instead. Live testing with real people goes through shaping: fix the issue as a shaped change, or file an issue that feeds back into the build.
+
 ## Release
 
 GitHub Actions triggers on `v*` tags. Release workflow cross-compiles Go only — does NOT build frontend. Frontend must be pre-built before tagging.

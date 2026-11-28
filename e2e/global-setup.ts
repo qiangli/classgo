@@ -1,5 +1,7 @@
 import path from 'path';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { randomBytes } from 'crypto';
+import { userInfo } from 'os';
 import { buildServer, startServer, waitForReady } from './helpers/server.js';
 import { adminLogin } from './helpers/api.js';
 
@@ -23,8 +25,23 @@ async function globalSetup() {
   // Load .env from project root, then ~/.env as fallback
   loadEnvFile(path.resolve(__dirname, '..', '.env'));
   loadEnvFile(path.join(process.env.HOME || '', '.env'));
-  console.log('Building server...');
-  buildServer();
+  // Admin tests run against a sandbox admin unless real credentials are given.
+  // The suite builds its server with -tags e2efake and logs in as the user
+  // running it with a fresh random password that exists only for this run
+  // (internal/auth/fake_e2e.go). No real account or password is used.
+  // CLASSGO_E2E_FAKE_ADMIN=0 turns this off (admin tests then skip).
+  let fakeAdmin = false;
+  if (!process.env.CLASSGO_TEST_ADMIN_USER && !process.env.CLASSGO_TEST_ADMIN_PASS &&
+      process.env.CLASSGO_E2E_FAKE_ADMIN !== '0') {
+    const pass = randomBytes(24).toString('hex');
+    process.env.CLASSGO_E2E_FAKE_ADMIN_PASS = pass;
+    process.env.CLASSGO_TEST_ADMIN_USER = userInfo().username;
+    process.env.CLASSGO_TEST_ADMIN_PASS = pass;
+    fakeAdmin = true;
+  }
+
+  console.log(fakeAdmin ? 'Building server (sandbox admin, -tags e2efake)...' : 'Building server...');
+  buildServer(fakeAdmin);
 
   console.log('Starting test server on port 9090...');
   const state = startServer(9090, 'data/csv.example');
@@ -37,7 +54,8 @@ async function globalSetup() {
   const user = process.env.CLASSGO_TEST_ADMIN_USER;
   const pass = process.env.CLASSGO_TEST_ADMIN_PASS;
   if (user && pass) {
-    console.log('Authenticating as admin...');
+    console.log(fakeAdmin ? 'Authenticating as the sandbox admin...' : 'Authenticating as admin...');
+    mkdirSync(path.join(__dirname, '.auth'), { recursive: true });
     const cookie = await adminLogin(user, pass);
     if (cookie) {
       const storageState = {
