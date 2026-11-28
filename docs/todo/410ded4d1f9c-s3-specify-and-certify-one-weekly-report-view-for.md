@@ -3,9 +3,10 @@ id: 410ded4d1f9c
 kind: feature
 title: S3 Specify and certify one weekly report view for Bashy
 seq: 4
-status: doing
+status: assigned
 priority: p1
 created: 2026-11-26T20:47:00.698349Z
+weave: 9
 assignee: claude-fable5.2
 sprint: 733
 sprint_id: 3c30ec91-67f6-5b4d-822d-32181b401eba
