@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -426,5 +427,194 @@ func TestLegacyInstall_TrackerResponsesKeptThroughUpgrade(t *testing.T) {
 		if got := legacyTaskItemRows(t, db); strings.Join(got, "\n") != strings.Join(wantLegacyTaskItems, "\n") {
 			t.Errorf("legacy task_items =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantLegacyTaskItems, "\n"))
 		}
+	})
+}
+
+// captureLog runs fn with the standard logger writing into a buffer, and
+// returns what it logged.
+func captureLog(t *testing.T, fn func()) string {
+	t.Helper()
+	var buf bytes.Buffer
+	prev, flags := log.Writer(), log.Flags()
+	log.SetOutput(&buf)
+	log.SetFlags(0)
+	defer func() { log.SetOutput(prev); log.SetFlags(flags) }()
+	fn()
+	return buf.String()
+}
+
+// recoveredLines lists the "Recovered ..." lines of a log.
+func recoveredLines(logged string) []string {
+	var out []string
+	for _, line := range strings.Split(logged, "\n") {
+		if strings.HasPrefix(line, "Recovered ") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// tableDump lists every row of a table, every column, ordered by id.
+func tableDump(t *testing.T, db *sql.DB, table string) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT * FROM ` + table + ` ORDER BY id`)
+	if err != nil {
+		t.Fatalf("query %s: %v", table, err)
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		t.Fatalf("columns of %s: %v", table, err)
+	}
+	var out []string
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			t.Fatalf("scan %s: %v", table, err)
+		}
+		out = append(out, fmt.Sprintf("%v", vals))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("%s rows: %v", table, err)
+	}
+	return out
+}
+
+// bootTwice runs the production boot order (MigrateDB, then SeedSampleData)
+// twice and returns the "Recovered ..." log lines of each boot.
+func bootTwice(t *testing.T, db *sql.DB) (first, second []string) {
+	t.Helper()
+	for run := 1; run <= 2; run++ {
+		logged := captureLog(t, func() {
+			if err := database.MigrateDB(db); err != nil {
+				t.Fatalf("boot %d MigrateDB: %v", run, err)
+			}
+			database.SeedSampleData(db)
+		})
+		if run == 1 {
+			first = recoveredLines(logged)
+		} else {
+			second = recoveredLines(logged)
+		}
+	}
+	return first, second
+}
+
+// TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered checks the recovery of
+// the legacy tracker items of an install that a build before the copy fix had
+// already upgraded (KI-3): task_items holds the sample items and responses
+// made since, the legacy rows are still in tracker_items and
+// student_tracker_items. The next boot appends each legacy item once, with its
+// own active state, logs how many, changes no existing task_items row and no
+// response; the boot after adds nothing. A new install and an install the
+// fixed copy step upgraded recover nothing.
+func TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered(t *testing.T) {
+	t.Run("BuggyUpgradedInstall", func(t *testing.T) {
+		db, err := database.OpenDB(filepath.Join(t.TempDir(), "classgo.db"))
+		if err != nil {
+			t.Fatalf("OpenDB: %v", err)
+		}
+		defer db.Close()
+
+		// The state the buggy build left: the current schema and the sample
+		// items (as a first boot makes them), then the legacy rows that boot
+		// did not copy, and responses: two legacy ones and two made since
+		// (#3 names sample item 1, the same id as legacy tracker_items #1).
+		captureLog(t, func() {
+			if err := database.MigrateDB(db); err != nil {
+				t.Fatalf("buggy-state MigrateDB: %v", err)
+			}
+			database.SeedSampleData(db)
+		})
+		for _, stmt := range []string{
+			`INSERT INTO tracker_items (id, name, notes, end_date, requires_signoff, active, deleted, created_at) VALUES
+				(1, 'Legacy Global Check', 'Daily check', '2026-02-28', 1, 1, 0, '2026-01-15 08:00:00'),
+				(2, 'Retired Legacy Check', 'Old check', NULL, 0, 0, 0, '2026-01-16 08:00:00')`,
+			`INSERT INTO student_tracker_items (id, student_id, name, end_date, created_by, requires_signoff, active, deleted, created_at) VALUES
+				(1, 'S001', 'Legacy Adhoc Homework', '2026-02-15', 'T01', 1, 1, 0, '2026-01-20 08:00:00')`,
+			`INSERT INTO tracker_responses (id, student_id, student_name, item_type, item_id, item_name, status, notes, response_date, attendance_id, responded_at, responded_by, due_date, is_late) VALUES
+				(1, 'S001', 'Student One', 'global', 1, 'Legacy Global Check', 'done', 'ok', '2026-02-01', 1, '2026-02-01 11:00:00', NULL, NULL, 0),
+				(2, 'S001', 'Student One', 'personal', 1, 'Legacy Adhoc Homework', 'not_done', 'retry', '2026-02-01', 1, '2026-02-01 11:00:00', NULL, NULL, 0),
+				(3, 'S001', 'Student One', 'global', 1, 'Weighted GPA Update', 'done', 'since upgrade', '2026-03-02', NULL, '2026-03-02 10:00:00', NULL, NULL, 0),
+				(4, 'S001', 'Student One', 'personal', 22, 'Algebra Chapter 5 Homework', 'done', 'late', '2026-03-11', NULL, '2026-03-11 10:00:00', 'T01', '2026-03-10', 1)`,
+		} {
+			if _, err := db.Exec(stmt); err != nil {
+				t.Fatalf("buggy-state statement: %v", err)
+			}
+		}
+		itemsBefore := tableDump(t, db, "task_items")
+		responsesBefore := tableDump(t, db, "tracker_responses")
+		if len(itemsBefore) != 31 {
+			t.Fatalf("buggy state: task_items = %d rows, want the 31 sample items", len(itemsBefore))
+		}
+
+		first, second := bootTwice(t, db)
+
+		wantItems := []string{
+			"student_tracker_items #1 -> #34 scope 3 student S001 type todo name Legacy Adhoc Homework",
+			"tracker_items #1 -> #32 scope 1 student - type todo name Legacy Global Check",
+			"tracker_items #2 -> #33 scope 1 student - type task name Retired Legacy Check",
+		}
+		if got := legacyTaskItemRows(t, db); strings.Join(got, "\n") != strings.Join(wantItems, "\n") {
+			t.Errorf("legacy task_items =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantItems, "\n"))
+		}
+		// Each recovered item keeps its legacy active state (owner default).
+		for _, c := range []struct {
+			table  string
+			id     int
+			active int
+		}{{"tracker_items", 1, 1}, {"tracker_items", 2, 0}, {"student_tracker_items", 1, 1}} {
+			var active int
+			if err := db.QueryRow(`SELECT active FROM task_items WHERE legacy_table = ? AND legacy_id = ?`, c.table, c.id).Scan(&active); err != nil || active != c.active {
+				t.Errorf("%s #%d active = %d (err=%v), want %d", c.table, c.id, active, err, c.active)
+			}
+		}
+		// No existing task_items row changed, and no response was copied,
+		// relinked or changed.
+		if got := tableDump(t, db, "task_items"); len(got) < 31 || strings.Join(got[:31], "\n") != strings.Join(itemsBefore, "\n") {
+			t.Errorf("the 31 sample task_items changed during recovery")
+		}
+		if got := tableDump(t, db, "tracker_responses"); strings.Join(got, "\n") != strings.Join(responsesBefore, "\n") {
+			t.Errorf("tracker_responses changed during recovery:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(responsesBefore, "\n"))
+		}
+		var total int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM task_items`).Scan(&total); err != nil || total != 34 {
+			t.Errorf("task_items count = %d (err=%v), want 34 (31 sample items + 3 recovered)", total, err)
+		}
+		if want := []string{"Recovered 3 legacy tracker item(s) into task_items"}; strings.Join(first, "\n") != strings.Join(want, "\n") {
+			t.Errorf("boot 1 log = %q, want %q", first, want)
+		}
+		if len(second) != 0 {
+			t.Errorf("boot 2 log = %q, want no recovery", second)
+		}
+	})
+
+	t.Run("FreshInstall", func(t *testing.T) {
+		db, err := database.OpenDB(filepath.Join(t.TempDir(), "classgo.db"))
+		if err != nil {
+			t.Fatalf("OpenDB: %v", err)
+		}
+		defer db.Close()
+		first, second := bootTwice(t, db)
+		if len(first) != 0 || len(second) != 0 {
+			t.Errorf("fresh install logged a recovery: %q, %q", first, second)
+		}
+		var total, legacy int
+		if err := db.QueryRow(`SELECT COUNT(*), COUNT(legacy_table) FROM task_items`).Scan(&total, &legacy); err != nil || total != 31 || legacy != 0 {
+			t.Errorf("fresh install task_items = %d, legacy %d (err=%v), want 31, 0", total, legacy, err)
+		}
+	})
+
+	t.Run("InstallUpgradedByFixedCopy", func(t *testing.T) {
+		db := openLegacyTrackerDB(t)
+		first, second := bootTwice(t, db)
+		if len(first) != 0 || len(second) != 0 {
+			t.Errorf("install upgraded by the copy step logged a recovery: %q, %q", first, second)
+		}
+		assertLegacyItemsCarried(t, db, "after two boots")
 	})
 }

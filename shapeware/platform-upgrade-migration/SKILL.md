@@ -73,7 +73,7 @@ The harness (`harness/main.go`, `package main`) is surface tooling: the `build` 
 
 ## Known issues
 
-- KI-1 [fixed] feature:legacy-upgrade an install from before `task_items` that has legacy tracker items upgraded without error, but its items never reached `task_items` (`rows task_items (legacy): 0` after the first start and every later one); the students saw only the 31 sample items -> fixed: the upgrade now carries the legacy items into `task_items` (U-04, U-05, U-16); for an install that was already upgraded by an earlier build, report it, the legacy items are still in the legacy tables, untouched; do not try to recover them by hand
+- KI-1 [fixed] feature:legacy-upgrade an install from before `task_items` that has legacy tracker items upgraded without error, but its items never reached `task_items` (`rows task_items (legacy): 0` after the first start and every later one); the students saw only the 31 sample items -> fixed: the upgrade now carries the legacy items into `task_items` (U-04, U-05, U-16); an install that an earlier build already upgraded was KI-3 and now gets its legacy items too; do not try to recover them by hand
   retry: 1
   cause: proven (run 2026-11-28 on the synthetic fixtures: in `MigrateDB` the copy step ran before the schema created `task_items`, so on the first start it found no table and returned; `SeedSampleData` then filled `task_items`, and every later start skipped the copy because `task_items` was not empty. Separately, its inserts named a column `requires_signoff` that `task_items` does not have, and the errors were ignored, so it copied nothing even then. The fix runs the copy after the schema and before `SeedSampleData`, maps `requires_signoff` to the item type (`todo` when 1, else `task`), and returns every error)
   forbidden: inserting the legacy rows into `task_items` by hand; deleting the sample items so that the copy step runs
@@ -87,12 +87,13 @@ The harness (`harness/main.go`, `package main`) is surface tooling: the `build` 
   expires: 2027-02-28
   todo: 1729d79ab1b5
   fixed-by: repeat-migrate-noop
-- KI-3 [open] feature:legacy-upgrade an install that a build before the KI-1 fix already upgraded (its first start added the 31 sample items to `task_items` and left the legacy rows in `tracker_items` and `student_tracker_items`) never gets its legacy items: every start reports `rows task_items (legacy): 0` and `legacy item: none` (U-22, U-23), because the copy step runs only while `task_items` has no row -> report it; the legacy rows are still in the legacy tables, untouched, and the responses made since are intact; do not try to recover them by hand
+- KI-3 [fixed] feature:legacy-upgrade an install that a build before the KI-1 fix already upgraded (its first start added the 31 sample items to `task_items` and left the legacy rows in `tracker_items` and `student_tracker_items`) never gets its legacy items: every start reports `rows task_items (legacy): 0` and `legacy item: none` (U-22, U-23), because the copy step runs only while `task_items` has no row -> fixed: a separate recovery step in `MigrateDB` appends each legacy row that has no `task_items` row with the same `legacy_table` and `legacy_id`, with its own active state (owner default), relinks no response, changes no existing row and logs the count (U-22, U-23, U-24); a second start adds nothing. Keep a copy of `classgo.db` before the first start on the fixed build; do not try to recover the items by hand
   retry: 1
-  cause: proven (run 2026-11-28 on `examples/buggy-upgrade-sample-items.sql`, the state one boot of commit `1dd6064` left on `examples/legacy-tracker-items.sql`, plus two responses made since: on the fixed build `migrateToTaskItems` counts the 31 sample items in `task_items` and returns at once, and nothing else in `MigrateDB` reads the legacy tables, so the next start and every later one copy nothing)
+  cause: proven (run 2026-11-28 on `examples/buggy-upgrade-sample-items.sql`, the state one boot of commit `1dd6064` left on `examples/legacy-tracker-items.sql`, plus two responses made since: on the fixed build `migrateToTaskItems` counts the 31 sample items in `task_items` and returns at once, and nothing else in `MigrateDB` reads the legacy tables, so the next start and every later one copy nothing. The fix, `recoverLegacyTaskItems`, runs after the copy step and uses the marker the copy step already writes, `legacy_table` and `legacy_id`; no column was added)
   forbidden: inserting the legacy rows into `task_items` by hand; deleting the sample items so that the copy step runs; relinking `tracker_responses.item_id` by hand (on such an install a response's item id may name a legacy item or a task item made since)
   expires: 2027-02-28
   todo: 931de33d544f
+  fixed-by: recover-buggy-upgrade
 
 ## Venue
 
