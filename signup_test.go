@@ -879,3 +879,80 @@ func TestLoginLockoutHoldsUnderConcurrency(t *testing.T) {
 		t.Errorf("right password after the burst: status %d, want 429", w.Code)
 	}
 }
+
+// TestSignupGoesThroughLockout: signup gives a first password, so it takes the
+// same account/address lockout reservation as setup and login before it
+// changes the roster or issues a session. A locked account (by entity, named
+// by its name or its email) and a locked unknown email are refused with 429,
+// no account row and no student are created and no cookie is set; refused
+// signups count as failures, and a good signup records its success on the
+// reservation.
+func TestSignupGoesThroughLockout(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+	hasCookie := func(w *httptest.ResponseRecorder) bool {
+		for _, c := range w.Result().Cookies() {
+			if c.Name == auth.SessionCookie && c.Value != "" {
+				return true
+			}
+		}
+		return false
+	}
+	countRows := func(q string, args ...any) int {
+		var n int
+		app.DB.QueryRow(q, args...).Scan(&n)
+		return n
+	}
+
+	// Grace (S010) has no password yet. Five wrong logins lock her account.
+	for i := 0; i < 5; i++ {
+		signupJSON(app, `{"action":"login","email":"grace@example.com","password":"wrong"}`)
+	}
+	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"pass1234"}`)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || hasCookie(w) {
+		t.Errorf("signup of a locked account: status=%d cookie=%v, want 429 with Retry-After and no cookie", w.Code, hasCookie(w))
+	}
+	if n := countRows(`SELECT COUNT(*) FROM users WHERE username = 's010'`); n != 0 {
+		t.Errorf("locked signup created %d account row(s), want 0", n)
+	}
+
+	// An unknown email locked by failed logins: signup under a new name with
+	// it creates no student.
+	for i := 0; i < 5; i++ {
+		signupJSON(app, `{"action":"login","email":"newbie@example.com","password":"wrong"}`)
+	}
+	w = signupJSON(app, `{"action":"signup","first_name":"New","last_name":"Person","email":"newbie@example.com","password":"pass1234"}`)
+	if w.Code != http.StatusTooManyRequests || hasCookie(w) {
+		t.Errorf("signup with a locked unknown email: status=%d cookie=%v, want 429 and no cookie", w.Code, hasCookie(w))
+	}
+	if n := countRows(`SELECT COUNT(*) FROM students WHERE LOWER(email) = 'newbie@example.com'`); n != 0 {
+		t.Errorf("locked signup created %d student(s), want 0", n)
+	}
+
+	// Henry signs up; repeated signups for his account are refused and
+	// count as failures, so the sixth attempt is locked out, and so is his
+	// right password at the login.
+	if w := signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"mypassword"}`); w.Code != http.StatusOK || !hasCookie(w) {
+		t.Fatalf("first signup: status=%d cookie=%v, want 200 with a session", w.Code, hasCookie(w))
+	}
+	for i := 0; i < 5; i++ {
+		signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"other"}`)
+	}
+	if w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"mypassword"}`); w.Code != http.StatusTooManyRequests {
+		t.Errorf("login after five refused signups: status %d, want 429", w.Code)
+	}
+
+	// A good signup clears the failures recorded for its account.
+	for i := 0; i < 4; i++ {
+		signupJSON(app, `{"action":"login","email":"jennifer@example.com","password":"wrong"}`)
+	}
+	if w := signupJSON(app, `{"action":"signup","first_name":"Jennifer","last_name":"Lee","email":"jennifer@example.com","password":"pass1234"}`); w.Code != http.StatusOK {
+		t.Fatalf("signup after four failures: status %d, want 200", w.Code)
+	}
+	for i := 0; i < 4; i++ {
+		signupJSON(app, `{"action":"login","email":"jennifer@example.com","password":"wrong"}`)
+	}
+	if w := signupJSON(app, `{"action":"login","email":"jennifer@example.com","password":"pass1234"}`); w.Code != http.StatusOK {
+		t.Errorf("login after signup cleared the count and four more failures: status %d, want 200", w.Code)
+	}
+}

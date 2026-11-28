@@ -679,19 +679,29 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		email := strings.ToLower(strings.TrimSpace(req.Email))
+		// Signup gives a first password, so it goes through the same
+		// account/address lockout reservation as setup and login, before
+		// anything changes the roster or issues a session. The account is
+		// the entity the name names, else the one the email names; a new
+		// person is keyed on the email (userLimiterKey's unresolved key).
+		existingID, _, _ := a.resolveLoginEntityByEmail(email)
+		existingByName := a.findEntityByName(req.FirstName, req.LastName)
+		att, locked := a.beginLogin(w, userLimiterKey(firstNonEmpty(existingByName, existingID), email), clientIP)
+		if locked {
+			return
+		}
+		defer att.End()
 		// If the email is already attached to a different entity, the
 		// caller is the wrong person trying to claim someone else's
 		// identity. Block at the door.
-		if existingID, _, _ := a.resolveLoginEntityByEmail(email); existingID != "" {
-			existingByName := a.findEntityByName(req.FirstName, req.LastName)
-			if existingByName != "" && existingByName != existingID {
-				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is already associated with a different account."})
-				return
-			}
+		if existingID != "" && existingByName != "" && existingByName != existingID {
+			att.Fail()
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is already associated with a different account."})
+			return
 		}
 		// Find existing student by name, or create a new one with the
 		// supplied email.
-		entityID := a.findEntityByName(req.FirstName, req.LastName)
+		entityID := existingByName
 		if entityID == "" {
 			entityID = a.createStudent(req.FirstName, req.LastName, email)
 			if entityID == "" {
@@ -706,6 +716,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			if existingEmail == "" {
 				a.setEntityEmail(entityID, email)
 			} else if existingEmail != email {
+				att.Fail()
 				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "An account for this name is already registered under a different email. Please contact your administrator."})
 				return
 			}
@@ -714,6 +725,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		username := strings.ToLower(entityID)
 		existingUser, _ := users.Get(a.DB, username)
 		if existingUser != nil && existingUser.PasswordHash != "" {
+			att.Fail()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account already exists. If you forgot your password, please check with your administrator."})
 			return
 		}
@@ -728,6 +740,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !created {
+			att.Fail()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account already exists. If you forgot your password, please check with your administrator."})
 			return
 		}
@@ -741,9 +754,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		a.addOrCreateSession(r, w, id)
 		a.ProvisionUser(email, name, "user")
-		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordSuccess(userLimiterKey(entityID, email), clientIP)
-		}
+		att.Succeed()
 		log.Printf("User signup: %s (%s, %s)", name, username, userType)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": PrefixPath(r, "/profile")})
 

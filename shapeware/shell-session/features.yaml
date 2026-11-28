@@ -67,6 +67,7 @@
     - session request POST /api/login '{"email":"smith@example.com","password":"wrong-1"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
     - session gotest . TestLogin_RateLimitLocksOutAfterFailures => PASS TestLogin_RateLimitLocksOutAfterFailures
     - session gotest . TestLoginLockoutHoldsUnderConcurrency => PASS TestLoginLockoutHoldsUnderConcurrency
+    - session gotest . TestSignupGoesThroughLockout => PASS TestSignupGoesThroughLockout
 - id: client-address
   status: verified
   critical: true
