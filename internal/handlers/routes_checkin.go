@@ -1,0 +1,25 @@
+package handlers
+
+func (app *App) registerCheckinRoutes(mux routeRegistrar) {
+	mux.HandleFunc("/", NoCache(app.HandleMobile))
+	mux.HandleFunc("/kiosk", NoCache(app.RequireLAN(app.HandleKiosk)))
+	mux.HandleFunc("/api/checkin", NoCache(app.RequireLAN(app.HandleCheckIn)))
+	mux.HandleFunc("/api/checkout", NoCache(app.RequireLAN(app.HandleCheckOut)))
+	mux.HandleFunc("/api/status", NoCache(app.RequireLAN(app.HandleStatus)))
+	mux.HandleFunc("/api/teacher/checkin", NoCache(app.RequireLAN(app.HandleTeacherCheckIn)))
+	mux.HandleFunc("/api/teacher/checkout", NoCache(app.RequireLAN(app.HandleTeacherCheckOut)))
+	mux.HandleFunc("/api/teacher/status", NoCache(app.RequireLAN(app.HandleTeacherStatus)))
+	mux.HandleFunc("/api/tracker/due", NoCache(app.HandleTrackerDue))
+	mux.HandleFunc("/api/tracker/respond", NoCache(app.HandleTrackerRespond))
+	mux.HandleFunc("/api/tracker/late-signoff", NoCache(app.RequireAuth(app.HandleLateSignoff)))
+	mux.HandleFunc("/api/student/pin/setup", NoCache(app.RequireLAN(app.HandleStudentPINSetup)))
+	mux.HandleFunc("/api/pin/check", NoCache(app.RequireLAN(app.HandlePINCheck)))
+	mux.HandleFunc("/api/admin/pin/toggle", NoCache(app.RequireAdminAPI(app.HandlePINToggle)))
+	mux.HandleFunc("/api/admin/pin", NoCache(app.RequireAdminAPI(app.HandlePINChange)))
+	mux.HandleFunc("/api/admin/pin/mode", NoCache(app.RequireAdminAPI(app.HandlePINModeChange)))
+	mux.HandleFunc("/api/v1/student/pin/reset", NoCache(app.RequireAdminAPI(app.HandleStudentPINReset)))
+	mux.HandleFunc("/api/v1/student/pin/require", NoCache(app.RequireAdminAPI(app.HandleStudentRequirePIN)))
+	mux.HandleFunc("/api/v1/audit/flags", NoCache(app.RequireAdminAPI(app.HandleAuditFlags)))
+	mux.HandleFunc("/api/v1/audit/devices", NoCache(app.RequireAdminAPI(app.HandleAuditDevices)))
+	mux.HandleFunc("/api/v1/audit/dismiss", NoCache(app.RequireAdminAPI(app.HandleAuditDismiss)))
+}

@@ -56,10 +56,10 @@ func TestLogoutOverCloud(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The full middleware-wrapped surface, just like main.go wires it.
 	mux := http.NewServeMux()
-	mux.HandleFunc("/logout", app.HandleLogout)
-	mux.HandleFunc("/home", app.HandleHome)
+	if err := app.RegisterRoutes(mux, staticFS); err != nil {
+		t.Fatal(err)
+	}
 	handler := app.OutpostSSO(mux)
 
 	// 1. Baseline: a signed cloud request to a protected page mints a session.

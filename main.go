@@ -9,7 +9,6 @@ import (
 	"flag"
 	"fmt"
 	"html/template"
-	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -310,124 +309,9 @@ func main() {
 
 	mux := http.NewServeMux()
 
-	// Public routes — no authentication required
-	mux.HandleFunc("/api/version", handlers.NoCache(app.HandleVersion))
-	mux.HandleFunc("/", handlers.NoCache(app.HandleMobile))
-	mux.HandleFunc("/home", handlers.NoCache(app.HandleHome))
-	// LAN-only physical-presence surface — RequireLAN 404s cloud-tunnel callers.
-	mux.HandleFunc("/kiosk", handlers.NoCache(app.RequireLAN(app.HandleKiosk)))
-	mux.HandleFunc("/login", handlers.NoCache(app.HandleLogin))
-	mux.HandleFunc("/logout", handlers.NoCache(app.HandleLogout))
-	mux.HandleFunc("/api/login", handlers.NoCache(app.HandleLoginAPI))
-	mux.HandleFunc("/api/account/list", handlers.NoCache(app.HandleAccountList))
-	mux.HandleFunc("/api/account/switch", handlers.NoCache(app.HandleAccountSwitch))
-	mux.HandleFunc("/api/account/remove", handlers.NoCache(app.HandleAccountRemove))
-	mux.HandleFunc("/api/account/add", handlers.NoCache(app.HandleAccountAdd))
-	mux.HandleFunc("/api/users/search", handlers.NoCache(app.HandleUserSearch))
-	mux.HandleFunc("/api/settings", handlers.NoCache(app.HandleSettings))
-	mux.HandleFunc("/api/students/search", handlers.NoCache(app.HandleStudentSearch))
-	// Physical front-desk check-in surface — LAN-only (RequireLAN 404s cloud).
-	mux.HandleFunc("/api/checkin", handlers.NoCache(app.RequireLAN(app.HandleCheckIn)))
-	mux.HandleFunc("/api/checkout", handlers.NoCache(app.RequireLAN(app.HandleCheckOut)))
-	mux.HandleFunc("/api/status", handlers.NoCache(app.RequireLAN(app.HandleStatus)))
-	mux.HandleFunc("/api/teachers/search", handlers.NoCache(app.HandleTeacherSearch))
-	mux.HandleFunc("/api/teacher/checkin", handlers.NoCache(app.RequireLAN(app.HandleTeacherCheckIn)))
-	mux.HandleFunc("/api/teacher/checkout", handlers.NoCache(app.RequireLAN(app.HandleTeacherCheckOut)))
-	mux.HandleFunc("/api/teacher/status", handlers.NoCache(app.RequireLAN(app.HandleTeacherStatus)))
-	mux.HandleFunc("/api/tracker/due", handlers.NoCache(app.HandleTrackerDue))
-	mux.HandleFunc("/api/tracker/respond", handlers.NoCache(app.HandleTrackerRespond))
-	mux.HandleFunc("/api/tracker/student-items", handlers.NoCache(app.HandleStudentTrackerItems))
-	mux.HandleFunc("/api/tracker/student-items/delete", handlers.NoCache(app.HandleStudentTrackerItemDelete))
-	mux.HandleFunc("/api/tracker/complete", handlers.NoCache(app.HandleTrackerComplete))
-	mux.HandleFunc("/api/tracker/late-signoff", handlers.NoCache(app.RequireAuth(app.HandleLateSignoff)))
-	mux.HandleFunc("/api/student/pin/setup", handlers.NoCache(app.RequireLAN(app.HandleStudentPINSetup)))
-	mux.HandleFunc("/api/pin/check", handlers.NoCache(app.RequireLAN(app.HandlePINCheck)))
-
-	// Dashboard — require any authenticated user
-	mux.HandleFunc("/dashboard", handlers.NoCache(app.RequireAuth(app.HandleDashboard)))
-	mux.HandleFunc("/api/dashboard/my-classes", handlers.NoCache(app.RequireAuth(app.HandleDashboardMyClasses)))
-	mux.HandleFunc("/api/dashboard/my-students", handlers.NoCache(app.RequireAuth(app.HandleDashboardMyStudents)))
-	mux.HandleFunc("/api/dashboard/all-tasks", handlers.NoCache(app.RequireAuth(app.HandleDashboardAllTasks)))
-	mux.HandleFunc("/api/dashboard/teacher-items", handlers.NoCache(app.RequireAuth(app.HandleDashboardTeacherItems)))
-	mux.HandleFunc("/api/dashboard/progress", handlers.NoCache(app.RequireAuth(app.HandleTrackerProgress)))
-	mux.HandleFunc("/api/dashboard/bulk-assign", handlers.NoCache(app.RequireAuth(app.HandleTrackerBulkAssign)))
-	mux.HandleFunc("/api/dashboard/assign-library-item", handlers.NoCache(app.RequireAuth(app.HandleAssignLibraryItem)))
-	mux.HandleFunc("/api/dashboard/classes", handlers.NoCache(app.RequireAuth(app.HandleDashboardClasses)))
-	mux.HandleFunc("/api/dashboard/enroll", handlers.NoCache(app.RequireAuth(app.HandleDashboardEnroll)))
-	mux.HandleFunc("/api/dashboard/unenroll", handlers.NoCache(app.RequireAuth(app.HandleDashboardUnenroll)))
-	mux.HandleFunc("/api/dashboard/schedule", handlers.NoCache(app.RequireAuth(app.HandleDashboardScheduleSave)))
-	mux.HandleFunc("/api/dashboard/schedule/delete", handlers.NoCache(app.RequireAuth(app.HandleDashboardScheduleDelete)))
-	mux.HandleFunc("/api/dashboard/rooms", handlers.NoCache(app.RequireAuth(app.HandleDashboardRooms)))
-
-	// User profile — require any authenticated user
-	mux.HandleFunc("/profile", handlers.NoCache(app.RequireAuth(app.HandleUserProfilePage)))
-	mux.HandleFunc("/api/v1/user/profile", handlers.NoCache(app.RequireAuth(app.HandleUserProfile)))
-
-	// Admin login — dedicated page (no auth required)
-	mux.HandleFunc("/admin/login", handlers.NoCache(app.HandleAdminLogin))
-	mux.HandleFunc("/admin/api/login", handlers.NoCache(app.HandleAdminLoginAPI))
-
-	// Admin pages — require admin role (redirect to admin login)
-	mux.HandleFunc("/admin", handlers.NoCache(app.RequireAdmin(app.HandleAdmin)))
-	mux.HandleFunc("/admin/schedule", handlers.NoCache(app.RequireAdmin(app.HandleSchedulePage)))
-	mux.HandleFunc("/admin/directory", handlers.NoCache(app.RequireAdmin(app.HandleDirectory)))
-	mux.HandleFunc("/admin/profile", handlers.NoCache(app.RequireAdmin(app.HandleProfilePage)))
-	mux.HandleFunc("/admin/export", handlers.NoCache(app.RequireAdmin(app.HandleExport)))
-	mux.HandleFunc("/admin/export/xlsx", handlers.NoCache(app.RequireAdmin(app.HandleExportXLSX)))
-	mux.HandleFunc("/admin/export/csv", handlers.NoCache(app.RequireAdmin(app.HandleExportCSV)))
-	mux.HandleFunc("/admin/export/csv/zip", handlers.NoCache(app.RequireAdmin(app.HandleExportCSVZip)))
-
-	// Admin APIs — require admin role (return 401/403 JSON)
-	mux.HandleFunc("/api/admin/pin/toggle", handlers.NoCache(app.RequireAdminAPI(app.HandlePINToggle)))
-	mux.HandleFunc("/api/admin/pin", handlers.NoCache(app.RequireAdminAPI(app.HandlePINChange)))
-	mux.HandleFunc("/api/attendees", handlers.NoCache(app.RequireAdminAPI(app.HandleAttendees)))
-	mux.HandleFunc("/api/attendees/metrics", handlers.NoCache(app.RequireAdminAPI(app.HandleAttendanceMetrics)))
-	mux.HandleFunc("/api/v1/attendance/edit", handlers.NoCache(app.RequireAdminAPI(app.HandleAttendanceEdit)))
-	mux.HandleFunc("/api/v1/schedule/today", handlers.NoCache(app.RequireAdminAPI(app.HandleScheduleToday)))
-	mux.HandleFunc("/api/v1/schedule/week", handlers.NoCache(app.RequireAdminAPI(app.HandleScheduleWeek)))
-	mux.HandleFunc("/api/v1/schedule/conflicts", handlers.NoCache(app.RequireAdminAPI(app.HandleScheduleConflicts)))
-	mux.HandleFunc("/api/v1/directory", handlers.NoCache(app.RequireAdminAPI(app.HandleDirectoryAPI)))
-	mux.HandleFunc("/api/v1/import/upload", handlers.NoCache(app.RequireAdminAPI(app.HandleImportUpload)))
-	mux.HandleFunc("/api/v1/import/execute", handlers.NoCache(app.RequireAdminAPI(app.HandleImportExecute)))
-	mux.HandleFunc("/api/v1/data", handlers.NoCache(app.RequireAdminAPI(app.HandleDataCRUD)))
-	mux.HandleFunc("/api/v1/restore", handlers.NoCache(app.RequireSuperAdminAPI(app.HandleRestore)))
-	mux.HandleFunc("/api/v1/purge", handlers.NoCache(app.RequireSuperAdminAPI(app.HandlePurge)))
-	mux.HandleFunc("/api/v1/purge/bulk", handlers.NoCache(app.RequireSuperAdminAPI(app.HandlePurgeBulk)))
-	mux.HandleFunc("/api/v1/purge/preview", handlers.NoCache(app.RequireSuperAdminAPI(app.HandlePurgePreview)))
-	mux.HandleFunc("/api/v1/password-reset", handlers.NoCache(app.RequireAdminAPI(app.HandlePasswordReset)))
-	mux.HandleFunc("/api/v1/tracker/items", handlers.NoCache(app.RequireAdminAPI(app.HandleTrackerItems)))
-	mux.HandleFunc("/api/v1/tracker/field-values", handlers.NoCache(app.RequireAdminAPI(app.HandleStudentFieldValues)))
-	mux.HandleFunc("/api/v1/admin/progress-summary", handlers.NoCache(app.RequireAdminAPI(app.HandleAdminProgressSummary)))
-	mux.HandleFunc("/api/v1/tracker/items/delete", handlers.NoCache(app.RequireAdminAPI(app.HandleTrackerItemDelete)))
-	mux.HandleFunc("/api/v1/tracker/responses", handlers.NoCache(app.RequireAdminAPI(app.HandleTrackerResponses)))
-	mux.HandleFunc("/api/v1/tracker/override", handlers.NoCache(app.RequireAdminAPI(app.HandleAdminTaskOverride)))
-	mux.HandleFunc("/api/v1/admin/user-tasks", handlers.NoCache(app.RequireAdminAPI(app.HandleAdminUserTasks)))
-	mux.HandleFunc("/api/admin/pin/mode", handlers.NoCache(app.RequireAdminAPI(app.HandlePINModeChange)))
-	mux.HandleFunc("/api/v1/student/pin/reset", handlers.NoCache(app.RequireAdminAPI(app.HandleStudentPINReset)))
-	mux.HandleFunc("/api/v1/student/pin/require", handlers.NoCache(app.RequireAdminAPI(app.HandleStudentRequirePIN)))
-	mux.HandleFunc("/api/v1/audit/flags", handlers.NoCache(app.RequireAdminAPI(app.HandleAuditFlags)))
-	mux.HandleFunc("/api/v1/audit/devices", handlers.NoCache(app.RequireAdminAPI(app.HandleAuditDevices)))
-	mux.HandleFunc("/api/v1/audit/dismiss", handlers.NoCache(app.RequireAdminAPI(app.HandleAuditDismiss)))
-	mux.HandleFunc("/api/v1/student/profile", handlers.NoCache(app.RequireAdminAPI(app.HandleStudentProfile)))
-	mux.HandleFunc("/api/v1/preferences", handlers.NoCache(app.RequireAuth(app.HandlePreferences)))
-
-	// Time off — admin manages all, users view their own
-	mux.HandleFunc("/api/v1/timeoff", handlers.NoCache(app.RequireAdminAPI(app.HandleTimeOffList)))
-	mux.HandleFunc("/api/v1/timeoff/save", handlers.NoCache(app.RequireAdminAPI(app.HandleTimeOffSave)))
-	mux.HandleFunc("/api/v1/timeoff/delete", handlers.NoCache(app.RequireAdminAPI(app.HandleTimeOffDelete)))
-	mux.HandleFunc("/api/dashboard/my-timeoff", handlers.NoCache(app.RequireAuth(app.HandleDashboardMyTimeOff)))
-
-	// Reports — require any authenticated user (role-filtered)
-	mux.HandleFunc("/reports", handlers.NoCache(app.RequireAuth(app.HandleReportsPage)))
-	mux.HandleFunc("/api/v1/reports/catalog", handlers.NoCache(app.RequireAuth(app.HandleReportCatalog)))
-	mux.HandleFunc("/api/v1/reports/data", handlers.NoCache(app.RequireAuth(app.HandleReportAPI)))
-	mux.HandleFunc("/api/v1/reports/subscriptions", handlers.NoCache(app.RequireAuth(app.HandleReportSubscriptions)))
-
-	staticSub, staticErr := fs.Sub(staticFS, "static")
-	if staticErr != nil {
-		log.Fatalf("static assets: %v", staticErr)
+	if err := app.RegisterRoutes(mux, staticFS); err != nil {
+		log.Fatalf("static assets: %v", err)
 	}
-	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticSub))))
 
 	ipURL := fmt.Sprintf("http://%s:%d", handlers.GetLocalIP(), cfg.Port)
 	mdnsURL := fmt.Sprintf("http://%s:%d", handlers.GetMDNSHostname(), cfg.Port)
@@ -566,9 +450,7 @@ func main() {
 		log.Printf("  Reports: daily/weekly/monthly → %s", reportDir)
 
 		schedulerUI := scheduler.NewHandler(sched)
-		schedulerUI.RegisterRoutes(mux, func(next http.HandlerFunc) http.HandlerFunc {
-			return handlers.NoCache(app.RequireSuperAdminAPI(next))
-		})
+		app.RegisterSchedulerRoutes(mux, schedulerUI)
 	}
 
 	go func() {
