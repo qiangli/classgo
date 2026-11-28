@@ -18,7 +18,9 @@ func MigrateDB(db *sql.DB) error {
 	migrateColumns(db)
 
 	// Rename item_type 'adhoc' -> 'personal' and recreate table constraint
-	migrateTrackerItemType(db)
+	if err := migrateTrackerItemType(db); err != nil {
+		return err
+	}
 	// Add new columns to existing tables
 	addMissingColumns(db)
 	// Recreate user_preferences with user_type in primary key
@@ -444,33 +446,91 @@ func migrateColumns(db *sql.DB) {
 }
 
 // migrateTrackerItemType renames item_type 'adhoc' to 'personal' in tracker_responses
-// and recreates the table to update the CHECK constraint. Also clears any orphaned responses.
-func migrateTrackerItemType(db *sql.DB) {
-	// Check if migration is needed
+// and recreates the table to update the CHECK constraint (rebuildTrackerResponses:
+// every column and its data are kept, and all three indexes are recreated). It
+// runs in one transaction and returns any error, so a failed copy never drops
+// the old table.
+func migrateTrackerItemType(db *sql.DB) error {
+	// Check if migration is needed (the table may not exist yet on a fresh install)
 	var adhocCount int
 	db.QueryRow("SELECT COUNT(*) FROM tracker_responses WHERE item_type = 'adhoc'").Scan(&adhocCount)
 
 	// Check the old CHECK constraint by trying to detect the old schema
-	var sql string
-	db.QueryRow("SELECT sql FROM sqlite_master WHERE type='table' AND name='tracker_responses'").Scan(&sql)
-	needsRecreate := strings.Contains(sql, "'adhoc'")
+	var tableSQL string
+	db.QueryRow("SELECT sql FROM sqlite_master WHERE type='table' AND name='tracker_responses'").Scan(&tableSQL)
+	needsRecreate := strings.Contains(tableSQL, "'adhoc'")
 
 	if adhocCount == 0 && !needsRecreate {
-		return
+		return nil
 	}
 
-	// Recreate table with updated CHECK constraint
 	tx, err := db.Begin()
 	if err != nil {
-		return
+		return fmt.Errorf("migrate tracker_responses item_type: %w", err)
 	}
 	defer tx.Rollback()
+	if err := rebuildTrackerResponses(tx, "'global','personal'"); err != nil {
+		return fmt.Errorf("migrate tracker_responses item_type: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("migrate tracker_responses item_type: %w", err)
+	}
+	return nil
+}
 
-	tx.Exec(`CREATE TABLE IF NOT EXISTS tracker_responses_new (
+// rebuildTrackerResponses recreates tracker_responses inside tx with the
+// current columns and an item_type CHECK of itemTypes, copying every column
+// the old table has (the list comes from PRAGMA table_info; a column the
+// current schema does not know is kept as it is). item_type 'adhoc' becomes
+// 'personal'. All three tracker_responses indexes are recreated.
+func rebuildTrackerResponses(tx *sql.Tx, itemTypes string) error {
+	known := map[string]bool{
+		"id": true, "student_id": true, "student_name": true, "item_type": true,
+		"item_id": true, "item_name": true, "status": true, "notes": true,
+		"response_date": true, "attendance_id": true, "responded_at": true,
+		"due_date": true, "is_late": true, "responded_by": true,
+	}
+	rows, err := tx.Query("SELECT name, type FROM pragma_table_info('tracker_responses') ORDER BY cid")
+	if err != nil {
+		return err
+	}
+	var cols, exprs, extra []string
+	for rows.Next() {
+		var name, typ string
+		if err := rows.Scan(&name, &typ); err != nil {
+			rows.Close()
+			return err
+		}
+		q := `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+		cols = append(cols, q)
+		switch name {
+		case "item_type":
+			exprs = append(exprs, "CASE WHEN item_type = 'adhoc' THEN 'personal' ELSE item_type END")
+		case "is_late":
+			exprs = append(exprs, "COALESCE(is_late, 0)")
+		default:
+			exprs = append(exprs, q)
+		}
+		if !known[name] {
+			extra = append(extra, ",\n\t\t"+q+" "+typ)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if len(cols) == 0 {
+		return fmt.Errorf("tracker_responses has no columns")
+	}
+
+	stmts := []string{
+		"DROP TABLE IF EXISTS tracker_responses_new",
+		`CREATE TABLE tracker_responses_new (
 		id            INTEGER PRIMARY KEY AUTOINCREMENT,
 		student_id    TEXT NOT NULL,
 		student_name  TEXT NOT NULL,
-		item_type     TEXT NOT NULL CHECK(item_type IN ('global','personal')),
+		item_type     TEXT NOT NULL CHECK(item_type IN (` + itemTypes + `)),
 		item_id       INTEGER NOT NULL,
 		item_name     TEXT NOT NULL,
 		status        TEXT NOT NULL CHECK(status IN ('done','not_done')),
@@ -478,16 +538,23 @@ func migrateTrackerItemType(db *sql.DB) {
 		response_date DATE NOT NULL DEFAULT (date('now','localtime')),
 		attendance_id INTEGER,
 		responded_at  DATETIME DEFAULT (datetime('now','localtime')),
-		responded_by  TEXT
-	)`)
-	tx.Exec(`INSERT INTO tracker_responses_new (id, student_id, student_name, item_type, item_id, item_name, status, notes, response_date, attendance_id, responded_at)
-		SELECT id, student_id, student_name, CASE WHEN item_type = 'adhoc' THEN 'personal' ELSE item_type END, item_id, item_name, status, notes, response_date, attendance_id, responded_at
-		FROM tracker_responses`)
-	tx.Exec("DROP TABLE tracker_responses")
-	tx.Exec("ALTER TABLE tracker_responses_new RENAME TO tracker_responses")
-	tx.Exec("CREATE INDEX IF NOT EXISTS idx_tr_student_date ON tracker_responses(student_id, response_date)")
-	tx.Exec("CREATE INDEX IF NOT EXISTS idx_tr_attendance ON tracker_responses(attendance_id)")
-	tx.Commit()
+		due_date      TEXT,
+		is_late       INTEGER NOT NULL DEFAULT 0,
+		responded_by  TEXT` + strings.Join(extra, "") + `
+	)`,
+		"INSERT INTO tracker_responses_new (" + strings.Join(cols, ", ") + ")\n\t\tSELECT " + strings.Join(exprs, ", ") + " FROM tracker_responses",
+		"DROP TABLE tracker_responses",
+		"ALTER TABLE tracker_responses_new RENAME TO tracker_responses",
+		"CREATE INDEX IF NOT EXISTS idx_tr_student_date ON tracker_responses(student_id, response_date)",
+		"CREATE INDEX IF NOT EXISTS idx_tr_attendance ON tracker_responses(attendance_id)",
+		"CREATE INDEX IF NOT EXISTS idx_tr_due_date ON tracker_responses(student_id, due_date)",
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // addMissingColumns adds columns that were introduced after initial schema creation.
@@ -670,7 +737,9 @@ func migrateToTaskItems(db *sql.DB) error {
 		COALESCE(created_by, 'admin'), owner_type, completed, completed_at, completed_by, active, deleted, created_at, updated_at, 'student_tracker_items', id
 		FROM student_tracker_items ORDER BY id`,
 
-		// Remap tracker_responses.item_id to new task_items IDs
+		// Remap tracker_responses.item_id to new task_items IDs. A personal
+		// response moves only onto the item of its own student; one whose legacy
+		// item belongs to another student keeps its item_id as it is.
 		`UPDATE tracker_responses SET item_id = (
 		SELECT ti.id FROM task_items ti
 		WHERE ti.legacy_table = 'tracker_items' AND ti.legacy_id = tracker_responses.item_id
@@ -682,43 +751,22 @@ func migrateToTaskItems(db *sql.DB) error {
 		`UPDATE tracker_responses SET item_id = (
 		SELECT ti.id FROM task_items ti
 		WHERE ti.legacy_table = 'student_tracker_items' AND ti.legacy_id = tracker_responses.item_id
+			AND ti.student_id = tracker_responses.student_id
 	) WHERE item_type = 'personal' AND EXISTS (
 		SELECT 1 FROM task_items ti
 		WHERE ti.legacy_table = 'student_tracker_items' AND ti.legacy_id = tracker_responses.item_id
+			AND ti.student_id = tracker_responses.student_id
 	)`,
-
-		// Recreate tracker_responses with updated CHECK constraint to allow 'class',
-		// keeping every column (late sign-off and attribution included) and index.
-		`DROP TABLE IF EXISTS tracker_responses_v2`,
-		`CREATE TABLE tracker_responses_v2 (
-		id            INTEGER PRIMARY KEY AUTOINCREMENT,
-		student_id    TEXT NOT NULL,
-		student_name  TEXT NOT NULL,
-		item_type     TEXT NOT NULL CHECK(item_type IN ('global','personal','class')),
-		item_id       INTEGER NOT NULL,
-		item_name     TEXT NOT NULL,
-		status        TEXT NOT NULL CHECK(status IN ('done','not_done')),
-		notes         TEXT,
-		response_date DATE NOT NULL DEFAULT (date('now','localtime')),
-		attendance_id INTEGER,
-		responded_at  DATETIME DEFAULT (datetime('now','localtime')),
-		due_date      TEXT,
-		is_late       INTEGER NOT NULL DEFAULT 0,
-		responded_by  TEXT
-	)`,
-		`INSERT INTO tracker_responses_v2 (id, student_id, student_name, item_type, item_id, item_name, status, notes, response_date, attendance_id, responded_at, due_date, is_late, responded_by)
-		SELECT id, student_id, student_name, item_type, item_id, item_name, status, notes, response_date, attendance_id, responded_at, due_date, is_late, responded_by
-		FROM tracker_responses`,
-		"DROP TABLE tracker_responses",
-		"ALTER TABLE tracker_responses_v2 RENAME TO tracker_responses",
-		"CREATE INDEX IF NOT EXISTS idx_tr_student_date ON tracker_responses(student_id, response_date)",
-		"CREATE INDEX IF NOT EXISTS idx_tr_attendance ON tracker_responses(attendance_id)",
-		"CREATE INDEX IF NOT EXISTS idx_tr_due_date ON tracker_responses(student_id, due_date)",
 	}
 	for _, stmt := range stmts {
 		if _, err := tx.Exec(stmt); err != nil {
 			return fmt.Errorf("migrate task_items: %w", err)
 		}
+	}
+	// Recreate tracker_responses with updated CHECK constraint to allow 'class',
+	// keeping every column (late sign-off and attribution included) and index.
+	if err := rebuildTrackerResponses(tx, "'global','personal','class'"); err != nil {
+		return fmt.Errorf("migrate task_items: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("migrate task_items: %w", err)

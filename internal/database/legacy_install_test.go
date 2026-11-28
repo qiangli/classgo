@@ -343,3 +343,88 @@ func TestLegacyInstall_LegacyTrackerItemsMigration_CarriedAndIdempotent(t *testi
 		}
 	})
 }
+
+// openLegacyTrackerDB makes the old-schema fixture with legacy tracker items,
+// runs the extra statements on it, and opens it.
+func openLegacyTrackerDB(t *testing.T, extra ...string) *sql.DB {
+	t.Helper()
+	classgoPath := filepath.Join(t.TempDir(), "classgo.db")
+	if err := legacyfixture.CreateOldSchemaClassGoDB(classgoPath, true); err != nil {
+		t.Fatalf("CreateOldSchemaClassGoDB: %v", err)
+	}
+	db, err := database.OpenDB(classgoPath)
+	if err != nil {
+		t.Fatalf("OpenDB: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+	for _, stmt := range extra {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("fixture statement %q: %v", stmt, err)
+		}
+	}
+	return db
+}
+
+// TestLegacyInstall_TrackerResponsesKeptThroughUpgrade checks two response
+// states of a legacy install through the boot order, twice: the 'adhoc'
+// rebuild of tracker_responses keeps every column and its data, and the
+// relink of personal responses never moves a response onto another student's
+// item.
+func TestLegacyInstall_TrackerResponsesKeptThroughUpgrade(t *testing.T) {
+	boot := func(t *testing.T, db *sql.DB) {
+		t.Helper()
+		for run := 1; run <= 2; run++ {
+			if err := database.MigrateDB(db); err != nil {
+				t.Fatalf("boot %d MigrateDB: %v", run, err)
+			}
+			database.SeedSampleData(db)
+		}
+	}
+
+	t.Run("AdhocCheckWithLateSignoffColumns", func(t *testing.T) {
+		// tracker_responses keeps its old 'adhoc' CHECK but already has the
+		// late sign-off columns, with data, and one column no schema knows.
+		db := openLegacyTrackerDB(t,
+			`ALTER TABLE tracker_responses ADD COLUMN due_date TEXT`,
+			`ALTER TABLE tracker_responses ADD COLUMN is_late INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE tracker_responses ADD COLUMN responded_by TEXT`,
+			`ALTER TABLE tracker_responses ADD COLUMN legacy_extra TEXT`,
+			`INSERT INTO tracker_responses (id, student_id, student_name, item_type, item_id, item_name, status, notes, response_date, attendance_id, responded_at, due_date, is_late, responded_by, legacy_extra) VALUES
+				(3, 'S001', 'Student One', 'adhoc', 1, 'Legacy Adhoc Homework', 'done', 'late', '2026-02-16', 1, '2026-02-16 11:00:00', '2026-02-15', 1, 'T01', 'kept')`,
+		)
+		boot(t, db)
+		want := append(append([]string{}, wantLegacyResponses...),
+			"#3 personal item 2 Legacy Adhoc Homework done due_date 2026-02-15 is_late 1 responded_by T01")
+		if got := responseRows(t, db); strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("tracker_responses =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+		var extra string
+		if err := db.QueryRow(`SELECT COALESCE(legacy_extra, 'null') FROM tracker_responses WHERE id = 3`).Scan(&extra); err != nil || extra != "kept" {
+			t.Errorf("tracker_responses.legacy_extra of #3 = %q (err=%v), want kept", extra, err)
+		}
+		for _, idx := range []string{"idx_tr_student_date", "idx_tr_attendance", "idx_tr_due_date"} {
+			if !indexExists(t, db, idx) {
+				t.Errorf("index %s missing", idx)
+			}
+		}
+	})
+
+	t.Run("PersonalResponseOfAnotherStudent", func(t *testing.T) {
+		// S002's personal response names item id 1, which is S001's legacy item.
+		db := openLegacyTrackerDB(t,
+			`INSERT INTO students (id, first_name, last_name, grade, school, parent_id, notes, active, row_hash) VALUES
+				('S002', 'Student', 'Two', '10', 'Synthetic High', 'P001', 'Legacy student', 1, 'rh-s002')`,
+			`INSERT INTO tracker_responses (id, student_id, student_name, item_type, item_id, item_name, status, notes, response_date, attendance_id, responded_at) VALUES
+				(3, 'S002', 'Student Two', 'adhoc', 1, 'Other Student Homework', 'done', 'other', '2026-02-01', 1, '2026-02-01 11:00:00')`,
+		)
+		boot(t, db)
+		want := append(append([]string{}, wantLegacyResponses...),
+			"#3 personal item 1 Other Student Homework done due_date null is_late 0 responded_by null")
+		if got := responseRows(t, db); strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("tracker_responses =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+		if got := legacyTaskItemRows(t, db); strings.Join(got, "\n") != strings.Join(wantLegacyTaskItems, "\n") {
+			t.Errorf("legacy task_items =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantLegacyTaskItems, "\n"))
+		}
+	})
+}
