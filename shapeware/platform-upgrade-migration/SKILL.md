@@ -5,7 +5,7 @@ compatibility: bashy (pure-Go Bash 5.3 + Bash#), Git and Go. Without bashy the s
 metadata:
   type: shapeware
   shapeware: "0.1"
-  version: "0.1.1"
+  version: "0.1.2"
   implementation: "https://github.com/qiangli/classgo.git"
   reference-commit: "1dd60641b46b27c3f2defeb2208873aee65da0b0"
   candidate-files: "internal/database/migrate.go internal/database/legacy_install_test.go"
