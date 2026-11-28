@@ -171,11 +171,12 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		}
 		// The identity is the signed X-Periscope-User only. Outpost strips
 		// every inbound identity header and stamps Remote-User equal to
-		// X-Periscope-User, so a Remote-User that is present and differs
-		// (in anything but letter case) did not come from Outpost: refuse.
+		// X-Periscope-User, so a Remote-User that is present must be exactly
+		// one value equal to it (in any letter case); an empty, repeated or
+		// differing Remote-User did not come from Outpost: refuse.
 		email := strings.ToLower(strings.TrimSpace(r.Header.Get(headerPeriscopeUser)))
-		if remoteUser := strings.TrimSpace(r.Header.Get(headerRemoteUser)); remoteUser != "" && !strings.EqualFold(remoteUser, email) {
-			log.Printf("outpost SSO: refused — Remote-User does not match the signed X-Periscope-User")
+		if !remoteUserMatches(r.Header, email) {
+			log.Printf("outpost SSO: refused — Remote-User is not exactly the signed X-Periscope-User")
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
@@ -403,6 +404,21 @@ func firstNonEmpty(vs ...string) string {
 		}
 	}
 	return ""
+}
+
+// remoteUserMatches reports whether the request's Remote-User is acceptable
+// for the signed email: absent, or exactly one non-empty value equal to the
+// email in any letter case.
+func remoteUserMatches(h http.Header, email string) bool {
+	values, present := h[http.CanonicalHeaderKey(headerRemoteUser)]
+	if !present {
+		return true
+	}
+	if len(values) != 1 {
+		return false
+	}
+	v := strings.TrimSpace(values[0])
+	return v != "" && email != "" && strings.EqualFold(v, email)
 }
 
 // localPart returns the email's local-part (before @) or the input as-is

@@ -932,6 +932,22 @@ func TestOutpostSSO_IdentityFromSignedHeaderOnly(t *testing.T) {
 			t.Errorf("signed %q with Remote-User %q: status=%d session=%+v, want 403 and no session", tc.periscope, tc.remote, code, sess)
 		}
 	}
+	// A Remote-User that is present must be exactly one value equal to the
+	// signed identity: empty, blank, repeated (even with equal values) and a
+	// conflicting second value are refused with 403 and no session.
+	for name, values := range map[string][]string{
+		"empty":             {""},
+		"blank":             {"   "},
+		"repeated":          {"carol@example.com", "carol@example.com"},
+		"conflicting":       {"carol@example.com", "tina@example.com"},
+		"conflicting first": {"tina@example.com", "carol@example.com"},
+	} {
+		req := mk("carol@example.com", "")
+		req.Header[http.CanonicalHeaderKey("Remote-User")] = values
+		if code, sess := run(req); code != http.StatusForbidden || sess != nil {
+			t.Errorf("Remote-User %s %q: status=%d session=%+v, want 403 and no session", name, values, code, sess)
+		}
+	}
 }
 
 // TestClientIP_TrustsForwardedOnlyFromLoopback: X-Forwarded-For and X-Real-IP

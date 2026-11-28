@@ -1,6 +1,6 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "59208370316f53aa674674e84a51f03f9d13dfb9f7218368afed76fc6c4ecf74",
+  "contract_sha256": "43d0138699d896f95715a6c00a5f05c3c54d480a40b83acb276bc971f77670e4",
   "candidate": {
     "name": "session",
     "digest": "sha256:21aa4a3ad1de6af7b2ca907d43a50005a6f7e341dcc820c1459f50ebb604d0d7"
@@ -1713,6 +1713,6 @@
       "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T21:05:21Z",
-  "seal": "3e2c8b7602630bbf10ad121e58f9b22689087a29ba0521435dd56eace03ed6d3"
+  "timestamp": "2026-11-28T21:14:05Z",
+  "seal": "9e3279892c5e9f690a88e5e975a5b87e8586538786577d0f60b9d774c5834bef"
 }
