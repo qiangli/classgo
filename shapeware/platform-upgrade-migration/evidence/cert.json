@@ -1,6 +1,6 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "4bd87cb910345ff48aa3f9ecc911feb6af7400890e40a12c39d24e7e11d60511",
+  "contract_sha256": "83beb708d0c78ce54e8fabe0eaf346e9c92c31e11412c1d78966a786cb217bb3",
   "candidate": {
     "name": "migration",
     "digest": "sha256:9d8bdeaa7c60ba2655971560b8f8b1ce0fbc3283227547c9ea7b6527b1ad9cc5"
@@ -283,6 +283,6 @@
       "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T14:16:09Z",
-  "seal": "c75016ab380a703cccbca5c672dc8a1e461e9428dde1fde695893a8b89588290"
+  "timestamp": "2026-11-28T14:26:39Z",
+  "seal": "965fe7241fbf48c09a476dab6fb693845e55acf725b545264ad0c106c656b442"
 }

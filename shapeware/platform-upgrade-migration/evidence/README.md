@@ -153,6 +153,30 @@ not in students`), giving 33 task items (`#32`, `#33`), the 31 sample rows
 and the responses byte-identical; boot 2 logged nothing and changed
 nothing.
 
+### KI-3 re-review fixes (codex re-review of `df75f8a`, 2026-11-28)
+
+The five fixes above confirmed; two more, in one change (`b48b89c`), each
+with a subtest of `TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered`
+that fails on `df75f8a` and passes after, and one limit recorded in
+`CONTRACT.md`, "Not covered".
+
+| Finding | Check | Before (`df75f8a`) | After |
+|---|---|---|---|
+| P1: an empty `task_items` without the marker columns, with legacy rows: the first-start copy inserts into them and `MigrateDB` failed | `EmptyTaskItemsWithoutMarkerColumns`, `NonEmptyTaskItemsWithoutMarkerColumns` | `migrate task_items: ... table task_items has no column named legacy_table`; the non-empty case was skipped and never got the columns | `addMissingColumns` adds both; first start copies, second is a no-op; the non-empty case is recovered |
+| Doc: every marker of a table set to null by direct edits makes the next start copy that table again | "Not covered" | not recorded | recorded as a known limit |
+| P2: an empty `students` deferred the global items too | `StudentItemsDeferredWhileStudentsEmpty` | nothing recovered while `students` was empty, then 3 at once | 2 global items at once, the per-student item on the start after `students` is filled; the gate is per legacy table |
+
+Re-graded as before (`IMPL` a `git archive sprint-741` export, work copy a
+`git archive b48b89c` export with `evidence/` as on sprint-741): passed, 2
+candidate files, self-test 16 PASS, regression ok,
+`VARIANT 0.1.1+shaped.6113d2b`. Gates on the fixed build: `migrate.go`
+sha256 `64fd53caec64cca6fee84c5f3d3373adb10efdc38ebbfb85bfde40b61a2b2380`, `CONTRACT.md` sha256 `83beb708d0c78ce54e8fabe0eaf346e9c92c31e11412c1d78966a786cb217bb3`, 25
+assertions. `check`: no finding. `test`: 32 PASS and self-test 16 PASS.
+`cert`: 25 of 25 in each of 3 runs, none noisy. `mutate`: 50 mutants, all
+killed. `make test`: 8 packages ok, 571 PASS, 0 FAIL; vet and gofmt clean.
+Two boots on each buggy-upgrade fixture: the same results as above
+(recovered 2, and skipped 1 on the orphan fixture; then nothing).
+
 ## Review fixes (codex review, 2026-11-28), each with a check that fails before
 
 | Finding | Check | Before | After |
