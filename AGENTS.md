@@ -104,16 +104,32 @@ or `superadmin`.
   only by the LAN OS-password login: `/admin/login` and `/admin/api/login` are
   wrapped in `RequireLAN`, and `/api/account/add` refuses `type: admin` over
   the tunnel (403). `RequireSuperAdminAPI` itself answers 404 to every
-  cloud-tunnel request, whatever the session, so restore, purge and the
-  scheduler monitor answer the LAN only. Plain admins keep working over the
+  cloud-tunnel request, whatever the session, so restore, purge, global
+  tracker item deletion (`/api/v1/tracker/items/delete`) and the scheduler
+  monitor answer the LAN only. Every superadmin check goes through
+  `App.SuperAdminSession` (`internal/handlers/app.go`), the check behind
+  `RequireSuperAdminAPI`; a handler that allows one superadmin-only action
+  on a route open to other admins calls it for that action — the `delete`
+  action of `/api/v1/data` is LAN-only and superadmin-only while `save`
+  stays open to every admin, cloud included. Never test `IsSuperAdmin`
+  directly in a handler; the admin page also offers its superadmin
+  controls on the LAN only. Plain admins keep working over the
   cloud via SSO. Adding an admin: edit `administrators` in `config.json` and
   restart (no hot-reload). Tests: `internal/handlers/admin_role_test.go`
   (resolvers), `outpost_test.go` (SSO email-admin + superadmin-cloud bar) and
-  `lan_only_test.go` (`TestSuperadminIsLANOnly`).
+  `lan_only_test.go` (`TestSuperadminIsLANOnly`, `TestDataDeleteIsLANOnly`,
+  `TestTrackerItemDeleteIsLANOnly`).
 - **Login lockout.** `/api/login`, `/admin/api/login` and the user and admin
   adds of `/api/account/add` share `LoginLimiter` (five failures per account
-  and client address lock it for 15 minutes; an admin add shares the admin
-  login's budget). The client address is `ClientIP(r)`: the direct peer
+  and client address lock it for 15 minutes). Keys are per account, never
+  per typed form: a user is `user:<entity id>` (`userLimiterKey`), whether
+  named by email at `/api/login` (login and setup) or by id at the add, and
+  an email or id that resolves to no single account gets its own
+  `unresolved:<value>` key; an admin is `admin:<bare account name>` of the
+  matched process owner or `administrators` record (`resolveAdminAccount`),
+  so `DOMAIN\name`, `name`, any case and the email alias share one budget
+  at the admin login and the admin add. The OS password check still gets
+  the name as resolved before. The client address is `ClientIP(r)`: the direct peer
   (`RemoteAddr`), except that `X-Forwarded-For`/`X-Real-IP` are trusted when
   the peer is loopback (Outpost runs on the same host and overwrites
   `X-Forwarded-For`).
@@ -167,8 +183,11 @@ cloudbox, the `outpost` block in `config.json` enables two orthogonal features
 - **Trusted-header SSO** (`sso`, `sso_secret`) — middleware in
   `internal/handlers/outpost_sso.go` HMAC-verifies the request the cloudbox
   → Outpost chain signed. The identity is the signed `X-Periscope-User`
-  only; Outpost stamps `Remote-User` equal to it, and a request whose
-  `Remote-User` is present and differs (case-insensitive) is refused with 403.
+  only; Outpost stamps `Remote-User` equal to it, so a `Remote-User` that is
+  present must be exactly one value equal to it (case-insensitive): empty,
+  repeated or differing is refused with 403. The session's display name is
+  the roster name, else the email's local part; the unsigned `Remote-Name`
+  is never read.
   ClassGo authorizes the verified email using its local roster or the
   configured administrator emails. Anonymous callers see the login form.
   Unknown emails receive a 403. Cloud sessions can have admin access
@@ -206,7 +225,10 @@ path list in outpost's config:
 - `RequireSuperAdminAPI` (restore, purge, the scheduler monitor) does the same
   `IsCloudRequest` 404 before its session checks, so a superadmin session made
   on the LAN cannot be used through the tunnel. The scheduler monitor's
-  WebSocket also accepts only a same-origin `Origin` (or none).
+  WebSocket also accepts only a same-origin `Origin` (or none): exactly one
+  valid `http(s)` origin whose scheme, host and effective port equal the
+  request's (scheme from TLS, or `X-Forwarded-Proto` from a loopback peer);
+  an empty, malformed, `null` or repeated `Origin` gets 403.
 
 The check is **fail-safe**: a LAN attacker forging `X-Forwarded-Prefix` only
 makes itself look *more* like cloud, which can only restrict it further — never
