@@ -15,6 +15,7 @@ import shutil
 import signal
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -33,13 +34,12 @@ CONTROL = STATE / "server.json"
 OWNER = STATE / "owner.cookie"
 DB = STATE / "classgo.db"
 
+os.umask(0o077)
+
 EXPORT = "/admin/export"
 API = "/api/v1"
 UPLOAD = f"{API}/import/upload"
 EXECUTE = f"{API}/import/execute"
-STUDENT_EMAIL = "student@" + "fixture.invalid"
-ADMIN_EMAIL = "admin@" + "fixture.invalid"
-SUPER_EMAIL = "super@" + "fixture.invalid"
 SECTION = {
     "exports": [("GET", EXPORT), ("GET", EXPORT + "/xlsx"),
                 ("GET", EXPORT + "/csv?type=rooms"), ("GET", EXPORT + "/csv/zip")],
@@ -58,7 +58,14 @@ def db_query(sql, params=()):
         return db.execute(sql, params).fetchall()
 
 
+def identities():
+    return json.loads((STATE / "identities.json").read_text())
+
+
 def seed():
+    suffix = f"{secrets.token_hex(8)}.invalid"
+    emails = {role: f"{role}@{suffix}" for role in ("student", "admin", "cloud-super")}
+    (STATE / "identities.json").write_text(json.dumps(emails))
     shutil.copytree(IMPL / "data/csv.example", DATA / "csv")
     with (DATA / "csv/rooms.csv").open("a") as rooms:
         rooms.write((HERE / "scripts/seed/rooms.csv").read_text())
@@ -68,7 +75,7 @@ def seed():
     email = rows[0].index("email")
     for row in rows[1:]:
         if row[0] == "S001":
-            row[email] = STUDENT_EMAIL
+            row[email] = emails["student"]
     with students.open("w", newline="") as file:
         csv.writer(file).writerows(rows)
     RUN.mkdir()
@@ -77,12 +84,21 @@ def seed():
         "app_name": "Data Spec",
         "pin_mode": "off",
         "administrators": [
-            {"username": "fixture-admin", "email": ADMIN_EMAIL, "role": "admin"},
-            {"username": "fixture-super", "email": SUPER_EMAIL, "role": "superadmin"},
+            {"username": secrets.token_hex(8), "email": emails["admin"], "role": "admin"},
+            {"username": secrets.token_hex(8), "email": emails["cloud-super"], "role": "superadmin"},
         ],
         "outpost": {"sso": True, "sso_secret": secrets.token_hex(32)},
     }
     (RUN / "config.json").write_text(json.dumps(config))
+
+
+def check_state():
+    if STATE.is_symlink():
+        raise ValueError("the synthetic state directory cannot be a symlink")
+    if STATE.exists():
+        info = STATE.stat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ValueError("the synthetic state directory must be private to the current user")
 
 
 def status():
@@ -138,6 +154,8 @@ def supervise(rebuild):
 
 
 def serve(rebuild=False):
+    if sys.platform != "darwin" or not shutil.which("sandbox-exec"):
+        raise ValueError("serving requires the macOS loopback sandbox")
     if CONTROL.exists():
         if rebuild:
             raise ValueError("stop the server before rebuilding")
@@ -177,7 +195,7 @@ def serve(rebuild=False):
         try:
             if not (STATE / "seeded").exists():
                 with sqlite3.connect(DB) as db:
-                    db.executescript((HERE / "scripts/seed/attendance.sql").read_text())
+                    db.executescript((HERE / "scripts/seed/state.sql").read_text())
                 (STATE / "seeded").touch()
             body = {"username": subprocess.check_output(["id", "-un"], text=True).strip(),
                     "password": control["password"]}
@@ -222,15 +240,15 @@ def signed_identity(email):
 
 
 def request(role, method, path, body=None, content_type="application/json"):
+    if not path.startswith("/") or path.startswith("//"):
+        raise ValueError("expected a path on the synthetic server")
     headers = {}
     if role == "owner":
         headers["Cookie"] = OWNER.read_text()
     elif role == "forwarded":
         headers["X-Forwarded-Prefix"] = "/fixture/data"
     elif role in {"student", "admin", "cloud-super"}:
-        headers.update(signed_identity({
-            "student": STUDENT_EMAIL, "admin": ADMIN_EMAIL, "cloud-super": SUPER_EMAIL,
-        }[role]))
+        headers.update(signed_identity(identities()[role]))
     elif role != "anonymous":
         raise ValueError("unknown fixture identity")
     if body is not None:
@@ -253,7 +271,7 @@ def http_view(response, body):
     if disposition is not None:
         result["disposition"] = re.sub(r"\d{4}-\d{2}-\d{2}(?=\.)", "<DATE>", disposition)
     if media == "application/json":
-        result["body"] = json.loads(body.replace(STUDENT_EMAIL.encode(), b"<STUDENT_EMAIL>"))
+        result["body"] = json.loads(body.replace(identities()["student"].encode(), b"<STUDENT_EMAIL>"))
     elif media.startswith("text/plain") or (media == "text/csv" and response.status >= 400):
         result["body"] = body.decode().rstrip("\n")
     return result
@@ -317,12 +335,15 @@ def upload(role, name, field):
         raise ValueError("choose an upload fixture from examples")
     if not field.isidentifier():
         raise ValueError("invalid multipart field")
-    name = path.name
+    return upload_bytes(role, path.name, path.read_bytes(), field)
+
+
+def upload_bytes(role, name, contents, field):
     boundary = secrets.token_hex(16)
     body = (
         f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{name}"\r\n'
         "Content-Type: application/octet-stream\r\n\r\n"
-    ).encode() + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    ).encode() + contents + f"\r\n--{boundary}--\r\n".encode()
     response, data = request(role, "POST", UPLOAD, body, f"multipart/form-data; boundary={boundary}")
     view = http_view(response, data)
     key = view.get("body", {}).get("upload_id") if isinstance(view.get("body"), dict) else None
@@ -355,7 +376,8 @@ def record(entity, entity_id):
 
 
 def roster():
-    names = ("parents", "students", "teachers", "rooms", "schedules", "attendance", "teacher_attendance")
+    names = ("parents", "students", "teachers", "rooms", "schedules",
+             "attendance", "teacher_attendance", "import_log")
     return {name: db_query(f"SELECT count(*) FROM {name}")[0][0] for name in names}
 
 
@@ -413,6 +435,7 @@ def gotest(package, name):
 
 
 def main():
+    check_state()
     match sys.argv[1:]:
         case ["status", "--json"]:
             emit(status())
@@ -435,6 +458,11 @@ def main():
             emit(export(role, path))
         case ["upload", role, name, field, "--json"]:
             emit(upload(role, name, field))
+        case ["reupload-workbook", role, "--json"]:
+            response, data = request(role, "GET", EXPORT + "/xlsx")
+            if response.status != 200:
+                raise ValueError("workbook download failed")
+            emit(upload_bytes(role, "export.xlsx", data, "file"))
         case ["execute", role, decisions, "--json"]:
             emit(execute(role, decisions))
         case ["soft-delete", entity, entity_id, "--json"]:

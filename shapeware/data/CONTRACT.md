@@ -8,16 +8,107 @@ starts with a fresh temporary home and state. No request follows redirects.
 The system assigns the initial loopback port. The launcher masks the server's
 export date as <DATE> and UUID upload IDs as <UPLOAD> after checking their
 format. HTTP summaries include status, cache policy, location and media type.
-JSON objects are closed and compared structurally. Text error bodies are preserved. ZIP and XLSX reports contain exact
-member or sheet names, ordered header cells and data-row counts.
+JSON objects are closed and compared structurally. Text error bodies are preserved. The synthetic student email is masked as <STUDENT_EMAIL>. ZIP and XLSX
+reports contain exact member or sheet names, ordered header cells and data-row
+counts.
+
+## Fixture and actors
+
+Start with the committed sample CSVs, replace the S001 email with a disposable
+SSO identity, and add R90 Lift Lab. The two student attendance rows, the one
+teacher attendance row and the import-log marker come from
+[the state fixture](scripts/seed/state.sql). The room addition lives in
+[scripts/seed/rooms.csv](scripts/seed/rooms.csv).
+
+| Launcher role | Session presented to ClassGo |
+|---|---|
+| anonymous | Direct anonymous request |
+| forwarded | Forwarded prefix with no trusted identity |
+| student | Signed Outpost roster identity for S001 |
+| admin | Signed Outpost identity for an ordinary admin in the temp configuration |
+| cloud-super | Signed Outpost identity for a configured superadmin alias absent from the roster |
+| owner | Process owner's admin session from direct e2efake login |
+
+## Route and state rules
+
+| Route | Gate | Current behavior |
+|---|---|---|
+| /admin/export | Admin page gate | CSV attachment with student and teacher attendance ordered newest first. Inclusive from/to date filtering requires both bounds. |
+| /admin/export/xlsx | Admin page gate | Dated workbook with five roster sheets, student attendance and an empty Sheet1. |
+| /admin/export/csv?type=… | Admin page gate | One named entity CSV with an undated filename. Unknown or missing types return 400. |
+| /admin/export/csv/zip | Admin page gate | Dated archive of the five entity CSVs. ZIP member order can vary. |
+| /api/v1/import/upload | Admin API gate | POST multipart file. Upload classifies, validates and previews in memory. |
+| /api/v1/import/execute | Admin API gate | POST JSON with upload_id and optional decisions. Execute consumes the staged upload. |
+| /api/v1/restore | Superadmin API gate | POST JSON type and id. Clears the soft-delete flag and both metadata fields on one row. |
+| /api/v1/purge/preview | Superadmin API gate | GET with type and optional id. Single-row and whole-tab summaries count incoming references. |
+| /api/v1/purge | Superadmin API gate | POST JSON type, id and mode. Hard-deletes one soft-deleted row when the chosen mode permits it. |
+| /api/v1/purge/bulk | Superadmin API gate | POST JSON type and mode. Attempts all soft-deleted rows of the type and reports rows skipped. |
+
+- The admin export gate redirects unsigned and non-admin callers to
+  /admin/login. API gates return 401 JSON for anonymous requests and
+  403 JSON for insufficient session roles. The signed superadmin alias with
+  no roster record is refused by Outpost SSO itself with 403 HTML.
+- Exports read SQLite, omitting soft-deleted entities. Students and parents
+  have additional columns in XLSX. The Attendance sheet uses student
+  attendance, whereas the /admin/export CSV includes staff attendance.
+- Upload accepts xls, xlsx and csv extensions case-insensitively. For CSV or
+  XLSX the first row containing an id header selects data format. Otherwise
+  the first sheet or CSV rows are read as a positional namelist. XLS always
+  takes the namelist path. A namelist preview reports new entries, matches
+  and conflicts. A data preview reports counts by entity type. A staged
+  upload is held in memory for up to 30 minutes.
+- Namelist execution recomputes matching, inserts new rows by default,
+  supports merge or insert for conflicts, and skips undecided conflicts.
+  Data execution replaces each entity index with the uploaded rows. A
+  single-entity data CSV currently clears even the absent indexes (KI-2).
+- Restore and purge accept students, parents, teachers, rooms and schedules.
+  Strict purge refuses any incoming references. Cascade deletes dependent
+  rows where applicable, clearing some foreign keys and exact schedule list
+  references. Detach keeps applicable dependent rows with blank or NULL
+  references, removes exact schedule-list tokens, and deletes certain
+  dependents such as matching user preferences. Bulk processes soft-deleted
+  rows individually and an individual failure is included in skipped.
+- Startup reads tutoros.xlsx first, then data/csv, then CSV files directly
+  under the configured data directory. The watcher debounces qualifying
+  writes or creates in that top-level directory for 500 ms. A nested CSV
+  write alone does not produce an import (KI-1). An event on a top-level
+  CSV while data/csv exists triggers a reread of the nested source.
+- The rebuild flag drops the five entity indexes, attendance_meta and
+  import_log, recreates the schema and imports from the spreadsheet before
+  serving HTTP. The marker in import_log distinguishes rebuilding from a
+  normal startup import. Student and teacher attendance survive.
+- The HTTP restore action reverses a soft delete. Backup archive creation,
+  restore-on-startup and restore engine behavior are covered by
+  [data-backup-restore](../data-backup-restore/CONTRACT.md).
 
 ## Commands
 
-- The cg-data serve, status --json and stop verbs control the isolated process.
-- The gates ROLE SECTION --json verb checks all endpoints in an export,
-  import or destructive route group.
+- The serve, serve --rebuild-db, status --json and stop verbs control the
+  isolated process. Use stop before rebuilding on the same state.
+- The gates ROLE SECTION --json verb reports each route response in the
+  exports, imports or destructive group. The request ROLE METHOD PATH
+  [JSON] --json verb sends one direct request as the named fixture actor.
 - The export ROLE PATH --json verb inspects a download. The csv-rows ROLE
-  PATH --json verb returns CSV data rows.
+  PATH --json verb returns CSV data rows. The reupload-workbook ROLE --json
+  verb uploads the current XLSX download without executing the import.
+- The upload ROLE EXAMPLE FIELD --json verb sends an example as multipart
+  form data. The execute ROLE DECISIONS --json verb uses the ID from the
+  last successful upload. DECISIONS is a JSON object keyed by row index.
+- The soft-delete verb prepares a row through the People API. The record,
+  roster, rooms, student-dependencies and namelist-state verbs read only
+  the fixture SQLite database. The watch verb modifies only synthetic
+  spreadsheet files and polls for a visible index change.
+- The gotest PACKAGE TEST verb runs exactly one cited existing Go test
+  from a scratch directory. The status and exit of that named test are
+  checked, and raw test output stays out of the evidence.
+
+## Coverage limits
+
+The checks use simulated Outpost headers and do not run the proxy, Windows
+OS authentication, a browser, upload expiry timing, or server error
+injection. ZIP and XLSX payloads are inspected structurally. The workbook
+round trip covers the current rejection of this exported workbook. Successful
+legacy XLS and externally prepared XLSX samples are outside this evidence.
 
 ## Assertions from real runs
 
@@ -83,7 +174,7 @@ exit: 0
 
 ### D-007
 
-The export page URL responds with an attendance CSV attachment.
+The base export route sends an attendance CSV attachment.
 
 ```console
 $ cg-data export owner /admin/export --json
@@ -303,6 +394,16 @@ exit: 0
 
 ### D-029
 
+Re-uploading the app's own workbook reads the blank first sheet and reports no data rows (KI-4).
+
+```console
+$ cg-data reupload-workbook admin --json
+{"body":{"error":"File has no data rows"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+```
+exit: 0
+
+### D-030
+
 Execution requires an upload ID.
 
 ```console
@@ -311,7 +412,7 @@ $ cg-data request admin POST /api/v1/import/execute '{}' --json
 ```
 exit: 0
 
-### D-030
+### D-031
 
 An unknown upload ID must be uploaded again.
 
@@ -321,7 +422,7 @@ $ cg-data request admin POST /api/v1/import/execute '{"upload_id":"missing"}' --
 ```
 exit: 0
 
-### D-031
+### D-032
 
 Anonymous callers cannot restore, preview or purge.
 
@@ -331,7 +432,7 @@ $ cg-data gates anonymous destructive --json
 ```
 exit: 0
 
-### D-032
+### D-033
 
 Forwarded anonymous callers cannot restore, preview or purge.
 
@@ -341,7 +442,7 @@ $ cg-data gates forwarded destructive --json
 ```
 exit: 0
 
-### D-033
+### D-034
 
 A signed ordinary admin cannot restore, preview or purge.
 
@@ -351,7 +452,7 @@ $ cg-data gates admin destructive --json
 ```
 exit: 0
 
-### D-034
+### D-035
 
 A signed configured superadmin alias without a matching roster entry is barred by SSO.
 
@@ -361,7 +462,7 @@ $ cg-data gates cloud-super destructive --json
 ```
 exit: 0
 
-### D-035
+### D-036
 
 Restore requires POST.
 
@@ -371,7 +472,7 @@ $ cg-data request owner GET /api/v1/restore --json
 ```
 exit: 0
 
-### D-036
+### D-037
 
 Restore must decode JSON.
 
@@ -381,7 +482,7 @@ $ cg-data request owner POST /api/v1/restore invalid --json
 ```
 exit: 0
 
-### D-037
+### D-038
 
 Restore checks entity type.
 
@@ -391,7 +492,7 @@ $ cg-data request owner POST /api/v1/restore '{"type":"unknown","id":"S003"}' --
 ```
 exit: 0
 
-### D-038
+### D-039
 
 Restore requires an ID.
 
@@ -401,7 +502,7 @@ $ cg-data request owner POST /api/v1/restore '{"type":"students"}' --json
 ```
 exit: 0
 
-### D-039
+### D-040
 
 Restore reports a missing row.
 
@@ -411,7 +512,7 @@ $ cg-data request owner POST /api/v1/restore '{"type":"students","id":"missing"}
 ```
 exit: 0
 
-### D-040
+### D-041
 
 Soft-delete the synthetic student using the People API as setup.
 
@@ -421,7 +522,7 @@ $ cg-data soft-delete students S003 --json
 ```
 exit: 0
 
-### D-041
+### D-042
 
 The soft delete leaves a row with all three markers set.
 
@@ -431,7 +532,7 @@ $ cg-data record students S003 --json
 ```
 exit: 0
 
-### D-042
+### D-043
 
 Restore the same student through the HTTP endpoint.
 
@@ -441,7 +542,7 @@ $ cg-data request owner POST /api/v1/restore '{"type":"students","id":"S003"}' -
 ```
 exit: 0
 
-### D-043
+### D-044
 
 The existing row has its delete flag cleared and both metadata fields NULL.
 
@@ -451,7 +552,7 @@ $ cg-data record students S003 --json
 ```
 exit: 0
 
-### D-044
+### D-045
 
 Preview requires GET.
 
@@ -461,7 +562,7 @@ $ cg-data request owner POST /api/v1/purge/preview '{}' --json
 ```
 exit: 0
 
-### D-045
+### D-046
 
 Preview rejects unknown types.
 
@@ -471,7 +572,7 @@ $ cg-data request owner GET '/api/v1/purge/preview?type=unknown' --json
 ```
 exit: 0
 
-### D-046
+### D-047
 
 A single ID counts exact list references and shows nonzero dependency counts and their sum.
 
@@ -481,7 +582,7 @@ $ cg-data request owner GET '/api/v1/purge/preview?type=students&id=S001' --json
 ```
 exit: 0
 
-### D-047
+### D-048
 
 A whole-tab preview counts only soft-deleted rows and sums their dependencies.
 
@@ -491,7 +592,7 @@ $ cg-data request owner GET '/api/v1/purge/preview?type=students' --json
 ```
 exit: 0
 
-### D-048
+### D-049
 
 Single purge requires POST.
 
@@ -501,7 +602,7 @@ $ cg-data request owner GET /api/v1/purge --json
 ```
 exit: 0
 
-### D-049
+### D-050
 
 Single purge rejects non-JSON bodies.
 
@@ -511,7 +612,7 @@ $ cg-data request owner POST /api/v1/purge invalid --json
 ```
 exit: 0
 
-### D-050
+### D-051
 
 Single purge checks type before ID and mode.
 
@@ -521,7 +622,7 @@ $ cg-data request owner POST /api/v1/purge '{"type":"unknown"}' --json
 ```
 exit: 0
 
-### D-051
+### D-052
 
 Single purge requires an ID.
 
@@ -531,7 +632,7 @@ $ cg-data request owner POST /api/v1/purge '{"type":"students","mode":"strict"}'
 ```
 exit: 0
 
-### D-052
+### D-053
 
 Single purge validates the mode.
 
@@ -541,7 +642,7 @@ $ cg-data request owner POST /api/v1/purge '{"type":"students","id":"S001","mode
 ```
 exit: 0
 
-### D-053
+### D-054
 
 Even cascade refuses an active record.
 
@@ -551,7 +652,7 @@ $ cg-data request owner POST /api/v1/purge '{"type":"students","id":"S001","mode
 ```
 exit: 0
 
-### D-054
+### D-055
 
 Purge reports a missing row as a conflict.
 
@@ -561,7 +662,7 @@ $ cg-data request owner POST /api/v1/purge '{"type":"students","id":"missing","m
 ```
 exit: 0
 
-### D-055
+### D-056
 
 Soft-delete student S001, which has attendance, task assignments and class references.
 
@@ -571,7 +672,7 @@ $ cg-data soft-delete students S001 --json
 ```
 exit: 0
 
-### D-056
+### D-057
 
 Whole-tab preview now counts the one soft-deleted row.
 
@@ -581,7 +682,7 @@ $ cg-data request owner GET '/api/v1/purge/preview?type=students' --json
 ```
 exit: 0
 
-### D-057
+### D-058
 
 Strict mode refuses the soft-deleted record while dependencies exist.
 
@@ -591,7 +692,7 @@ $ cg-data request owner POST /api/v1/purge '{"type":"students","id":"S001","mode
 ```
 exit: 0
 
-### D-058
+### D-059
 
 The strict refusal keeps the soft-deleted student and dependent data.
 
@@ -601,7 +702,7 @@ $ cg-data student-dependencies S001 --json
 ```
 exit: 0
 
-### D-059
+### D-060
 
 Cascade deletes the student and dependent rows and removes schedule list references.
 
@@ -611,7 +712,7 @@ $ cg-data request owner POST /api/v1/purge '{"type":"students","id":"S001","mode
 ```
 exit: 0
 
-### D-060
+### D-061
 
 Cascade leaves neither the record, its attendance or personal tasks, nor its exact tokens in class lists.
 
@@ -621,7 +722,7 @@ $ cg-data student-dependencies S001 --json
 ```
 exit: 0
 
-### D-061
+### D-062
 
 Soft-delete S002 to isolate the detach example.
 
@@ -631,7 +732,7 @@ $ cg-data soft-delete students S002 --json
 ```
 exit: 0
 
-### D-062
+### D-063
 
 Detach reports its affected rows and list updates.
 
@@ -641,7 +742,7 @@ $ cg-data request owner POST /api/v1/purge '{"type":"students","id":"S002","mode
 ```
 exit: 0
 
-### D-063
+### D-064
 
 The student is gone and Bob's attendance survives with a blank student ID.
 
@@ -651,7 +752,7 @@ $ cg-data student-dependencies S002 --json
 ```
 exit: 0
 
-### D-064
+### D-065
 
 Bulk purge requires POST.
 
@@ -661,7 +762,7 @@ $ cg-data request owner GET /api/v1/purge/bulk --json
 ```
 exit: 0
 
-### D-065
+### D-066
 
 Bulk purge rejects non-JSON input.
 
@@ -671,7 +772,7 @@ $ cg-data request owner POST /api/v1/purge/bulk invalid --json
 ```
 exit: 0
 
-### D-066
+### D-067
 
 Bulk purge validates the type.
 
@@ -681,7 +782,7 @@ $ cg-data request owner POST /api/v1/purge/bulk '{"type":"unknown","mode":"stric
 ```
 exit: 0
 
-### D-067
+### D-068
 
 Bulk purge validates the mode.
 
@@ -691,7 +792,7 @@ $ cg-data request owner POST /api/v1/purge/bulk '{"type":"rooms"}' --json
 ```
 exit: 0
 
-### D-068
+### D-069
 
 Mark one used room and one independent room as soft-deleted.
 
@@ -701,7 +802,7 @@ $ cg-data soft-delete rooms R01 --json
 ```
 exit: 0
 
-### D-069
+### D-070
 
 The synthetic room has no schedule dependencies.
 
@@ -711,7 +812,7 @@ $ cg-data soft-delete rooms R90 --json
 ```
 exit: 0
 
-### D-070
+### D-071
 
 Bulk room preview counts both records and only the inbound references.
 
@@ -721,7 +822,7 @@ $ cg-data request owner GET '/api/v1/purge/preview?type=rooms' --json
 ```
 exit: 0
 
-### D-071
+### D-072
 
 Strict bulk purges the independent record and returns a reason for the one it skips.
 
@@ -731,7 +832,7 @@ $ cg-data request owner POST /api/v1/purge/bulk '{"type":"rooms","mode":"strict"
 ```
 exit: 0
 
-### D-072
+### D-073
 
 The skipped room remains soft-deleted.
 
@@ -741,7 +842,7 @@ $ cg-data record rooms R01 --json
 ```
 exit: 0
 
-### D-073
+### D-074
 
 The unreferenced room no longer exists.
 
@@ -751,7 +852,7 @@ $ cg-data record rooms R90 --json
 ```
 exit: 0
 
-### D-074
+### D-075
 
 An active room survives bulk purge.
 
@@ -761,7 +862,7 @@ $ cg-data record rooms R02 --json
 ```
 exit: 0
 
-### D-075
+### D-076
 
 Detach bulk clears the remaining room reference and deletes that soft-deleted room.
 
@@ -771,7 +872,7 @@ $ cg-data request owner POST /api/v1/purge/bulk '{"type":"rooms","mode":"detach"
 ```
 exit: 0
 
-### D-076
+### D-077
 
 No deleted room is left to purge.
 
@@ -781,17 +882,17 @@ $ cg-data request owner GET '/api/v1/purge/preview?type=rooms' --json
 ```
 exit: 0
 
-### D-077
+### D-078
 
-The SQL-backed roster reflects the HTTP changes before restarting.
+Before rebuilding, the SQL indexes reflect purge and the synthetic import-log row is present.
 
 ```console
 $ cg-data roster --json
-{"attendance":1,"parents":8,"rooms":3,"schedules":11,"students":10,"teacher_attendance":1,"teachers":4}
+{"attendance":1,"import_log":1,"parents":8,"rooms":3,"schedules":11,"students":10,"teacher_attendance":1,"teachers":4}
 ```
 exit: 0
 
-### D-078
+### D-079
 
 Stop the app to rebuild from the unchanged spreadsheet.
 
@@ -801,7 +902,7 @@ stopped
 ```
 exit: 0
 
-### D-079
+### D-080
 
 Start with the rebuild flag and resume serving on a new port.
 
@@ -811,17 +912,17 @@ http://localhost:.../
 ```
 exit: 0
 
-### D-080
+### D-081
 
-The five spreadsheet indexes are restored and both sets of attendance rows survive.
+Rebuild drops the import-log marker, reloads the five spreadsheet indexes and preserves attendance.
 
 ```console
 $ cg-data roster --json
-{"attendance":1,"parents":8,"rooms":5,"schedules":11,"students":12,"teacher_attendance":1,"teachers":4}
+{"attendance":1,"import_log":0,"parents":8,"rooms":5,"schedules":11,"students":12,"teacher_attendance":1,"teachers":4}
 ```
 exit: 0
 
-### D-081
+### D-082
 
 Export after rebuild still serves the restored room roster.
 
@@ -831,7 +932,7 @@ $ cg-data export owner '/admin/export/csv?type=rooms' --json
 ```
 exit: 0
 
-### D-082
+### D-083
 
 Editing a file inside data/csv alone leaves the indexed room name unchanged during a bounded wait (KI-1).
 
@@ -841,7 +942,7 @@ $ cg-data watch nested --json
 ```
 exit: 0
 
-### D-083
+### D-084
 
 A subsequent write to a CSV in the watched data directory triggers import from data/csv.
 
@@ -851,7 +952,7 @@ $ cg-data watch root-event --json
 ```
 exit: 0
 
-### D-084
+### D-085
 
 Read the newly imported room through the HTTP export without restarting.
 
@@ -861,7 +962,7 @@ $ cg-data csv-rows owner '/admin/export/csv?type=rooms' --json
 ```
 exit: 0
 
-### D-085
+### D-086
 
 Namelist preview classifies new, existing and conflicting rows; a blank name row is omitted.
 
@@ -871,7 +972,7 @@ $ cg-data upload admin examples/namelist.csv file --json
 ```
 exit: 0
 
-### D-086
+### D-087
 
 Preview does not add the new student or change the grade of the existing one.
 
@@ -881,7 +982,7 @@ $ cg-data namelist-state --json
 ```
 exit: 0
 
-### D-087
+### D-088
 
 Execute inserts the new entry, merges the conflict on request, and leaves the matching row alone.
 
@@ -891,7 +992,7 @@ $ cg-data execute admin '{"2":"merge"}' --json
 ```
 exit: 0
 
-### D-088
+### D-089
 
 Read the changed student values back from SQLite.
 
@@ -901,7 +1002,7 @@ $ cg-data namelist-state --json
 ```
 exit: 0
 
-### D-089
+### D-090
 
 The consumed upload cannot execute twice.
 
@@ -911,7 +1012,7 @@ $ cg-data execute admin '{}' --json
 ```
 exit: 0
 
-### D-090
+### D-091
 
 A header-based CSV uploads as data and reports counts by entity.
 
@@ -921,7 +1022,7 @@ $ cg-data upload admin examples/rooms.csv file --json
 ```
 exit: 0
 
-### D-091
+### D-092
 
 Preview leaves the existing room index untouched.
 
@@ -931,7 +1032,7 @@ $ cg-data rooms --json
 ```
 exit: 0
 
-### D-092
+### D-093
 
 Execute loads the two uploaded rooms.
 
@@ -941,7 +1042,7 @@ $ cg-data execute admin '{}' --json
 ```
 exit: 0
 
-### D-093
+### D-094
 
 The room index replaces old rows and returns the new values.
 
@@ -951,17 +1052,17 @@ $ cg-data rooms --json
 ```
 exit: 0
 
-### D-094
+### D-095
 
 A single-entity CSV also clears the four absent entity indexes (KI-2); attendance remains.
 
 ```console
 $ cg-data roster --json
-{"attendance":1,"parents":0,"rooms":2,"schedules":0,"students":0,"teacher_attendance":1,"teachers":0}
+{"attendance":1,"import_log":0,"parents":0,"rooms":2,"schedules":0,"students":0,"teacher_attendance":1,"teachers":0}
 ```
 exit: 0
 
-### D-095
+### D-096
 
 The existing Go test pins soft-delete restoration in the handler.
 
@@ -971,7 +1072,7 @@ PASS TestRestore_SoftDeletedStudent
 ```
 exit: 0
 
-### D-096
+### D-097
 
 The existing Go test pins exact-token removal from schedule lists.
 
@@ -981,7 +1082,7 @@ PASS TestPurge_StudentRemovedFromScheduleList
 ```
 exit: 0
 
-### D-097
+### D-098
 
 The existing Go test pins strict bulk skip handling.
 
@@ -991,7 +1092,7 @@ PASS TestPurgeBulk_StrictSkipsDependents
 ```
 exit: 0
 
-### D-098
+### D-099
 
 The existing datastore test covers insert, conflict choices and read-back.
 
@@ -1001,7 +1102,7 @@ PASS TestFullImportFlow
 ```
 exit: 0
 
-### D-099
+### D-100
 
 Stop the isolated app.
 
@@ -1011,7 +1112,7 @@ stopped
 ```
 exit: 0
 
-### D-100
+### D-101
 
 After stopping, the app reports stopped.
 

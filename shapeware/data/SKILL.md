@@ -32,7 +32,16 @@ process with a random sandbox password.
 
 ## Known issues
 
-See the observed behaviors in the contract.
+- KI-1 [open] feature:watcher an in-place edit under data/csv does not reach the file watcher. A qualifying event in the parent data directory triggers the nested CSV reimport. The contract records the bounded wait and subsequent visible export.
+  retry: 1
+  cause: proven by synthetic edit and parent event, and by the watcher registration.
+- KI-2 [open] feature:data-import executing an entity CSV clears the four entity indexes absent from the upload, although the import UI describes replacement for the listed types. The contract records both the room replacement and the emptied indexes.
+  retry: 1
+  cause: proven by post-import SQLite queries. An absent entity slice is passed to an importer that interprets it as an empty replacement.
+- KI-3 [open] feature:destructive-gate security finding, see manager
+- KI-4 [open] feature:export-workbook the exported XLSX has an empty Sheet1 first and the upload checks that sheet for data, so uploading the exported file returns 400 File has no data rows.
+  retry: 1
+  cause: proven by downloading and uploading the workbook in the sandbox.
 
 ## Venue
 
@@ -42,4 +51,6 @@ See the observed behaviors in the contract.
   downloads, comparing headers and data-row counts.
 - The launcher connects to IPv4 loopback. The app itself binds a wildcard
   listener. On macOS the launcher applies a sandbox profile restricting
-  inbound network connections to localhost.
+  inbound network connections to localhost. Serving currently requires this
+  macOS profile. Other operating systems and a spec-to-source rebuild drill
+  remain unmeasured.

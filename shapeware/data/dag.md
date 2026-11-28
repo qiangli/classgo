@@ -123,7 +123,7 @@ ref="$(cd .shapeware/bin && pwd -P)/cg-data"
 ```
 
 ### mutate
-Run output and exit-status mutations. Set SHARDS and SHARD for a parallel partition.
+Run output and exit-status mutations. Set CONFORM to a standalone conform with shard support to run partitions using SHARDS and SHARD. The bundled judge can run the full suite in one process.
 Effects: read, write, exec, net
 Band: none
 
@@ -137,5 +137,7 @@ if [ -n "${SHARDS:-}" ]; then
   args=(--shards "$SHARDS" --shard "${SHARD:?select a shard}")
   suffix=".$SHARD-of-$SHARDS"
 fi
-"$BASHY" conform mutate CONTRACT.md --path "$(cd .shapeware/bin && pwd -P)" --dir "$PWD" --fresh-home "${args[@]}" | tee "evidence/mutate$suffix.log"
+judge=("$BASHY" conform)
+if [ -n "${CONFORM:-}" ]; then judge=("$CONFORM"); fi
+"${judge[@]}" mutate CONTRACT.md --path "$(cd .shapeware/bin && pwd -P)" --dir "$PWD" --fresh-home "${args[@]}" | tee "evidence/mutate$suffix.log"
 ```
