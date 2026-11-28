@@ -1,0 +1,314 @@
+# shell-frame feature list. Ids are stable across versions.
+# Acceptance lines are "command => expected output"; checks/acceptance.bsh
+# runs them in this order against one app and one state folder, in a
+# scratch HOME it makes itself (CONTRACT.md, "How assertions are judged").
+#   CMD => TEXT            exit 0 and exactly this output, its lines joined by " / ";
+#                          "..." in TEXT matches any text
+#   CMD | JQ => VALUE      exit 0 and this value from the --json output
+#   CMD => ERROR N TEXT    exit N and output containing TEXT
+# The data is the synthetic sample data/csv.example (students S001 Alice
+# Wang to S012, teachers T01 Sarah Smith to T04, parents P001 to P008) and
+# this folder's synthetic addition in scripts/seed/ (student S014 Nora
+# Quinn). The launcher signs in the e2efake sandbox superadmin, S014, T01 and
+# P001 with per-state random passwords, and simulates Outpost-signed cloud
+# requests with a per-state synthetic sso_secret.
+- id: app-start
+  status: verified
+  critical: false
+  effort: 2
+  intent: Anyone with a checkout can start the Shell frame on a fresh synthetic state folder (the e2efake sandbox build, Outpost SSO on with a synthetic secret), on a port the system picks; starting it again keeps the running app.
+  acceptance:
+    - shellframe status --json | .running => false
+    - shellframe serve => http://127.0.0.1:.../
+    - shellframe serve => http://127.0.0.1:.../
+    - shellframe status --json | .running => true
+- id: version
+  status: verified
+  critical: false
+  effort: 1
+  intent: Anyone, with no session, on the LAN or through the cloud tunnel, can read the running build's app name, short commit, commit time, dirty flag and Go version as JSON.
+  acceptance:
+    - shellframe request GET /api/version => 200 application/json / {"app":"ClassGo","commit":"...","commit_time":"...","dirty":...,"go":"go..."}
+    - shellframe request GET /api/version --jq keys => 200 application/json / ["app","commit","commit_time","dirty","go"]
+    - shellframe request GET /api/version --jq '.commit | test("^[0-9a-f]{12}$")' => 200 application/json / true
+    - shellframe request GET /api/version --cloud --jq '[.app, (.go | startswith("go"))]' => 200 application/json / ["ClassGo",true]
+    - shellframe request POST /api/version --jq .app => 200 application/json / "ClassGo"
+- id: check-sessions
+  status: verified
+  critical: false
+  effort: 1
+  intent: The checks can sign in as the sandbox superadmin and as a synthetic student, teacher and parent through the app's own login routes, so the frame can be judged per role (login behaviour itself is specified by shell-session).
+  acceptance:
+    - shellframe login superadmin => 200 application/json / {"ok":true,"redirect":"/admin","role":"admin"}
+    - shellframe login student => 200 application/json / {"ok":true,"redirect":"/home","role":"user"}
+    - shellframe login teacher => 200 application/json / {"ok":true,"redirect":"/home","role":"user"}
+    - shellframe login parent => 200 application/json / {"ok":true,"redirect":"/home","role":"user"}
+- id: home-anonymous
+  status: verified
+  critical: false
+  effort: 1
+  intent: A visitor with no session who opens /home gets the entry page with the login form, on the LAN and through the cloud tunnel.
+  acceptance:
+    - shellframe page /home => 200 text/html / title: ClassGo
+    - shellframe page /home --cloud => 200 text/html / title: ClassGo
+- id: home-tiles
+  status: verified
+  critical: false
+  effort: 2
+  intent: A signed-in user's /home shows the app tiles for their role: Tasks and Classes for everyone, Profile when the session has a roster entity, and Admin, Mobile and Kiosk for an admin.
+  acceptance:
+    - shellframe page /home --as student => 200 text/html / title: ClassGo - Home / tiles: Tasks, Classes, Profile
+    - shellframe page /home --as teacher => 200 text/html / title: ClassGo - Home / tiles: Tasks, Classes, Profile
+    - shellframe page /home --as parent => 200 text/html / title: ClassGo - Home / tiles: Tasks, Classes, Profile
+    - shellframe page /home --as superadmin => 200 text/html / title: ClassGo - Home / tiles: Tasks, Classes, Admin, Mobile, Kiosk
+- id: home-cloud-tiles
+  status: verified
+  critical: false
+  effort: 1
+  intent: Through the cloud tunnel the same tiles are shown, but the LAN-only tiles (Mobile, Kiosk) are greyed out as available on the local network only.
+  acceptance:
+    - shellframe page /home --sso nora.quinn@example.test => 200 text/html / title: ClassGo - Home / tiles: Tasks, Classes, Profile
+    - shellframe page /home --sso frame.admin@example.test => 200 text/html / title: ClassGo - Home / tiles: Tasks, Classes, Admin, Mobile (local network only), Kiosk (local network only)
+- id: cloud-superadmin-bar
+  status: verified
+  critical: true
+  effort: 1
+  intent: A cloud SSO identity is never elevated to superadmin, and an identity that is neither on the roster nor an administrator is refused with the Access denied page.
+  acceptance:
+    - shellframe page /home --sso frame.super@example.test => 403 text/html / title: Access denied
+    - shellframe page /home --sso nobody@example.test => 403 text/html / title: Access denied
+- id: dashboard-gate
+  status: verified
+  critical: true
+  effort: 1
+  intent: The dashboard frame needs a session: without one the caller is sent to the login page, on the LAN and through the cloud tunnel.
+  acceptance:
+    - shellframe page /dashboard => 302 text/html / -> /login
+    - shellframe page /dashboard --cloud => 302 text/html / -> /login
+- id: dashboard-frame
+  status: verified
+  critical: false
+  effort: 2
+  intent: The dashboard frame's navigation depends on the user type: Home, Tasks, My Items, Classes and Progress for everyone, and Students for a teacher.
+  acceptance:
+    - shellframe page /dashboard --as student => 200 text/html / title: ClassGo - Dashboard / nav: Home, Tasks, My Items, Classes, Progress
+    - shellframe page /dashboard --as teacher => 200 text/html / title: ClassGo - Dashboard / nav: Home, Tasks, My Items, Classes, Students, Progress
+    - shellframe page /dashboard --as parent => 200 text/html / title: ClassGo - Dashboard / nav: Home, Tasks, My Items, Classes, Progress
+    - shellframe page /dashboard --as superadmin => 200 text/html / title: ClassGo - Dashboard / nav: Home, Tasks, My Items, Classes, Progress
+    - shellframe page /dashboard --sso smith@example.com => 200 text/html / title: ClassGo - Dashboard / nav: Home, Tasks, My Items, Classes, Students, Progress
+- id: admin-gate
+  status: verified
+  critical: true
+  effort: 1
+  intent: The admin frame needs an admin session: without one, or with a student, teacher or parent session, the caller is sent to the admin login.
+  acceptance:
+    - shellframe page /admin => 302 text/html / -> /admin/login
+    - shellframe page /admin --as student => 302 text/html / -> /admin/login
+    - shellframe page /admin --as teacher => 302 text/html / -> /admin/login
+    - shellframe page /admin --as parent => 302 text/html / -> /admin/login
+    - shellframe page /admin --sso smith@example.com => 302 text/html / -> /admin/login
+    - shellframe page /admin --cloud => 302 text/html / -> /admin/login
+- id: admin-frame
+  status: verified
+  critical: false
+  effort: 2
+  intent: The admin frame's navigation lists the admin sections; the Scheduler entry is shown only to a superadmin.
+  acceptance:
+    - shellframe page /admin --as superadmin => 200 text/html / title: ClassGo - Admin / nav: Home, Check In/Out, Attendance, Schedule, Progress, Audit, Reports, Import, Data, Staff, Scheduler
+    - shellframe page /admin --sso frame.admin@example.test => 200 text/html / title: ClassGo - Admin / nav: Home, Check In/Out, Attendance, Schedule, Progress, Audit, Reports, Import, Data, Staff
+- id: settings
+  status: verified
+  critical: false
+  effort: 1
+  intent: Anyone can read the check-in settings (PIN mode, PIN required); the route never writes, whatever the method or body.
+  acceptance:
+    - shellframe request GET /api/settings => 200 application/json / {"pin_mode":"off","require_pin":false}
+    - shellframe request POST /api/settings '{"pin_mode":"center","require_pin":true}' => 200 application/json / {"pin_mode":"off","require_pin":false}
+    - shellframe request GET /api/settings => 200 application/json / {"pin_mode":"off","require_pin":false}
+    - shellframe request GET /api/settings --cloud => 200 application/json / {"pin_mode":"off","require_pin":false}
+    - shellframe request GET /api/settings --as superadmin => 200 application/json / {"pin_mode":"off","require_pin":false}
+- id: preferences-gate
+  status: verified
+  critical: true
+  effort: 1
+  intent: Per-user preferences need a session: without one, reads and writes are sent to the login page and nothing is stored.
+  acceptance:
+    - shellframe request GET /api/v1/preferences => 302 text/html / -> /login
+    - shellframe request POST /api/v1/preferences '{"theme":"dark"}' => 302 - / -> /login
+    - shellframe request GET /api/v1/preferences --cloud => 302 text/html / -> /login
+- id: preferences
+  status: verified
+  critical: false
+  effort: 2
+  intent: A signed-in user reads and writes their own UI preferences, a flat object of string values; keys merge on write, values must be strings, and each user's preferences are their own.
+  acceptance:
+    - shellframe request GET /api/v1/preferences --as student => 200 application/json / {}
+    - shellframe request POST /api/v1/preferences '{"home_bg_enabled":"true","theme":"dark"}' --as student => 200 application/json / {"ok":true}
+    - shellframe request GET /api/v1/preferences --as student => 200 application/json / {"home_bg_enabled":"true","theme":"dark"}
+    - shellframe request POST /api/v1/preferences '{"theme":"light"}' --as student => 200 application/json / {"ok":true}
+    - shellframe request GET /api/v1/preferences --as student => 200 application/json / {"home_bg_enabled":"true","theme":"light"}
+    - shellframe request GET /api/v1/preferences --as teacher => 200 application/json / {}
+    - shellframe request POST /api/v1/preferences 'not json' --as teacher => 400 application/json / {"error":"Invalid request","ok":false}
+    - shellframe request POST /api/v1/preferences '{"n":1}' --as teacher => 400 application/json / {"error":"Invalid request","ok":false}
+    - shellframe request PUT /api/v1/preferences '{}' --as teacher => 405 text/plain
+    - shellframe request GET /api/v1/preferences --as teacher => 200 application/json / {}
+    - shellframe request POST /api/v1/preferences '{"theme":"contrast"}' --as superadmin => 200 application/json / {"ok":true}
+    - shellframe request GET /api/v1/preferences --as superadmin => 200 application/json / {"theme":"contrast"}
+    - shellframe request GET /api/v1/preferences --sso nora.quinn@example.test => 200 application/json / {"home_bg_enabled":"true","theme":"light"}
+    - shellframe request POST /api/v1/preferences '{}' --as parent => 200 application/json / {"ok":true}
+    - shellframe request GET /api/v1/preferences --as parent => 200 application/json / {}
+- id: student-search
+  status: verified
+  critical: false
+  effort: 1
+  intent: Anyone (the kiosk and entry page autocomplete) searches active students by id, first, last or full name, case-insensitively, and gets a list without contact details; no query or no match is an empty list.
+  acceptance:
+    - shellframe request GET '/api/students/search?q=nora' => 200 application/json / [{"active":true,"address":"","birthplace":"","courses_outside":"","deleted":false,"dob":"","email":"","english_name":"","enroll_term":"","first_language":"","first_name":"Nora","grade":"9","graduation":"","id":"S014","last_name":"Quinn","major":"","notes":"","package":"","parent_id":"","phone":"","previous_schools":"","profile_status":"","require_pin":false,"school":"Washington High","years_in_us":""}]
+    - shellframe request GET '/api/students/search?q=WANG' --jq 'map(.id)' => 200 application/json / ["S001","S002"]
+    - shellframe request GET '/api/students/search?q=S01' --jq 'map(.id)' => 200 application/json / ["S010","S014"]
+    - shellframe request GET '/api/students/search?q=nora%20q' --jq 'map(.id)' => 200 application/json / ["S014"]
+    - shellframe request GET '/api/students/search?q=Leo' => 200 application/json / []
+    - shellframe request GET '/api/students/search?q=zzz' => 200 application/json / []
+    - shellframe request GET /api/students/search => 200 application/json / []
+    - shellframe request GET '/api/students/search?q=' => 200 application/json / []
+- id: teacher-search
+  status: verified
+  critical: false
+  effort: 1
+  intent: Anyone (the kiosk and entry page autocomplete) searches active teachers by id or name and gets a list with subjects and without contact details; no query or no match is an empty list.
+  acceptance:
+    - shellframe request GET '/api/teachers/search?q=smith' => 200 application/json / [{"active":true,"address":"","deleted":false,"email":"","first_name":"Sarah","id":"T01","last_name":"Smith","phone":"","subjects":["math","science"]}]
+    - shellframe request GET '/api/teachers/search?q=s' --jq 'map(.id)' => 200 application/json / ["T02","T01"]
+    - shellframe request GET '/api/teachers/search?q=brown' => 200 application/json / []
+    - shellframe request GET '/api/teachers/search?q=zzz' => 200 application/json / []
+    - shellframe request GET /api/teachers/search => 200 application/json / []
+    - shellframe request POST '/api/teachers/search?q=smith' --jq 'map(.id)' => 200 application/json / ["T01"]
+- id: user-search
+  status: verified
+  critical: true
+  effort: 1
+  intent: An admin searches people across students, parents and teachers by id, name, email or phone, with each result's type and contact fields; short queries and no match give an empty list.
+  acceptance:
+    - shellframe request GET '/api/users/search?q=wang' --as superadmin => 200 application/json / [{"email":"","first_name":"Alice","id":"S001","last_name":"Wang","phone":"","type":"Student"},{"email":"","first_name":"Bob","id":"S002","last_name":"Wang","phone":"","type":"Student"},{"email":"wei@example.com","first_name":"Wei","id":"P001","last_name":"Wang","phone":"555-1234","type":"Parent"}]
+    - shellframe request GET '/api/users/search?q=t0' --as superadmin --jq 'map(.type + " " + .id)' => 200 application/json / ["Teacher T01","Teacher T02","Teacher T03","Teacher T04"]
+    - shellframe request GET '/api/users/search?q=example.com' --as superadmin --jq 'map(.type + " " + .id)' => 200 application/json / ["Student S007","Parent P001","Parent P002","Parent P003","Parent P004","Parent P005","Teacher T01","Teacher T02","Teacher T03","Teacher T04"]
+    - shellframe request GET '/api/users/search?q=w' --as superadmin => 200 application/json / []
+    - shellframe request GET '/api/users/search?q=zz' --as superadmin => 200 application/json / []
+- id: static-files
+  status: verified
+  critical: false
+  effort: 1
+  intent: The app's static assets are served under /static/ with their media types, to anyone; a missing asset is 404 and a folder is listed.
+  acceptance:
+    - shellframe request GET /static/js/theme.js => 200 text/javascript
+    - shellframe request HEAD /static/favicon.svg => 200 image/svg+xml
+    - shellframe request GET /static/lern.png => 200 image/png
+    - shellframe request GET /static/js/theme.js --cloud => 200 text/javascript
+    - shellframe request GET /static/nope.js => 404 text/plain
+    - shellframe page /static/ => 200 text/html / listing: css/, favicon-classgo.svg, favicon.svg, js/, lern.png, logo-classgo.svg, logo.svg
+    - shellframe page /static/js/ => 200 text/html / listing: confirm.js, fingerprint.js, reports-weekly-summary.js, theme.js, toast.js
+- id: static-traversal
+  status: verified
+  critical: true
+  effort: 1
+  intent: A path under /static/ never reaches a file outside the static folder: `..` segments are cleaned away by redirect, and encoded ones are refused.
+  acceptance:
+    - shellframe request GET /static/../main.go --raw => 307 text/html / -> /main.go
+    - shellframe request GET /main.go => 404 text/plain
+    - shellframe request GET /static/%2e%2e/main.go --raw => 404 text/plain
+    - shellframe request GET /static/..%2fmain.go --raw => 404 text/plain
+- id: scheduler-gate
+  status: verified
+  critical: true
+  effort: 1
+  intent: The scheduler monitor's APIs answer only a superadmin session: no session is 401, any other session (user, plain admin) is 403, and a cloud SSO identity is never elevated.
+  acceptance:
+    - shellframe request GET /api/v1/scheduler/status => 401 application/json / {"error":"Authentication required"}
+    - shellframe request GET /api/v1/scheduler/status --as student => 403 application/json / {"error":"Superadmin access required"}
+    - shellframe request GET /api/v1/scheduler/status --sso frame.admin@example.test => 403 application/json / {"error":"Superadmin access required"}
+    - shellframe request GET /api/v1/scheduler/status --sso frame.super@example.test => 403 text/html
+    - shellframe request GET /api/v1/scheduler/status --cloud => 401 application/json / {"error":"Authentication required"}
+    - shellframe request GET /api/v1/scheduler/jobs => 401 application/json / {"error":"Authentication required"}
+    - shellframe request GET /api/v1/scheduler/jobs --as teacher => 403 application/json / {"error":"Superadmin access required"}
+    - shellframe request GET /api/v1/scheduler/jobs --sso frame.admin@example.test => 403 application/json / {"error":"Superadmin access required"}
+    - shellframe request GET /api/v1/scheduler/jobs/00000000-0000-0000-0000-000000000000 => 401 application/json / {"error":"Authentication required"}
+    - shellframe request POST /api/v1/scheduler/jobs/00000000-0000-0000-0000-000000000000/run --as parent => 403 application/json / {"error":"Superadmin access required"}
+    - shellframe request POST /api/v1/scheduler/jobs/00000000-0000-0000-0000-000000000000/run --sso frame.admin@example.test => 403 application/json / {"error":"Superadmin access required"}
+- id: scheduler-monitor
+  status: verified
+  critical: false
+  effort: 2
+  intent: A superadmin sees the background scheduler: its status, its six jobs with their next runs and schedule text, one job by id, and can run a job now.
+  acceptance:
+    - shellframe request GET /api/v1/scheduler/status --as superadmin => 200 application/json / {"schedulers":1,"totalJobs":6}
+    - shellframe request POST /api/v1/scheduler/status --as superadmin => 405 application/json / {"error":"Method not allowed"}
+    - shellframe request GET /api/v1/scheduler/jobs --as superadmin --jq 'sort_by(.name) | map(.name)' => 200 application/json / ["daily-attendance-export","daily-backup","report-daily-attendance","report-monthly-dashboard","report-subscriptions","report-weekly-audit"]
+    - shellframe request GET /api/v1/scheduler/jobs --as superadmin --jq 'map(keys) | unique' => 200 application/json / [["id","lastRun","name","nextRun","nextRuns","schedule","scheduleDetail","schedulerName","tags"]]
+    - shellframe request GET /api/v1/scheduler/jobs --as superadmin --jq 'map(.schedulerName + " " + (.nextRuns | length | tostring) + " " + (.tags | tostring)) | unique' => 200 application/json / ["Default 5 null"]
+    - shellframe request GET /api/v1/scheduler/jobs --as superadmin --jq 'map(select(.name != "report-monthly-dashboard")) | sort_by(.name) | map(.name + ": " + .schedule + ", " + .scheduleDetail)' => 200 application/json / ["daily-attendance-export: Every 1 days, Duration: 1d","daily-backup: Every 1 days, Duration: 1d","report-daily-attendance: Every 1 days, Duration: 1d","report-subscriptions: Every 1 days, Duration: 1d","report-weekly-audit: Every 7 days, Duration: 7d"]
+    - shellframe request GET /api/v1/scheduler/jobs/@job:daily-backup --as superadmin --jq '{name, schedule, lastRun, first: (.nextRun == .nextRuns[0])}' => 200 application/json / {"first":true,"lastRun":"","name":"daily-backup","schedule":"Every 1 days"}
+    - shellframe request GET /api/v1/scheduler/jobs/@job:report-monthly-dashboard --as superadmin --jq '.schedule + " / " + .scheduleDetail' => 200 application/json / "Every ... days / Duration: ...d"
+    - shellframe request GET /api/v1/scheduler/jobs/@job:daily-backup --as student => 403 application/json / {"error":"Superadmin access required"}
+    - shellframe request GET /api/v1/scheduler/jobs/not-a-uuid --as superadmin => 400 application/json / {"error":"Invalid job ID"}
+    - shellframe request GET /api/v1/scheduler/jobs/00000000-0000-0000-0000-000000000000 --as superadmin => 404 application/json / {"error":"Job not found"}
+    - shellframe request DELETE /api/v1/scheduler/jobs/@job:daily-backup --as superadmin => 405 application/json / {"error":"Method not allowed"}
+    - shellframe request POST /api/v1/scheduler/jobs/@job:report-daily-attendance/run --as superadmin => 200 application/json / {"message":"Job executed"}
+    - shellframe request POST /api/v1/scheduler/jobs/00000000-0000-0000-0000-000000000000/run --as superadmin => 404 application/json / {"error":"Job not found"}
+- id: scheduler-monthly-text
+  status: tbd
+  critical: false
+  effort: 1
+  resolves: KI-2
+  intent: The scheduler monitor describes the monthly job as a monthly schedule, not as a number of days that changes with the month.
+  acceptance:
+    - shellframe request GET /api/v1/scheduler/jobs/@job:report-monthly-dashboard --as superadmin --jq .schedule => 200 application/json / ...onth...
+- id: scheduler-ws
+  status: verified
+  critical: true
+  effort: 1
+  intent: The scheduler monitor's live WebSocket upgrades only for a superadmin session; every other caller, including cloud-tunnel callers, is refused before the upgrade.
+  acceptance:
+    - shellframe ws => 401 application/json / {"error":"Authentication required"}
+    - shellframe ws --as student => 403 application/json / {"error":"Superadmin access required"}
+    - shellframe ws --sso frame.admin@example.test => 403 application/json / {"error":"Superadmin access required"}
+    - shellframe ws --sso frame.super@example.test => 403 text/html
+    - shellframe ws --cloud => 401 application/json / {"error":"Authentication required"}
+    - shellframe ws --as superadmin => 101 upgrade: websocket
+    - shellframe request GET /api/v1/scheduler/ws --as superadmin => 400 text/plain
+- id: scheduler-static
+  status: verified
+  critical: false
+  effort: 1
+  intent: The scheduler monitor's script is served under /static/scheduler/ for the admin page of a superadmin.
+  acceptance:
+    - shellframe page /static/scheduler/ --as superadmin => 200 text/html / listing: app.js
+    - shellframe request GET /static/scheduler/app.js --as superadmin => 200 text/javascript
+    - shellframe request GET /static/scheduler/app.js => 200 text/javascript
+- id: restart-persistence
+  status: verified
+  critical: false
+  effort: 2
+  intent: Preferences and settings live in the state folder and survive a restart of the app; sessions do not, and the scheduler monitor is mounted again.
+  acceptance:
+    - shellframe stop => stopped
+    - shellframe status --json | .running => false
+    - shellframe serve => http://127.0.0.1:.../
+    - shellframe request GET /api/v1/preferences --as student => ERROR 1 error: not signed in as student (run: shellframe login student)
+    - shellframe login student => 200 application/json / {"ok":true,"redirect":"/home","role":"user"}
+    - shellframe request GET /api/v1/preferences --as student => 200 application/json / {"home_bg_enabled":"true","theme":"light"}
+    - shellframe login superadmin => 200 application/json / {"ok":true,"redirect":"/admin","role":"admin"}
+    - shellframe request GET /api/v1/preferences --as superadmin => 200 application/json / {"theme":"contrast"}
+    - shellframe request GET /api/settings => 200 application/json / {"pin_mode":"off","require_pin":false}
+    - shellframe request GET /api/v1/scheduler/status --as superadmin => 200 application/json / {"schedulers":1,"totalJobs":6}
+- id: launcher
+  status: verified
+  critical: false
+  effort: 1
+  intent: The launcher stops cleanly, refuses requests without a running app and unknown users, and prints its usage for a command line it does not know.
+  acceptance:
+    - shellframe stop => stopped
+    - shellframe stop => not running
+    - shellframe request GET /api/version => ERROR 1 error: the app is not running (start it with: shellframe serve)
+    - shellframe login nobody => ERROR 1 error: unknown user: nobody (use superadmin, student, teacher or parent)
+    - shellframe request GET => ERROR 2 usage: shellframe 
+    - shellframe restart => ERROR 2 usage: shellframe 
