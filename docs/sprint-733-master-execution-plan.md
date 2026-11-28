@@ -36,7 +36,7 @@ Owner decisions (2026-11-27):
 | D | **Tasks** (tracker) | `/api/tracker/student-items`, `/api/tracker/student-items/delete`, `/api/tracker/complete`, `/api/dashboard/{all-tasks,teacher-items,progress,bulk-assign,assign-library-item}`, `/api/v1/tracker/{items,items/delete,field-values,responses,override}`, `/api/v1/admin/{user-tasks,progress-summary}` — **15** | dashboard "tasks", "my-items" and "progress"; admin "progress" | LAN + cloud |
 | E | **Classes & Schedule** (incl. staff time off) | `/admin/schedule`, `/api/v1/schedule/{today,week,conflicts}`, `/api/dashboard/{my-classes,classes,enroll,unenroll,schedule,schedule/delete,rooms,my-timeoff}`, `/api/v1/timeoff`, `/api/v1/timeoff/{save,delete}` — **15** | dashboard "classes"; admin "schedule" and "staff" | LAN + cloud |
 | F | **People & Profiles** (roster) | `/profile`, `/api/v1/user/profile`, `/admin/directory`, `/admin/profile`, `/api/v1/directory`, `/api/v1/student/profile`, `/api/v1/data`, `/api/v1/password-reset`, `/api/dashboard/my-students` — **9** | `profile.html`, `profile_standalone.html`; dashboard "students"; admin "data" | LAN + cloud |
-| G | **Data management** | `/admin/export`, `/admin/export/{xlsx,csv,csv/zip}`, `/api/v1/import/{upload,execute}`, `/api/v1/restore`, `/api/v1/purge`, `/api/v1/purge/{bulk,preview}`; also the daily backup and export jobs, the file watcher, `--rebuild-db` — **10** | admin "import" section | Restore/purge superadmin, LAN-only |
+| G | **Data management** | `/admin/export`, `/admin/export/{xlsx,csv,csv/zip}`, `/api/v1/import/{upload,execute}`, `/api/v1/restore`, `/api/v1/purge`, `/api/v1/purge/{bulk,preview}`; also the daily backup and export jobs, the file watcher, `--rebuild-db` — **10** | admin "import" section | Restore/purge superadmin-only; barred over the cloud by the SSO superadmin rule |
 | H | **Reports** | `/reports`, `/api/v1/reports/{catalog,data,subscriptions}`; also the report cron jobs — **4** | `reports.html` | LAN + cloud |
 
 Total: 24 + 21 + 3 + 15 + 15 + 9 + 10 + 4 = 101.
@@ -100,7 +100,7 @@ Each app gets a `shapeware/<app>/` contract describing today's behavior, from th
 3. E Classes & Schedule.
 4. F People & Profiles: carries the F → D auto-assign link.
 5. D Tasks.
-6. G Data management: destructive routes, superadmin, LAN-only.
+6. G Data management: destructive routes, superadmin-only (no cloud superadmin).
 7. B Check-in: production front desk with the atomic checkout. Lifted last, with the strictest effect cap; the physical surfaces stay LAN-only.
 
 The Shell (A) is not lifted as shapeware. It is the platform the other apps mount on.
