@@ -33,7 +33,7 @@ if [ -n "$top" ] && [ "$top" != "$PWD" ] && [ -f "$top/shapeware/index.bsh" ]; t
 else
   impl=$PWD/.shapeware/src
   [ -d "$impl/.git" ] || git clone -q "${REPO:-https://github.com/qiangli/classgo.git}" "$impl"
-  git -C "$impl" checkout -q --detach 72eb47b5d0cf03d1af71f78db36b19e5eb083ad1
+  git -C "$impl" checkout -q --detach 6faaea5421699df49ae8b524465d2f649c460794
 fi
 printf '%s\n' "$impl" > .shapeware/impl
 printf 'implementation: %s\n' "$impl"
@@ -140,7 +140,7 @@ ${CONFORM:-"$BASHY" conform} mutate CONTRACT.md --path "$(pwd -P)/.shapeware/bin
 ```
 
 ### parity
-The lift check: the report page as it was before the lift (`BASE`) and as it is now put byte-identical markup into the page for every payload the Go builder emits. It is checked on the builder's golden payloads (`internal/reports/testdata`, when the implementation has them), on builder-shaped synthetic samples of the other reports, and on this folder's fixtures. Needs the implementation's git history.
+The lift check: the report page as it was before the lift (`BASE`) and as it is now put byte-identical markup into the page for every payload the Go builder emits, except the leading date line `<div class="text-xs text-gray-400 mb-4">…</div>`, whose text the owner-approved fix of KI-3 changed. That line is stripped on both sides and the rest compared byte for byte; the date text is then checked on its own: for every payload carrying `date_range` it must read `From`, or `From to To` when they differ (a renderer that draws no date line on either side, as the parent reports' does, is compared whole). `DIFF` is other markup that differs, `FAIL` a wrong date line. It is checked on the builder's golden payloads (`internal/reports/testdata`, when the implementation has them), on builder-shaped synthetic samples of the other reports, and on this folder's fixtures. Needs the implementation's git history.
 Effects: read, exec
 Band: none
 

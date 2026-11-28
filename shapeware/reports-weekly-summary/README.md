@@ -39,7 +39,7 @@ To run the behaviour contract itself with the judge:
 bashy dag -f dag.md check    # static lint of the spec
 bashy dag -f dag.md cert     # 3 clean reference runs, fresh HOME each
 bashy dag -f dag.md mutate   # every seeded mutant must be killed (minutes)
-bashy dag -f dag.md parity   # same markup as before the lift, for every payload the Go builder emits
+bashy dag -f dag.md parity   # same markup as before the lift but the date line, which shows the dates
 ```
 
 The judge is conform, which bashy ships as `bashy conform`. To use a
@@ -85,7 +85,7 @@ output, `internal/reports/testdata/student-weekly-summary.golden.json`.
 Its view, as text, is `examples/week.txt`:
 
 ```text
-undefined
+2026-02-09 to 2026-02-15
 7.5
 Total Hours
 4
@@ -103,10 +103,12 @@ Streak
 ```
 
 Reading it against the rules in `CONTRACT.md`: the date line comes first, and
-it reads `undefined`. That is what ClassGo shows today, not a fault of the
-example: the builder sends the dates under `From` and `To`, the view reads
-`from` and `to` (known issue KI-3 in `SKILL.md`). The spec pins the running
-app as it is; making the dates appear is the starter wish below. Then come
+it shows the report's dates, `From`, the word `to`, then `To`, the keys the
+builder sends (rule 1); when the two dates are equal it is that one date.
+Until sprint 741 the view read only `from` and `to`, so this line was the
+word `undefined` for every builder payload (known issue KI-3 in `SKILL.md`);
+the owner-approved fix B3 made the view read `From` and `To`, falling back to
+`from` and `to`, and closed KI-3. Then come
 the seven cards in their fixed order, value above label; `7.5` prints with
 one decimal while whole numbers print as they are; the student's id and name
 are in the data and are not shown. `weekly-summary render examples/week.json --expect examples/week.txt`
@@ -126,8 +128,9 @@ A wish is a change to the view, said in the user's words. A generic first one:
 
 > show the date range above the totals
 
-Today that line reads `undefined` (KI-3), so this wish has a visible result.
-`shaped.json` carries it first, and two more as examples. To carry one out, an
+It was the first wish because the line then read `undefined` (KI-3); the
+owner-approved fix B3 has since carried it out, and the line now shows the
+dates. It stays the generic example. `shaped.json` carries it first, and two more as examples. To carry one out, an
 agent follows **Build** in `SKILL.md`:
 
 1. make a fresh work copy of the repository under `.shapeware/work/`;
@@ -141,11 +144,12 @@ static file, or this folder's contract, checks, fixtures or effect cap. If a
 wish changes what the contract's text shows, the grader's FAIL lines say so:
 that is then a spec change, which is offered to the owner separately.
 
-The starter wish is such a case, and it is meant to be. The contract pins the
-date line as `undefined`, so a copy that shows the dates gets FAIL on the
-three acceptance lines that expect that word (measured: see
-`evidence/README.md`). Carrying the wish out therefore comes with a spec
-change for the owner: new expected text for rule 1, and KI-3 closed.
+The starter wish was such a case, and it was meant to be. While the contract
+pinned the date line as `undefined`, a copy that showed the dates got FAIL on
+the three acceptance lines that expected that word (measured in sprint 733).
+Carrying the wish out therefore came with a spec change for the owner: new
+expected text for rule 1, and KI-3 closed. That is what B3 did in sprint 741,
+as one owner-approved change of the module, the contract and the features.
 
 ## What is in this folder
 
