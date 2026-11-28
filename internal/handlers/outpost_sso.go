@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
@@ -40,6 +41,17 @@ const (
 // LAN (or even the same host) without making replay windows
 // meaningful.
 const outpostIdentityClockSkew = 60 * time.Second
+
+// outpostVerifiedKey marks, on the request context, a request whose Outpost
+// signature OutpostSSO verified.
+type outpostVerifiedKey struct{}
+
+// outpostVerified reports whether OutpostSSO verified this request's Outpost
+// signature.
+func outpostVerified(r *http.Request) bool {
+	v, _ := r.Context().Value(outpostVerifiedKey{}).(bool)
+	return v
+}
 
 // verifyOutpostSignature returns true when X-Outpost-Identity-Sig
 // validates against the shared SSOSecret over the canonical payload
@@ -159,6 +171,9 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// The signature is good: mark the request so ClientIP may read the
+		// address Outpost forwarded.
+		r = r.WithContext(context.WithValue(r.Context(), outpostVerifiedKey{}, true))
 		// The identity is the signed X-Periscope-User only. Outpost strips
 		// every inbound identity header and stamps Remote-User equal to
 		// X-Periscope-User, so a Remote-User that is present must be exactly

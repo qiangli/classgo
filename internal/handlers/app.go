@@ -1118,17 +1118,19 @@ func (a *App) HandleSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 // ClientIP returns the client address the request came from. The
-// X-Forwarded-For and X-Real-IP headers are trusted only when the direct peer
-// (RemoteAddr) is a loopback address: Outpost, the only proxy in front of
-// ClassGo, runs on the same host and overwrites X-Forwarded-For. From any
-// other peer the headers are ignored and the peer's own address is used, so a
-// caller cannot choose the address the lockouts and the audit see.
+// X-Forwarded-For and X-Real-IP headers are trusted only on a request whose
+// Outpost signature OutpostSSO has verified (outpostVerified): Outpost, the
+// only proxy in front of ClassGo, overwrites X-Forwarded-For on what it
+// signs. Every other request — LAN-direct, unsigned or badly signed, from a
+// loopback peer or not — uses the socket peer (RemoteAddr), so a caller
+// cannot choose the address the lockouts, the check-in rate limit and the
+// check-in audit see.
 func ClientIP(r *http.Request) string {
 	peer := r.RemoteAddr
 	if host, _, err := net.SplitHostPort(peer); err == nil {
 		peer = host
 	}
-	if ip := net.ParseIP(peer); ip == nil || !ip.IsLoopback() {
+	if !outpostVerified(r) {
 		return peer
 	}
 	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {

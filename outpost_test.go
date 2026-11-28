@@ -1023,22 +1023,42 @@ func TestOutpostSSO_IdentityFromSignedHeaderOnly(t *testing.T) {
 	}
 }
 
-// TestClientIP_TrustsForwardedOnlyFromLoopback: X-Forwarded-For and X-Real-IP
-// name the client only when the direct peer is loopback (Outpost on the same
-// host); from any other peer the peer's own address is the client address.
-func TestClientIP_TrustsForwardedOnlyFromLoopback(t *testing.T) {
+// TestClientIP_TrustsForwardedOnlyOnSignedRequest: X-Forwarded-For and
+// X-Real-IP name the client only on a request whose Outpost signature the
+// OutpostSSO middleware verified; every other request — LAN-direct, from a
+// loopback peer or not, unsigned or badly signed — gets the socket peer. The
+// login lockout and the check-in audit see the same address.
+func TestClientIP_TrustsForwardedOnlyOnSignedRequest(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	var got string
+	mw := withSSO(app, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = handlers.ClientIP(r)
+	}))
+	const (
+		none = iota
+		signed
+		badSig
+		unsignedCloud
+	)
 	tests := []struct {
-		name, remote, xff, xri, want string
+		name, remote, xff, xri string
+		mode                   int
+		want                   string
 	}{
-		{"LAN peer, no headers", "192.0.2.7:5000", "", "", "192.0.2.7"},
-		{"LAN peer ignores X-Forwarded-For", "192.0.2.7:5000", "203.0.113.9", "", "192.0.2.7"},
-		{"LAN peer ignores X-Real-IP", "192.0.2.7:5000", "", "203.0.113.9", "192.0.2.7"},
-		{"IPv6 LAN peer ignores headers", "[2001:db8::7]:5000", "203.0.113.9", "", "2001:db8::7"},
-		{"loopback peer, X-Forwarded-For", "127.0.0.1:5000", "203.0.113.9", "", "203.0.113.9"},
-		{"loopback peer, first X-Forwarded-For entry", "127.0.0.1:5000", "203.0.113.9, 198.51.100.1", "", "203.0.113.9"},
-		{"loopback peer, X-Real-IP", "127.0.0.1:5000", "", "203.0.113.9", "203.0.113.9"},
-		{"IPv6 loopback peer, X-Forwarded-For", "[::1]:5000", "203.0.113.9", "", "203.0.113.9"},
-		{"loopback peer, no headers", "127.0.0.1:5000", "", "", "127.0.0.1"},
+		{"LAN peer, no headers", "192.0.2.7:5000", "", "", none, "192.0.2.7"},
+		{"LAN peer ignores X-Forwarded-For", "192.0.2.7:5000", "203.0.113.9", "", none, "192.0.2.7"},
+		{"LAN peer ignores X-Real-IP", "192.0.2.7:5000", "", "203.0.113.9", none, "192.0.2.7"},
+		{"IPv6 LAN peer ignores headers", "[2001:db8::7]:5000", "203.0.113.9", "", none, "2001:db8::7"},
+		{"loopback peer, unsigned, ignores X-Forwarded-For", "127.0.0.1:5000", "203.0.113.9", "", none, "127.0.0.1"},
+		{"loopback peer, unsigned, ignores X-Real-IP", "127.0.0.1:5000", "", "203.0.113.9", none, "127.0.0.1"},
+		{"IPv6 loopback peer, unsigned, ignores headers", "[::1]:5000", "203.0.113.9", "", none, "::1"},
+		{"loopback peer, cloud prefix without signature", "127.0.0.1:5000", "203.0.113.9", "", unsignedCloud, "127.0.0.1"},
+		{"loopback peer, bad signature", "127.0.0.1:5000", "203.0.113.9", "", badSig, "127.0.0.1"},
+		{"signed, X-Forwarded-For", "127.0.0.1:5000", "203.0.113.9", "", signed, "203.0.113.9"},
+		{"signed, first X-Forwarded-For entry", "127.0.0.1:5000", "203.0.113.9, 198.51.100.1", "", signed, "203.0.113.9"},
+		{"signed, X-Real-IP", "127.0.0.1:5000", "", "203.0.113.9", signed, "203.0.113.9"},
+		{"signed, no headers", "127.0.0.1:5000", "", "", signed, "127.0.0.1"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1050,10 +1070,81 @@ func TestClientIP_TrustsForwardedOnlyFromLoopback(t *testing.T) {
 			if tc.xri != "" {
 				req.Header.Set("X-Real-IP", tc.xri)
 			}
-			if got := handlers.ClientIP(req); got != tc.want {
+			switch tc.mode {
+			case signed:
+				req.Header.Set("X-Forwarded-Prefix", "/cloud")
+				signOutpostHeaders(req, testSSOSecret)
+			case badSig:
+				req.Header.Set("X-Forwarded-Prefix", "/cloud")
+				signOutpostHeaders(req, "another-secret")
+			case unsignedCloud:
+				req.Header.Set("X-Forwarded-Prefix", "/cloud")
+			}
+			got = ""
+			mw.ServeHTTP(httptest.NewRecorder(), req)
+			if got != tc.want {
 				t.Errorf("ClientIP = %q, want %q", got, tc.want)
 			}
+			// Called directly, without the middleware, nothing is verified.
+			if direct := handlers.ClientIP(req); tc.mode == signed && tc.xff+tc.xri != "" && direct == tc.want {
+				t.Errorf("ClientIP without the middleware = %q, want the socket peer", direct)
+			}
 		})
+	}
+
+	// The login lockout: five failures from a loopback peer naming an
+	// address in X-Forwarded-For, unsigned, lock the peer's address, so a
+	// sixth with another forwarded address is still locked.
+	login := app.OutpostSSO(http.HandlerFunc(app.HandleLoginAPI))
+	attempt := func(xff string, sign bool) int {
+		req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(`{"action":"login","email":"carol@example.com","password":"wrong"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "127.0.0.1:5000"
+		req.Header.Set("X-Forwarded-For", xff)
+		if sign {
+			req.Header.Set("X-Forwarded-Prefix", "/cloud")
+			signOutpostHeaders(req, testSSOSecret)
+		}
+		w := httptest.NewRecorder()
+		login.ServeHTTP(w, req)
+		return w.Code
+	}
+	app.LoginLimiter = handlers.NewLoginLimiter()
+	for i := 0; i < 5; i++ {
+		attempt("198.51.100."+strconv.Itoa(i+1), false)
+	}
+	if code := attempt("198.51.100.99", false); code != http.StatusTooManyRequests {
+		t.Errorf("unsigned attempt with a new forwarded address after five failures: %d, want 429", code)
+	}
+	// Signed requests count by the forwarded address: another client
+	// address behind Outpost is not locked by one client's failures.
+	app.LoginLimiter = handlers.NewLoginLimiter()
+	for i := 0; i < 5; i++ {
+		attempt("203.0.113.1", true)
+	}
+	if code := attempt("203.0.113.1", true); code != http.StatusTooManyRequests {
+		t.Errorf("signed attempt from the locked forwarded address: %d, want 429", code)
+	}
+	if code := attempt("203.0.113.2", true); code != http.StatusUnauthorized {
+		t.Errorf("signed attempt from another forwarded address: %d, want 401", code)
+	}
+
+	// The check-in audit of a LAN-direct check-in from a loopback peer
+	// records the peer, whatever X-Forwarded-For says.
+	app.PinMode = "off"
+	checkinH := app.OutpostSSO(http.HandlerFunc(app.HandleCheckIn))
+	req := httptest.NewRequest(http.MethodPost, "/api/checkin", strings.NewReader(`{"student_name":"Carol Diaz","student_id":"S100","device_type":"mobile"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "127.0.0.1:5000"
+	req.Header.Set("X-Forwarded-For", "203.0.113.50")
+	w := httptest.NewRecorder()
+	checkinH.ServeHTTP(w, req)
+	var auditIP string
+	if err := app.DB.QueryRow("SELECT client_ip FROM checkin_audit WHERE student_id = 'S100' ORDER BY id DESC LIMIT 1").Scan(&auditIP); err != nil {
+		t.Fatalf("no check-in audit row (status %d: %s): %v", w.Code, w.Body.String(), err)
+	}
+	if auditIP != "127.0.0.1" {
+		t.Errorf("check-in audit client_ip = %q, want the socket peer 127.0.0.1", auditIP)
 	}
 }
 

@@ -73,9 +73,9 @@
   critical: true
   effort: 1
   resolves: KI-8
-  intent: The client address the lockouts count by is the direct peer's address; X-Forwarded-For and X-Real-IP name the client only when the direct peer is loopback, where Outpost runs and overwrites X-Forwarded-For.
+  intent: The client address the lockouts and the check-in audit count by is the direct peer's address; X-Forwarded-For and X-Real-IP name the client only on a request whose Outpost signature was verified, as Outpost overwrites X-Forwarded-For on what it signs.
   acceptance:
-    - session gotest . TestClientIP_TrustsForwardedOnlyFromLoopback => PASS TestClientIP_TrustsForwardedOnlyFromLoopback
+    - session gotest . TestClientIP_TrustsForwardedOnlyOnSignedRequest => PASS TestClientIP_TrustsForwardedOnlyOnSignedRequest
 - id: require-auth
   status: verified
   critical: true
