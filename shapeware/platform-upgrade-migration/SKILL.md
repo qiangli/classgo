@@ -8,7 +8,7 @@ metadata:
   version: "0.1.0"
   implementation: "https://github.com/qiangli/classgo.git"
   reference-commit: "1dd60641b46b27c3f2defeb2208873aee65da0b0"
-  candidate-files: "internal/database/migrate.go"
+  candidate-files: "internal/database/migrate.go internal/database/legacy_install_test.go"
   build-outputs: "bin dist tailwindcss static/css/tailwind.css e2e/node_modules"
   regression: "go test -count=1 ./internal/... ."
   check-tests: "bashy --bashsharp checks/acceptance.bsh"
@@ -40,7 +40,7 @@ This folder specifies the `platform-upgrade-migration` surface of `https://githu
 2. If a band floor is set (`metadata.min-band` or the feature's `band:`) and your registered band is lower or unknown: stop and ask the operator. No floor is set today; every band in `dag.md` is `none` or `unmeasured`.
 3. Make a work copy of the **implementation**, not of this folder: a fresh clone or `git worktree` of the resolved repository under `.shapeware/work/platform-upgrade-migration-<YYYYMMDD-HHMMSS>/` (UTC), a new one every time.
 4. Change only the files `metadata.candidate-files` lists. Never change this folder's `CONTRACT.md`, `checks/`, `contract.bsh`, `dag.md`, `harness/` or `scripts/`; you may add `features.yaml` lines. A spec change is the owner's decision, offered separately.
-5. From this folder run `bashy --bashsharp checks/candidate.bsh <work copy>`. It builds the copy into a scratch folder, runs this folder's checks on it, runs the repository's own tests (`metadata.regression`) in the copy, and prints the copy's variant id (`VARIANT ...`); use it as printed.
+5. From this folder run `bashy --bashsharp checks/candidate.bsh <work copy>`. It builds the copy into a scratch folder, runs this folder's checks on it, runs the repository's own tests (`metadata.regression`) in a scratch snapshot of the copy, and prints the copy's variant id (`VARIANT ...`); use it as printed.
 6. Only if no line says FAIL: report the copy and its lines (**Report**). Do not merge, deploy or approve it yourself; the owner decides.
 
 **Report**: what you ran, the PASS/FAIL/TBD lines, the feature or known-issue id, the variant id if any, and every claim you did not measure.
@@ -61,11 +61,15 @@ The platform (the Shell: routing, sessions, the boot of the whole program) is no
 | The boot order | `main.go` | steps 1 and 2; not a candidate file |
 | The Memos credential import | `internal/database/migrate.go` | cited through ClassGo's own test only |
 
-The candidate file set is `internal/database/migrate.go` alone: both known issues are inside `MigrateDB`, and a fix that makes the copy into `task_items` work and the step idempotent needs no change to the boot order in `main.go`. If the owner decides that the fix must change the boot order instead, `main.go` has to be added to `metadata.candidate-files` first, as a spec change. `migrate.go` serves every app of ClassGo, so `checks/candidate.bsh` also runs the repository's own tests in the copy (`metadata.regression`), the one step this folder adds to the shared grader.
+The candidate file set is `internal/database/migrate.go` and the pinned test `internal/database/legacy_install_test.go` (manager decision, 2026-11-28; the sprint plan has each fix flip its pinned test in the same change). Both known issues are inside `MigrateDB`, and a fix that makes the copy into `task_items` work and the step idempotent needs no change to the boot order in `main.go`. If the owner decides that the fix must change the boot order instead, `main.go` has to be added to `metadata.candidate-files` first, as a spec change.
 
-**Open question for the owner: the pinned test.** A fix of KI-1 or KI-2 also flips what `TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior` (`internal/database/legacy_install_test.go`) pins. That file is not a candidate file, so a candidate that changes only `migrate.go` fails `metadata.regression` and `pinned-tests#1`, and one that also changes the test fails `change within metadata.candidate-files` (both measured on a trial fix, see `evidence/README.md`). The fix story needs the owner to add that test file to `metadata.candidate-files`, as part of its spec change, or to rule otherwise.
+A fix of KI-1 or KI-2 changes pinned behaviour (U-04 to U-08 and the verified lines that pin the known issues), so it is a spec change with a candidate (shapeware spec §6a): grade it with `checks/candidate.bsh --spec-change <work copy>`, and the owner reviews its `SPEC-CHANGE` lines first.
 
-The harness (`harness/main.go`, `package main`) is surface tooling: the `build` step compiles it against the implementation's `internal/database` through a Go overlay, so it is never written into the checkout and never built into the `classgo` binary. It never opens `~/.classgo`, a repository `config.json`, a real data folder or a credential, and reaches no network.
+`migrate.go` serves every app of ClassGo, so `checks/candidate.bsh` adds two things to the shared grader: it fails fast (every comparison runs first, and after any FAIL nothing of the copy is built or run), and it runs the repository's own tests (`metadata.regression`) in a scratch snapshot of the copy.
+
+**Owner question: the sample items.** Should a fixed upgrade of an install that has legacy tracker items also add the 31 sample task items? Today `SeedSampleData` adds them only to an empty `task_items`, so once the legacy items arrive first it adds none. The tbd features leave the total count of `task_items` open (`...`) until the owner decides.
+
+The harness (`harness/main.go`, `package main`) is surface tooling: the `build` step copies it to a scratch folder and compiles it against the implementation's `internal/database` through a Go overlay, so it is never written into the checkout, no file of the checkout compiles into it, and never built into the `classgo` binary. It never opens `~/.classgo`, a repository `config.json`, a real data folder or a credential, and reaches no network.
 
 ## Known issues
 
@@ -113,7 +117,7 @@ It was a shared development machine with a fresh HOME per run, not a disposable 
 
 Not required of other implementations; this is how this build is operated.
 
-- The `build` step writes a Go overlay file into the bin folder that maps `shapeware/platform-upgrade-migration/harness/main.go` inside the implementation to this folder's `harness/main.go`, compiles it as `upgrade-harness`, compiles the `internal/database` test package once into a Go build cache in the same folder, and writes the launcher `migration` there, a wrapper of `scripts/launcher.sh` that names the implementation, the harness and the Go caches.
+- The `build` step copies this folder's `harness/*.go` to `harness-src/` in the bin folder, writes a Go overlay file there that maps them into a package directory of random name (`zz_shapeware_upgrade_harness_<hex>`, which must not exist in the implementation), compiles it as `upgrade-harness`, compiles the `internal/database` test package once into a Go build cache in the same folder, and writes the launcher `migration` there, a wrapper of `scripts/launcher.sh` that names the implementation, the harness and the Go caches.
 - The harness makes one temporary directory per run (under `TMPDIR`) and removes it on exit; `SeedSampleData`'s log line is discarded so that the report is the only output.
 - ClassGo's root tests (`main_test.go`, `checkin_test.go`) leave a `config.json` (app name `TestApp`) in the directory they run in, so after `make test` the installed checkout holds an ignored `config.json` that a fresh work copy does not: `checks/candidate.bsh` then reports it as a change outside the candidate files. Remove that file before grading.
 - `gotest` runs with `GOPROXY=off`, `GOFLAGS=-mod=readonly` and `GOWORK=off`, so it never downloads a module and no `go.work` above the implementation changes what is tested.

@@ -47,7 +47,7 @@ printf 'implementation: %s\n' "$impl"
 ```
 
 ### build
-Compile this folder's harness (`harness/main.go`) against the resolved implementation (or the work copy named by `IMPL`) into the bin folder, outside any Go workspace (`GOWORK=off`). A Go overlay places the harness inside the implementation's module as `shapeware/platform-upgrade-migration/harness`, so nothing is written to the checkout. Compile the database test package once into the bin folder's Go build cache (so the pinned go tests need no network and no first-run compile), and write the `migration` launcher beside the harness.
+Compile this folder's harness (the Go files of `harness/`, copied to a scratch folder) against the resolved implementation (or the work copy named by `IMPL`) into the bin folder, outside any Go workspace (`GOWORK=off`). A Go overlay places only those files inside the implementation's module, in a package directory with a random name that must not exist there, so nothing is written to the checkout and no file of the checkout compiles into the harness. Compile the database test package once into the bin folder's Go build cache (so the pinned go tests need no network and no first-run compile), and write the `migration` launcher beside the harness.
 Effects: read, write, exec
 Band: unmeasured
 
@@ -60,8 +60,17 @@ bin=$(cd "$bin" && pwd -P)
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 export GOWORK=off
 modcache=$(cd "$impl" && go env GOMODCACHE)
-printf '{"Replace":{"%s/shapeware/platform-upgrade-migration/harness/main.go":"%s/harness/main.go"}}\n' "$impl" "$PWD" > "$bin/overlay.json"
-(cd "$impl" && GOCACHE="$bin/gocache" GOFLAGS=-mod=readonly GOPROXY=off GOMODCACHE="$modcache" go build -overlay "$bin/overlay.json" -o "$bin/upgrade-harness" ./shapeware/platform-upgrade-migration/harness)
+# The harness comes only from this folder's harness/ (never from the
+# implementation): its Go files are copied to a scratch folder and mapped by
+# the overlay into a package directory that does not exist in the
+# implementation, so no other file can compile into the harness.
+rm -rf "$bin/harness-src" && mkdir -p "$bin/harness-src" && cp harness/*.go "$bin/harness-src/"
+pkg=zz_shapeware_upgrade_harness_$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+[ ! -e "$impl/$pkg" ] || { echo "build: $impl/$pkg exists" >&2; exit 1; }
+{ printf '{"Replace":{'; sep=''
+  for f in "$bin"/harness-src/*.go; do printf '%s"%s/%s/%s":"%s"' "$sep" "$impl" "$pkg" "${f##*/}" "$f"; sep=,; done
+  printf '}}\n'; } > "$bin/overlay.json"
+(cd "$impl" && GOCACHE="$bin/gocache" GOFLAGS=-mod=readonly GOPROXY=off GOMODCACHE="$modcache" go build -overlay "$bin/overlay.json" -o "$bin/upgrade-harness" "./$pkg")
 (cd "$impl" && GOCACHE="$bin/gocache" GOFLAGS=-mod=readonly GOPROXY=off GOMODCACHE="$modcache" go test -count=1 -run '^$' ./internal/database >/dev/null)
 printf '#!/bin/sh\nLAUNCHER_IMPL=%s LAUNCHER_HARNESS=%s GOCACHE=%s GOMODCACHE=%s GOFLAGS=-mod=readonly GOPROXY=off GOWORK=off exec /bin/sh %s "$@"\n' \
   "$(quote "$impl")" "$(quote "$bin/upgrade-harness")" "$(quote "$bin/gocache")" "$(quote "$modcache")" "$(quote "$PWD/scripts/launcher.sh")" > "$bin/migration"
