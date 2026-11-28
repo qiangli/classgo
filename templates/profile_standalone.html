@@ -169,7 +169,13 @@
         const userType = '{{.UserType}}';
         const entityID = '{{.EntityID}}';
 
-        function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+        // esc escapes a value for HTML text and for quoted attribute values
+        // (& < > " '). null/undefined become ''.
+        function esc(s) {
+            if (s === null || s === undefined) return '';
+            return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
 
         // ==================== PROFILE STATE ====================
         let profileData = null;
@@ -232,7 +238,7 @@
                 if (userType === 'parent' && data.children && data.children.length > 0) {
                     const sel = document.getElementById('profile-child-select');
                     sel.innerHTML = data.children.map(c =>
-                        `<option value="${c.id}" ${c.id === profileStudentID ? 'selected' : ''}>${esc(c.name)}</option>`
+                        `<option value="${esc(c.id)}" ${c.id === profileStudentID ? 'selected' : ''}>${esc(c.name)}</option>`
                     ).join('');
                     sel.onchange = () => { profileStudentID = sel.value; profileLoaded = false; loadProfileData(); };
                 }
@@ -380,15 +386,15 @@
                 if (editing) {
                     const reqMark = required ? ' <span class="text-red-400">*</span>' : '';
                     if (type === 'textarea') {
-                        div.innerHTML = `<label class="block text-xs text-gray-500 mb-1">${label}${reqMark}</label>
+                        div.innerHTML = `<label class="block text-xs text-gray-500 mb-1">${esc(label)}${reqMark}</label>
                             <textarea id="${fieldId}" rows="2" class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm" placeholder="${esc(placeholder)}">${esc(val)}</textarea>`;
                     } else {
-                        div.innerHTML = `<label class="block text-xs text-gray-500 mb-1">${label}${reqMark}</label>
+                        div.innerHTML = `<label class="block text-xs text-gray-500 mb-1">${esc(label)}${reqMark}</label>
                             <input type="${type}" id="${fieldId}" value="${esc(val)}" class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm" placeholder="${esc(placeholder)}">`;
                     }
                 } else {
                     div.innerHTML = label
-                        ? `<label class="block text-xs text-gray-500 mb-1">${label}</label><div class="view-val text-sm text-gray-800 dark:text-gray-200" style="min-height:1.5em">${val ? esc(val) : '<span class="text-gray-300">-</span>'}</div>`
+                        ? `<label class="block text-xs text-gray-500 mb-1">${esc(label)}</label><div class="view-val text-sm text-gray-800 dark:text-gray-200" style="min-height:1.5em">${val ? esc(val) : '<span class="text-gray-300">-</span>'}</div>`
                         : `<div class="view-val text-sm text-gray-800 dark:text-gray-200" style="min-height:1.5em">${val ? esc(val) : ''}</div>`;
                 }
             });

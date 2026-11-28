@@ -1265,7 +1265,7 @@
                 });
                 if (!items.length) { div.classList.add('hidden'); return; }
                 div.innerHTML = items.slice(0, 15).map(e =>
-                    `<div class="px-4 py-2 hover:bg-indigo-50 dark:hover:bg-gray-700 cursor-pointer text-sm" onclick="selectFilterEntity('${esc(e.id)}', '${esc(e.name)}')">${esc(e.name)} <span class="text-gray-400">${esc(e.id)}</span></div>`
+                    `<div class="px-4 py-2 hover:bg-indigo-50 dark:hover:bg-gray-700 cursor-pointer text-sm" onclick="selectFilterEntity(${jsq(e.id)}, ${jsq(e.name)})">${esc(e.name)} <span class="text-gray-400">${esc(e.id)}</span></div>`
                 ).join('');
                 div.classList.remove('hidden');
             }, 150);
@@ -1335,15 +1335,15 @@
                     : '';
                 const userType = a.user_type === 'teacher' ? 'teacher' : 'student';
                 return `<tr class="border-b hover:bg-gray-50">
-                    <td class="py-2 px-3 text-sm text-gray-500">${a.date || ''}${editedBadge}</td>
-                    <td class="py-2 px-3 text-sm text-gray-500 font-mono">${a.student_id || ''}</td>
-                    <td class="py-2 px-3 font-medium">${a.student_name}${teacherBadge}</td>
-                    <td class="py-2 px-3"><span class="text-xs px-2 py-1 rounded-full ${badge}">${a.device_type}</span></td>
-                    <td class="py-2 px-3 text-sm text-gray-500">${a.check_in_time}</td>
-                    <td class="py-2 px-3 text-sm text-gray-500">${a.check_out_time ? a.check_out_time : '<span class="text-green-500 font-medium">active</span>'}</td>
-                    <td class="py-2 px-3 text-sm text-gray-500">${a.check_out_time ? a.duration : '\u2014'}</td>
+                    <td class="py-2 px-3 text-sm text-gray-500">${esc(a.date || '')}${editedBadge}</td>
+                    <td class="py-2 px-3 text-sm text-gray-500 font-mono">${esc(a.student_id || '')}</td>
+                    <td class="py-2 px-3 font-medium">${esc(a.student_name)}${teacherBadge}</td>
+                    <td class="py-2 px-3"><span class="text-xs px-2 py-1 rounded-full ${badge}">${esc(a.device_type)}</span></td>
+                    <td class="py-2 px-3 text-sm text-gray-500">${esc(a.check_in_time)}</td>
+                    <td class="py-2 px-3 text-sm text-gray-500">${a.check_out_time ? esc(a.check_out_time) : '<span class="text-green-500 font-medium">active</span>'}</td>
+                    <td class="py-2 px-3 text-sm text-gray-500">${a.check_out_time ? esc(a.duration) : '\u2014'}</td>
                     <td class="py-2 px-3 text-right">
-                        <button onclick="openAttendanceEditModal(${a.id}, '${userType}')" title="Edit times" class="text-gray-400 hover:text-indigo-600 text-base leading-none">&#9998;</button>
+                        <button onclick="openAttendanceEditModal(${Number(a.id)}, '${userType}')" title="Edit times" class="text-gray-400 hover:text-indigo-600 text-base leading-none">&#9998;</button>
                     </td>
                 </tr>`;
             }).join('');
@@ -1452,9 +1452,9 @@
                         const pct = Math.max((d.checkins / max) * 100, 4);
                         const label = d.date.slice(5); // MM-DD
                         return `<div class="flex-1 flex flex-col items-center gap-1">
-                            <span class="text-[10px] text-gray-500 dark:text-gray-400">${d.checkins}</span>
-                            <div class="w-full bg-indigo-400 rounded-t" style="height:${pct}%" title="${d.date}: ${d.checkins} check-ins"></div>
-                            <span class="text-[10px] text-gray-400 dark:text-gray-500">${label}</span>
+                            <span class="text-[10px] text-gray-500 dark:text-gray-400">${esc(d.checkins)}</span>
+                            <div class="w-full bg-indigo-400 rounded-t" style="height:${pct}%" title="${esc(d.date)}: ${esc(d.checkins)} check-ins"></div>
+                            <span class="text-[10px] text-gray-400 dark:text-gray-500">${esc(label)}</span>
                         </div>`;
                     }).join('');
                 } else {
@@ -1521,7 +1521,7 @@
                 const students = await res.json();
                 if (!students || !students.length) { div.classList.add('hidden'); return; }
                 div.innerHTML = students.map(s =>
-                    `<div class="px-4 py-2 hover:bg-indigo-50 cursor-pointer text-sm" onclick="togglePinOverride('${s.id}', '${esc(s.first_name + ' ' + s.last_name)}', true)">${esc(s.first_name + ' ' + s.last_name)} <span class="text-gray-400">${esc(s.id)}</span></div>`
+                    `<div class="px-4 py-2 hover:bg-indigo-50 cursor-pointer text-sm" onclick="togglePinOverride(${jsq(s.id)}, ${jsq(s.first_name + ' ' + s.last_name)}, true)">${esc(s.first_name + ' ' + s.last_name)} <span class="text-gray-400">${esc(s.id)}</span></div>`
                 ).join('');
                 div.classList.remove('hidden');
             }, 300);
@@ -1575,8 +1575,8 @@
                             <span class="ml-3 px-2 py-0.5 bg-indigo-100 text-indigo-700 font-mono font-bold rounded text-sm">${esc(s.personal_pin || '—')}</span>
                         </div>
                         <div class="flex gap-2">
-                            <button onclick="resetStudentPinFromAudit('${s.id}')" class="text-xs text-amber-600 hover:text-amber-800">Regenerate PIN</button>
-                            <button onclick="togglePinOverride('${s.id}', '', false)" class="text-xs text-red-500 hover:text-red-700">Remove</button>
+                            <button onclick="resetStudentPinFromAudit(${jsq(s.id)})" class="text-xs text-amber-600 hover:text-amber-800">Regenerate PIN</button>
+                            <button onclick="togglePinOverride(${jsq(s.id)}, '', false)" class="text-xs text-red-500 hover:text-red-700">Remove</button>
                         </div>
                     </div>
                 `).join('');
@@ -1630,10 +1630,10 @@
                     flagsTbody.innerHTML = flags.map(f => `
                         <tr class="border-b hover:bg-red-50">
                             <td class="py-2 px-2 font-medium">${esc(f.student_name)}</td>
-                            <td class="py-2 px-2 text-gray-500">${f.created_at || ''}</td>
+                            <td class="py-2 px-2 text-gray-500">${esc(f.created_at || '')}</td>
                             <td class="py-2 px-2 text-gray-500 font-mono text-xs">${esc(f.client_ip)}</td>
                             <td class="py-2 px-2"><span class="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded">${esc(f.flag_reason)}</span></td>
-                            <td class="py-2 px-2 text-right"><button onclick="dismissFlag(${f.id})" class="text-xs text-indigo-600 hover:text-indigo-800">Dismiss</button></td>
+                            <td class="py-2 px-2 text-right"><button onclick="dismissFlag(${Number(f.id)})" class="text-xs text-indigo-600 hover:text-indigo-800">Dismiss</button></td>
                         </tr>
                     `).join('');
                 }
@@ -1653,8 +1653,8 @@
                             <td class="py-2 px-2 font-mono text-xs">${esc(d.client_ip)}</td>
                             <td class="py-2 px-2 font-mono text-xs text-gray-400">${esc((d.fingerprint || '').slice(0, 12))}${d.fingerprint && d.fingerprint.length > 12 ? '...' : ''}</td>
                             <td class="py-2 px-2 font-mono text-xs text-gray-400">${esc((d.device_id || '').slice(0, 12))}${d.device_id && d.device_id.length > 12 ? '...' : ''}</td>
-                            <td class="py-2 px-2 text-center">${d.total_checkins}</td>
-                            <td class="py-2 px-2 text-center"><span class="${suspicious ? 'text-red-600 font-bold' : ''}">${d.unique_students}</span></td>
+                            <td class="py-2 px-2 text-center">${esc(d.total_checkins)}</td>
+                            <td class="py-2 px-2 text-center"><span class="${suspicious ? 'text-red-600 font-bold' : ''}">${esc(d.unique_students)}</span></td>
                             <td class="py-2 px-2 text-xs text-gray-500">${esc(d.students || '')}</td>
                         </tr>`;
                     }).join('');
@@ -1694,7 +1694,7 @@
                     ds.map(s => {
                         const tc = s.type === 'office' ? 'bg-green-100 text-green-700' : s.type === 'tutoring' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700';
                         const bc = s.type === 'office' ? 'border-green-400' : s.type === 'tutoring' ? 'border-purple-400' : 'border-indigo-400';
-                        return `<div class="border-l-4 ${bc} pl-3 py-2"><p class="text-sm font-medium text-gray-800">${s.subject||'Session'} <span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${tc}">${s.type||'class'}</span></p><p class="text-xs text-gray-500">${s.start_time} - ${s.end_time}</p><p class="text-xs text-gray-400">${s.room_id||''} ${s.teacher_id?'| '+s.teacher_id:''}</p>${s.student_ids?.length?`<p class="text-xs text-gray-400 mt-1">${s.student_ids.join(', ')}</p>`:''}</div>`;
+                        return `<div class="border-l-4 ${bc} pl-3 py-2"><p class="text-sm font-medium text-gray-800">${esc(s.subject||'Session')} <span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${tc}">${esc(s.type||'class')}</span></p><p class="text-xs text-gray-500">${esc(s.start_time)} - ${esc(s.end_time)}</p><p class="text-xs text-gray-400">${esc(s.room_id||'')} ${s.teacher_id?'| '+esc(s.teacher_id):''}</p>${s.student_ids?.length?`<p class="text-xs text-gray-400 mt-1">${esc(s.student_ids.join(', '))}</p>`:''}</div>`;
                     }).join('');
                 return `<div class="bg-white rounded-2xl shadow overflow-hidden ${isToday?'ring-2 ring-indigo-400':''}"><div class="${isToday?'bg-indigo-600 text-white':'bg-gray-100 text-gray-700'} px-4 py-2 text-center font-semibold text-sm">${day}</div><div class="p-3 space-y-2">${content}</div></div>`;
             }).join('');
@@ -1703,14 +1703,14 @@
         function renderTodaySessions(sessions) {
             const c = document.getElementById('today-sessions');
             if (!sessions.length) { c.innerHTML = '<p class="text-gray-400 text-center py-4">No sessions scheduled for today</p>'; return; }
-            c.innerHTML = `<div class="overflow-x-auto"><table class="w-full text-left"><thead><tr class="border-b text-sm text-gray-400"><th class="py-2 px-3">Time</th><th class="py-2 px-3">Subject</th><th class="py-2 px-3">Type</th><th class="py-2 px-3">Room</th><th class="py-2 px-3">Teacher</th><th class="py-2 px-3">Students</th></tr></thead><tbody>${sessions.map(s=>{const tc=s.type==='office'?'bg-green-100 text-green-700':s.type==='tutoring'?'bg-purple-100 text-purple-700':'bg-blue-100 text-blue-700';return `<tr class="border-b hover:bg-gray-50"><td class="py-2 px-3 text-sm font-medium">${s.start_time} - ${s.end_time}</td><td class="py-2 px-3 text-sm">${s.subject||'-'}</td><td class="py-2 px-3"><span class="inline-block px-2 py-0.5 rounded text-xs font-medium ${tc}">${s.type||'class'}</span></td><td class="py-2 px-3 text-sm text-gray-500">${s.room_id||'-'}</td><td class="py-2 px-3 text-sm text-gray-500">${s.teacher_id||'-'}</td><td class="py-2 px-3 text-sm text-gray-400">${(s.student_ids||[]).join(', ')||'-'}</td></tr>`;}).join('')}</tbody></table></div>`;
+            c.innerHTML = `<div class="overflow-x-auto"><table class="w-full text-left"><thead><tr class="border-b text-sm text-gray-400"><th class="py-2 px-3">Time</th><th class="py-2 px-3">Subject</th><th class="py-2 px-3">Type</th><th class="py-2 px-3">Room</th><th class="py-2 px-3">Teacher</th><th class="py-2 px-3">Students</th></tr></thead><tbody>${sessions.map(s=>{const tc=s.type==='office'?'bg-green-100 text-green-700':s.type==='tutoring'?'bg-purple-100 text-purple-700':'bg-blue-100 text-blue-700';return `<tr class="border-b hover:bg-gray-50"><td class="py-2 px-3 text-sm font-medium">${esc(s.start_time)} - ${esc(s.end_time)}</td><td class="py-2 px-3 text-sm">${esc(s.subject||'-')}</td><td class="py-2 px-3"><span class="inline-block px-2 py-0.5 rounded text-xs font-medium ${tc}">${esc(s.type||'class')}</span></td><td class="py-2 px-3 text-sm text-gray-500">${esc(s.room_id||'-')}</td><td class="py-2 px-3 text-sm text-gray-500">${esc(s.teacher_id||'-')}</td><td class="py-2 px-3 text-sm text-gray-400">${esc((s.student_ids||[]).join(', ')||'-')}</td></tr>`;}).join('')}</tbody></table></div>`;
         }
 
         function renderConflicts(conflicts) {
             const banner = document.getElementById('conflicts-banner'), list = document.getElementById('conflict-list');
             if (!conflicts.length) { banner.classList.add('hidden'); return; }
             banner.classList.remove('hidden');
-            list.innerHTML = conflicts.map(c => `<li class="flex items-start gap-2"><span class="inline-block px-2 py-0.5 rounded text-xs font-medium ${c.type==='room'?'bg-red-100 text-red-700':c.type==='teacher'?'bg-orange-100 text-orange-700':'bg-yellow-100 text-yellow-700'}">${c.type}</span><span>${c.detail}</span></li>`).join('');
+            list.innerHTML = conflicts.map(c => `<li class="flex items-start gap-2"><span class="inline-block px-2 py-0.5 rounded text-xs font-medium ${c.type==='room'?'bg-red-100 text-red-700':c.type==='teacher'?'bg-orange-100 text-orange-700':'bg-yellow-100 text-yellow-700'}">${esc(c.type)}</span><span>${esc(c.detail)}</span></li>`).join('');
         }
 
         // ==================== PROGRESS TRACKER ====================
@@ -1756,24 +1756,34 @@
                     <td class="py-2 text-sm text-gray-700">${esc(it.name)}${it.category ? ` <span class="text-xs text-gray-400">(${esc(it.category)})</span>` : ''}</td>
                     <td class="py-2 text-sm text-gray-500">${esc(it.notes || '')}</td>
                     <td class="py-2 text-center">
-                        <span class="inline-block px-2 py-0.5 rounded text-xs font-medium ${pColors[it.priority] || pColors.medium}">${it.priority}</span>
+                        <span class="inline-block px-2 py-0.5 rounded text-xs font-medium ${pColors[it.priority] || pColors.medium}">${esc(it.priority)}</span>
                     </td>
-                    <td class="py-2 text-center text-xs text-gray-500">${it.recurrence}</td>
-                    <td class="py-2 text-center text-xs text-gray-500">${it.end_date || '-'}</td>
-                    <td class="py-2 text-center"><span class="text-xs px-2 py-0.5 rounded ${typeColors[it.type] || typeColors.task}">${typeLabels[it.type] || it.type}</span></td>
+                    <td class="py-2 text-center text-xs text-gray-500">${esc(it.recurrence)}</td>
+                    <td class="py-2 text-center text-xs text-gray-500">${esc(it.end_date || '-')}</td>
+                    <td class="py-2 text-center"><span class="text-xs px-2 py-0.5 rounded ${typeColors[it.type] || typeColors.task}">${esc(typeLabels[it.type] || it.type)}</span></td>
                     <td class="py-2 text-center text-xs text-gray-500" title="${esc(it.criteria || '')}">${esc(targetLabel)}</td>
                     <td class="py-2 text-center">
                         <span class="inline-block px-2 py-0.5 rounded text-xs font-medium ${it.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}">${it.active ? 'Yes' : 'No'}</span>
                     </td>
                     <td class="py-2 text-right space-x-2">
-                        <button onclick="editTrackerItem(${it.id})" class="text-indigo-600 hover:text-indigo-800 text-sm">Edit</button>
-                        ${IS_SUPER_ADMIN ? `<button onclick="deleteTrackerItem(${it.id})" class="text-red-500 hover:text-red-700 text-sm">Delete</button>` : ''}
+                        <button onclick="editTrackerItem(${Number(it.id)})" class="text-indigo-600 hover:text-indigo-800 text-sm">Edit</button>
+                        ${IS_SUPER_ADMIN ? `<button onclick="deleteTrackerItem(${Number(it.id)})" class="text-red-500 hover:text-red-700 text-sm">Delete</button>` : ''}
                     </td>
                 </tr>`;
             }).join('');
         }
 
-        function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+        // esc escapes a value for HTML text and for quoted attribute values
+        // (& < > " '). null/undefined become ''.
+        function esc(s) {
+            if (s === null || s === undefined) return '';
+            return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+        // jsq renders a value as a complete JS string literal for an inline
+        // handler attribute: onclick="f(${jsq(x)})". JSON-encoded, then
+        // HTML-escaped, so the attribute decodes back to the exact literal.
+        function jsq(s) { return esc(JSON.stringify(s === null || s === undefined ? '' : String(s))); }
 
         // Criteria tag state
         let criteriaSelected = { birthplace: [], school: [], first_language: [] };
@@ -1916,7 +1926,7 @@
                 container.innerHTML = criteriaSelected[field].map(v =>
                     `<span class="inline-flex items-center gap-1 bg-indigo-100 text-indigo-700 text-xs px-2 py-0.5 rounded-full">
                         ${esc(v)}
-                        <button type="button" onclick="removeCriteriaTag('${field}','${esc(v)}')" class="text-indigo-400 hover:text-indigo-700">&times;</button>
+                        <button type="button" onclick="removeCriteriaTag('${field}',${jsq(v)})" class="text-indigo-400 hover:text-indigo-700">&times;</button>
                     </span>`
                 ).join('');
             }
@@ -1932,7 +1942,7 @@
                 const div = document.getElementById('personal-student-results');
                 if (!students || students.length === 0) { div.classList.add('hidden'); return; }
                 div.innerHTML = students.map(s =>
-                    `<div class="px-4 py-2 hover:bg-indigo-50 cursor-pointer text-sm" onclick="selectAdhocStudent('${s.id}', '${esc(s.first_name + ' ' + s.last_name)}')">${esc(s.first_name + ' ' + s.last_name)} <span class="text-gray-400">${esc(s.id)}</span></div>`
+                    `<div class="px-4 py-2 hover:bg-indigo-50 cursor-pointer text-sm" onclick="selectAdhocStudent(${jsq(s.id)}, ${jsq(s.first_name + ' ' + s.last_name)})">${esc(s.first_name + ' ' + s.last_name)} <span class="text-gray-400">${esc(s.id)}</span></div>`
                 ).join('');
                 div.classList.remove('hidden');
             }, 300);
@@ -1983,8 +1993,8 @@
                         <td class="py-2 text-sm text-center">${it.active ? '<span class="text-xs bg-green-50 text-green-600 px-2 py-0.5 rounded">Yes</span>' : '<span class="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded">No</span>'}</td>
                         <td class="py-2 text-sm text-gray-500">${esc(it.created_by || 'admin')}</td>
                         <td class="py-2 text-right whitespace-nowrap">
-                            <button onclick="editAdhocItem(${it.id})" class="text-indigo-600 hover:text-indigo-800 text-sm mr-3">Edit</button>
-                            ${IS_SUPER_ADMIN ? `<button onclick="deleteAdhocItem(${it.id})" class="text-red-500 hover:text-red-700 text-sm">Delete</button>` : ''}
+                            <button onclick="editAdhocItem(${Number(it.id)})" class="text-indigo-600 hover:text-indigo-800 text-sm mr-3">Edit</button>
+                            ${IS_SUPER_ADMIN ? `<button onclick="deleteAdhocItem(${Number(it.id)})" class="text-red-500 hover:text-red-700 text-sm">Delete</button>` : ''}
                         </td>
                     </tr>
                 `;
@@ -2187,11 +2197,11 @@
                 const barColor = noData ? 'bg-gray-300 dark:bg-gray-600' : pct >= 80 ? 'bg-green-500' : pct >= 50 ? 'bg-yellow-500' : 'bg-red-500';
                 const name = s.student_name || s.student_id;
                 return `<tr class="border-b dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                    <td class="py-2 text-sm font-mono"><a href="#" onclick="event.preventDefault(); openProgressDetail('${esc(s.student_id)}', '${esc(name)}')" class="text-indigo-600 hover:text-indigo-800 hover:underline dark:text-indigo-400">${esc(s.student_id)}</a></td>
+                    <td class="py-2 text-sm font-mono"><a href="#" onclick="event.preventDefault(); openProgressDetail(${jsq(s.student_id)}, ${jsq(name)})" class="text-indigo-600 hover:text-indigo-800 hover:underline dark:text-indigo-400">${esc(s.student_id)}</a></td>
                     <td class="py-2 text-sm text-gray-700 dark:text-gray-300">${esc(name)}</td>
-                    <td class="py-2 text-sm text-center text-gray-600 dark:text-gray-400">${s.total_items}</td>
-                    <td class="py-2 text-center"><span class="inline-block px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300">${s.done_count}</span></td>
-                    <td class="py-2 text-center"><span class="inline-block px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300">${s.not_done_count}</span></td>
+                    <td class="py-2 text-sm text-center text-gray-600 dark:text-gray-400">${esc(s.total_items)}</td>
+                    <td class="py-2 text-center"><span class="inline-block px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300">${esc(s.done_count)}</span></td>
+                    <td class="py-2 text-center"><span class="inline-block px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300">${esc(s.not_done_count)}</span></td>
                     <td class="py-2 text-center">
                         <div class="flex items-center gap-2 justify-center">
                             ${noData ? '<span class="text-xs text-gray-400">\u2014</span>' :
@@ -2262,17 +2272,17 @@
                     <td class="py-1.5 text-center"><span class="text-[10px] px-1.5 py-0.5 rounded ${source === 'global' ? 'bg-indigo-100 text-indigo-700' : source === 'due' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'}">${esc(source)}</span></td>
                     <td class="py-1.5 text-center">${active ? '<span class="text-[10px] text-green-600">Yes</span>' : '<span class="text-[10px] text-gray-400">No</span>'}</td>
                     <td class="py-1.5">
-                        <button onclick="openOverrideEditor(this, ${taskId}, '${status || 'not_done'}')" class="cursor-pointer">${statusBadge(status)}</button>
+                        <button onclick="openOverrideEditor(this, ${Number(taskId)}, ${jsq(status || 'not_done')})" class="cursor-pointer">${statusBadge(status)}</button>
                         ${meta}
                         <div class="override-editor hidden mt-2 p-2 bg-white dark:bg-gray-800 rounded border dark:border-gray-600">
                             <div class="flex gap-3 items-center mb-1">
-                                <label class="text-xs flex items-center gap-1"><input type="radio" name="ovr-${taskId}" value="done" ${status === 'done' ? 'checked' : ''}> Done</label>
-                                <label class="text-xs flex items-center gap-1"><input type="radio" name="ovr-${taskId}" value="not_done" ${status !== 'done' ? 'checked' : ''}> Not Done</label>
+                                <label class="text-xs flex items-center gap-1"><input type="radio" name="ovr-${Number(taskId)}" value="done" ${status === 'done' ? 'checked' : ''}> Done</label>
+                                <label class="text-xs flex items-center gap-1"><input type="radio" name="ovr-${Number(taskId)}" value="not_done" ${status !== 'done' ? 'checked' : ''}> Not Done</label>
                             </div>
                             <textarea class="ovr-note w-full text-xs px-2 py-1 border rounded dark:bg-gray-700 dark:border-gray-600 dark:text-gray-200" rows="2" placeholder="Optional note">${esc(noteText)}</textarea>
                             <div class="flex justify-end gap-2 mt-1">
                                 <button onclick="closeOverrideEditor(this)" class="text-[11px] px-2 py-0.5 rounded bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-200">Cancel</button>
-                                <button onclick="saveOverride(this, ${taskId})" class="text-[11px] px-2 py-0.5 rounded bg-indigo-600 text-white">Save</button>
+                                <button onclick="saveOverride(this, ${Number(taskId)})" class="text-[11px] px-2 py-0.5 rounded bg-indigo-600 text-white">Save</button>
                             </div>
                         </div>
                     </td>
@@ -2447,7 +2457,7 @@
                         <td class="py-2 px-3">${esc(c.entry.english_name)}</td>
                         <td class="py-2 px-3">${diffHtml}</td>
                         <td class="py-2 px-3">
-                            <select id="nl-decision-${c.entry.row_index}" class="text-xs border rounded px-2 py-1">
+                            <select id="nl-decision-${esc(c.entry.row_index)}" class="text-xs border rounded px-2 py-1">
                                 <option value="merge">Merge (update existing)</option>
                                 <option value="insert">Insert as new</option>
                                 <option value="skip">Skip</option>
@@ -2508,7 +2518,7 @@
             ];
             container.innerHTML = types.filter(t => (summary[t.key] || 0) > 0).map(t =>
                 `<div class="bg-${t.color}-50 dark:bg-${t.color}-900/20 rounded-xl p-4 border border-${t.color}-200 dark:border-${t.color}-800">
-                    <div class="text-2xl font-bold text-${t.color}-600">${summary[t.key]}</div>
+                    <div class="text-2xl font-bold text-${t.color}-600">${esc(summary[t.key])}</div>
                     <div class="text-sm text-${t.color}-700 dark:text-${t.color}-400">${t.label}</div>
                 </div>`
             ).join('');
@@ -2914,24 +2924,24 @@
                         let val = fmtVal(row[c.key], c.key);
                         let cls = 'text-gray-700';
                         if (c.key === 'active') cls = row[c.key] ? 'text-green-600' : 'text-red-500';
-                        let inner = `<span title="${val.replace(/"/g,'&quot;')}">${val}</span>`;
+                        let inner = `<span title="${esc(val)}">${esc(val)}</span>`;
                         // Student ID → link to profile
                         if (currentDataTab === 'students' && c.key === 'id' && !isDeleted) {
-                            inner = `<a href="admin/profile?id=${encodeURIComponent(row.id)}" class="text-indigo-600 hover:text-indigo-800 underline" title="View profile">${val}</a>`;
+                            inner = `<a href="admin/profile?id=${encodeURIComponent(row.id)}" class="text-indigo-600 hover:text-indigo-800 underline" title="View profile">${esc(val)}</a>`;
                         }
                         // Parent column → link to show parent details
                         if (c.key === 'parent_id' && row[c.key] && !isDeleted) {
                             const parentId = row[c.key];
-                            inner = `<a href="javascript:void(0)" onclick="showParentProfile('${parentId}')" class="text-teal-600 hover:text-teal-800 underline" title="View parent profile">${val}</a>`;
+                            inner = `<a href="javascript:void(0)" onclick="showParentProfile(${jsq(parentId)})" class="text-teal-600 hover:text-teal-800 underline" title="View parent profile">${esc(val)}</a>`;
                         }
                         return `<td class="py-2 px-3 text-sm ${cls} max-w-xs truncate">${inner}</td>`;
                     }).join('') +
                     `<td class="py-2 px-3 whitespace-nowrap no-print">
-                        <button onclick='openEditModal(${JSON.stringify(row).replace(/'/g,"&#39;")})' class="text-indigo-600 hover:text-indigo-800 text-sm mr-1" title="Edit">Edit</button>
-                        ${!isDeleted && ['students','parents','teachers'].includes(currentDataTab) ? `<button onclick="openPasswordModal('${row.id}','${(row.first_name||'').replace(/'/g,"\\'")} ${(row.last_name||'').replace(/'/g,"\\'")}')" class="text-amber-600 hover:text-amber-800 text-sm mr-1" title="Reset Password">Pwd</button>` : ''}
-                        ${!isDeleted && IS_SUPER_ADMIN ? `<button onclick="deleteRecord('${row.id}')" class="text-red-500 hover:text-red-700 text-sm" title="Delete">Del</button>` : ''}
-                        ${isDeleted && IS_SUPER_ADMIN ? `<button onclick="restoreRecord('${row.id}')" class="text-green-600 hover:text-green-800 text-sm mr-1" title="Restore">Restore</button>` : ''}
-                        ${isDeleted && IS_SUPER_ADMIN ? `<button onclick="openPurgeModal('${row.id}')" class="text-red-700 hover:text-red-900 font-semibold text-sm" title="Permanently delete">Purge</button>` : ''}
+                        <button onclick="openEditModal(${esc(JSON.stringify(row))})" class="text-indigo-600 hover:text-indigo-800 text-sm mr-1" title="Edit">Edit</button>
+                        ${!isDeleted && ['students','parents','teachers'].includes(currentDataTab) ? `<button onclick="openPasswordModal(${jsq(row.id)},${jsq((row.first_name||'') + ' ' + (row.last_name||''))})" class="text-amber-600 hover:text-amber-800 text-sm mr-1" title="Reset Password">Pwd</button>` : ''}
+                        ${!isDeleted && IS_SUPER_ADMIN ? `<button onclick="deleteRecord(${jsq(row.id)})" class="text-red-500 hover:text-red-700 text-sm" title="Delete">Del</button>` : ''}
+                        ${isDeleted && IS_SUPER_ADMIN ? `<button onclick="restoreRecord(${jsq(row.id)})" class="text-green-600 hover:text-green-800 text-sm mr-1" title="Restore">Restore</button>` : ''}
+                        ${isDeleted && IS_SUPER_ADMIN ? `<button onclick="openPurgeModal(${jsq(row.id)})" class="text-red-700 hover:text-red-900 font-semibold text-sm" title="Permanently delete">Purge</button>` : ''}
                     </td></tr>`;
             }).join('');
         }
@@ -2946,7 +2956,7 @@
                 ['Email 2', parent.email2], ['Phone 2', parent.phone2],
                 ['Address', parent.address], ['Notes', parent.notes]
             ].filter(([,v]) => v);
-            const html = fields.map(([l,v]) => `<div class="mb-2"><span class="text-sm font-medium text-gray-500">${l}:</span> <span class="text-sm text-gray-800 dark:text-gray-200">${v}</span></div>`).join('');
+            const html = fields.map(([l,v]) => `<div class="mb-2"><span class="text-sm font-medium text-gray-500">${l}:</span> <span class="text-sm text-gray-800 dark:text-gray-200">${esc(v)}</span></div>`).join('');
             const modal = document.getElementById('entity-modal');
             document.getElementById('modal-title').textContent = `Parent: ${parent.first_name} ${parent.last_name}`;
             document.getElementById('modal-form').innerHTML = html;
@@ -3011,7 +3021,7 @@
                             <option value="">-- None --</option>
                             ${refItems.map(r => {
                                 const label = r.first_name ? `${r.first_name} ${r.last_name} (${r.id})` : `${r.name} (${r.id})`;
-                                return `<option value="${r.id}" ${r.id === displayVal ? 'selected' : ''}>${label}</option>`;
+                                return `<option value="${esc(r.id)}" ${r.id === displayVal ? 'selected' : ''}>${esc(label)}</option>`;
                             }).join('')}
                         </select></div>`;
                 }
@@ -3025,7 +3035,7 @@
                 const isTime = c.key === 'start_time' || c.key === 'end_time';
                 if (isTime) {
                     return `<div class="mb-3"><label class="block text-sm text-gray-600 mb-1">${c.label}</label>
-                        <input type="time" name="${c.key}" value="${String(displayVal).replace(/"/g,'&quot;')}" class="w-full px-3 py-1.5 border rounded-lg text-sm"></div>`;
+                        <input type="time" name="${c.key}" value="${esc(displayVal)}" class="w-full px-3 py-1.5 border rounded-lg text-sm"></div>`;
                 }
                 if (c.key === 'type' && currentDataTab === 'schedules') {
                     const types = ['class','office','tutoring'];
@@ -3037,15 +3047,15 @@
                 const isDate = c.key === 'effective_from' || c.key === 'effective_until';
                 if (isDate) {
                     return `<div class="mb-3"><label class="block text-sm text-gray-600 mb-1">${c.label}</label>
-                        <input type="date" name="${c.key}" value="${String(displayVal).replace(/"/g,'&quot;')}" class="w-full px-3 py-1.5 border rounded-lg text-sm"></div>`;
+                        <input type="date" name="${c.key}" value="${esc(displayVal)}" class="w-full px-3 py-1.5 border rounded-lg text-sm"></div>`;
                 }
                 const isIdField = c.key === 'id';
                 const isIdNew = isIdField && !row.id;
                 const sug = isIdNew ? suggestNextId(currentDataTab) : null;
                 const inputVal = isIdNew && sug ? sug.next : displayVal;
-                const idHint = isIdNew && sug ? `<div class="mt-1 text-xs text-gray-500">${sug.highest ? `Highest existing: <span class="font-mono">${sug.highest}</span> · ` : ''}Next ID pre-filled</div>` : '';
+                const idHint = isIdNew && sug ? `<div class="mt-1 text-xs text-gray-500">${sug.highest ? `Highest existing: <span class="font-mono">${esc(sug.highest)}</span> · ` : ''}Next ID pre-filled</div>` : '';
                 return `<div class="mb-3"><label class="block text-sm text-gray-600 mb-1">${c.label}</label>
-                    <input type="text" name="${c.key}" value="${String(inputVal).replace(/"/g,'&quot;')}" class="w-full px-3 py-1.5 border rounded-lg text-sm" ${isIdField && row.id ? 'readonly class="bg-gray-100"' : ''}>${idHint}</div>`;
+                    <input type="text" name="${c.key}" value="${esc(inputVal)}" class="w-full px-3 py-1.5 border rounded-lg text-sm" ${isIdField && row.id ? 'readonly class="bg-gray-100"' : ''}>${idHint}</div>`;
             }).join('');
             modal.classList.remove('hidden');
         }
@@ -3129,7 +3139,7 @@
                     resultsDiv.innerHTML = '<div class="px-4 py-2 text-sm text-gray-400">No matching students</div>';
                 } else {
                     resultsDiv.innerHTML = matches.map(s =>
-                        `<div class="px-4 py-2 hover:bg-indigo-50 cursor-pointer text-sm flex justify-between items-center" onmousedown="addStudentChip('${esc(s.id)}')">
+                        `<div class="px-4 py-2 hover:bg-indigo-50 cursor-pointer text-sm flex justify-between items-center" onmousedown="addStudentChip(${jsq(s.id)})">
                             <span>${esc(s.first_name + ' ' + s.last_name)}</span>
                             <span class="text-gray-400 text-xs">${esc(s.id)}${s.grade ? ' · Grade ' + esc(String(s.grade)) : ''}</span>
                         </div>`
@@ -3291,7 +3301,7 @@
                 if (!entries.length) {
                     document.getElementById('purge-deps').innerHTML = '<span class="text-gray-500">(none)</span>';
                 } else {
-                    document.getElementById('purge-deps').innerHTML = entries.map(([t,n]) => `• <span class="font-mono">${n}</span> in <span class="font-mono">${esc(t)}</span>`).join('<br>');
+                    document.getElementById('purge-deps').innerHTML = entries.map(([t,n]) => `• <span class="font-mono">${esc(n)}</span> in <span class="font-mono">${esc(t)}</span>`).join('<br>');
                 }
             } catch(e) {
                 document.getElementById('purge-deps').innerHTML = '<span class="text-red-500">Preview failed</span>';
@@ -3480,15 +3490,15 @@
             const schedColors = { office: 'bg-green-100 text-green-700', tutoring: 'bg-purple-100 text-purple-700', class: 'bg-blue-100 text-blue-700' };
 
             tbody.innerHTML = staffTimeOffData.map(r => `<tr class="border-b hover:bg-gray-50">
-                <td class="py-2 px-3 text-sm">${r.date}</td>
-                <td class="py-2 px-3 text-sm">${r.user_id}</td>
-                <td class="py-2 px-3"><span class="inline-block px-2 py-0.5 rounded text-xs font-medium ${typeColors[r.type] || 'bg-gray-100 text-gray-600'}">${r.type}</span></td>
-                <td class="py-2 px-3">${r.schedule_type ? `<span class="inline-block px-2 py-0.5 rounded text-xs font-medium ${schedColors[r.schedule_type] || 'bg-gray-100'}">${r.schedule_type}</span>` : '<span class="text-xs text-gray-400">all</span>'}</td>
-                <td class="py-2 px-3 text-sm">${r.hours === 0 ? '<span class="text-xs text-gray-400">full day</span>' : r.hours + 'h'}</td>
-                <td class="py-2 px-3 text-sm text-gray-500">${r.notes || '-'}</td>
+                <td class="py-2 px-3 text-sm">${esc(r.date)}</td>
+                <td class="py-2 px-3 text-sm">${esc(r.user_id)}</td>
+                <td class="py-2 px-3"><span class="inline-block px-2 py-0.5 rounded text-xs font-medium ${typeColors[r.type] || 'bg-gray-100 text-gray-600'}">${esc(r.type)}</span></td>
+                <td class="py-2 px-3">${r.schedule_type ? `<span class="inline-block px-2 py-0.5 rounded text-xs font-medium ${schedColors[r.schedule_type] || 'bg-gray-100'}">${esc(r.schedule_type)}</span>` : '<span class="text-xs text-gray-400">all</span>'}</td>
+                <td class="py-2 px-3 text-sm">${r.hours === 0 ? '<span class="text-xs text-gray-400">full day</span>' : esc(r.hours) + 'h'}</td>
+                <td class="py-2 px-3 text-sm text-gray-500">${esc(r.notes || '-')}</td>
                 <td class="py-2 px-3 text-right space-x-2">
-                    <button onclick='openTimeOffModal(${JSON.stringify(r).replace(/\x27/g,"&#39;")})' class="text-indigo-600 hover:text-indigo-800 text-sm">Edit</button>
-                    <button onclick="deleteStaffTimeOff(${r.id})" class="text-red-500 hover:text-red-700 text-sm">Delete</button>
+                    <button onclick="openTimeOffModal(${esc(JSON.stringify(r))})" class="text-indigo-600 hover:text-indigo-800 text-sm">Edit</button>
+                    <button onclick="deleteStaffTimeOff(${Number(r.id)})" class="text-red-500 hover:text-red-700 text-sm">Delete</button>
                 </td>
             </tr>`).join('');
         }
@@ -3502,7 +3512,7 @@
 
             const teacherOpts = Array.from(document.getElementById('staff-teacher-filter').options)
                 .filter(o => o.value)
-                .map(o => `<option value="${o.value}" ${o.value === r.user_id ? 'selected' : ''}>${o.textContent}</option>`)
+                .map(o => `<option value="${esc(o.value)}" ${o.value === r.user_id ? 'selected' : ''}>${esc(o.textContent)}</option>`)
                 .join('');
 
             modal.innerHTML = `<div class="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4">
@@ -3511,13 +3521,13 @@
                     <button onclick="document.getElementById('timeoff-modal').remove()" class="text-gray-400 hover:text-gray-600">&times;</button>
                 </div>
                 <div class="px-6 py-4 space-y-3">
-                    ${isEdit ? `<input type="hidden" id="to-id" value="${r.id}">` : ''}
+                    ${isEdit ? `<input type="hidden" id="to-id" value="${esc(r.id)}">` : ''}
                     <div><label class="block text-sm text-gray-600 mb-1">Teacher</label>
                         <select id="to-teacher" class="w-full px-3 py-1.5 border rounded-lg text-sm" ${isEdit ? 'disabled' : ''}>
                             <option value="">-- Select --</option>${teacherOpts}
                         </select></div>
                     <div><label class="block text-sm text-gray-600 mb-1">Date</label>
-                        <input type="date" id="to-date" value="${r.date || ''}" class="w-full px-3 py-1.5 border rounded-lg text-sm"></div>
+                        <input type="date" id="to-date" value="${esc(r.date || '')}" class="w-full px-3 py-1.5 border rounded-lg text-sm"></div>
                     <div class="grid grid-cols-2 gap-3">
                         <div><label class="block text-sm text-gray-600 mb-1">Type</label>
                             <select id="to-type" class="w-full px-3 py-1.5 border rounded-lg text-sm">
@@ -3534,9 +3544,9 @@
                             </select></div>
                     </div>
                     <div><label class="block text-sm text-gray-600 mb-1">Hours (0 = full day)</label>
-                        <input type="number" id="to-hours" value="${r.hours || 0}" min="0" step="0.5" class="w-full px-3 py-1.5 border rounded-lg text-sm"></div>
+                        <input type="number" id="to-hours" value="${esc(r.hours || 0)}" min="0" step="0.5" class="w-full px-3 py-1.5 border rounded-lg text-sm"></div>
                     <div><label class="block text-sm text-gray-600 mb-1">Notes</label>
-                        <input type="text" id="to-notes" value="${r.notes || ''}" class="w-full px-3 py-1.5 border rounded-lg text-sm" placeholder="Optional note"></div>
+                        <input type="text" id="to-notes" value="${esc(r.notes || '')}" class="w-full px-3 py-1.5 border rounded-lg text-sm" placeholder="Optional note"></div>
                 </div>
                 <div class="flex justify-end gap-2 px-6 py-4 border-t">
                     <button onclick="document.getElementById('timeoff-modal').remove()" class="text-sm bg-gray-200 hover:bg-gray-300 text-gray-700 px-4 py-2 rounded-lg">Cancel</button>

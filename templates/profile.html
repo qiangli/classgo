@@ -294,8 +294,8 @@
                         html += `<div class="flex items-center gap-2 text-sm py-1">
                             <span class="${priColor} text-xs w-4 text-center">${i.priority === 'high' ? 'H' : i.priority === 'low' ? 'L' : 'M'}</span>
                             <span class="text-gray-700 dark:text-gray-300">${esc(i.name)}</span>${completedTag}
-                            <span class="text-[10px] px-1.5 py-0.5 rounded ${typeTag}">${i.type}</span>
-                            <span class="text-xs text-gray-400">${i.recurrence !== 'none' ? i.recurrence : ''}</span>
+                            <span class="text-[10px] px-1.5 py-0.5 rounded ${typeTag}">${esc(i.type)}</span>
+                            <span class="text-xs text-gray-400">${i.recurrence !== 'none' ? esc(i.recurrence) : ''}</span>
                         </div>`;
                     });
                     html += '</div></div>';
@@ -366,7 +366,13 @@
             if (type === 'success') setTimeout(() => el.classList.add('hidden'), 3000);
         }
 
-        function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+        // esc escapes a value for HTML text and for quoted attribute values
+        // (& < > " '). null/undefined become ''.
+        function esc(s) {
+            if (s === null || s === undefined) return '';
+            return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
 
         loadProfile();
     </script>

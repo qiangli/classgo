@@ -165,6 +165,17 @@
     </div>
 
     <script>
+    // esc escapes a value for HTML text and for quoted attribute values
+    // (& < > " '). null/undefined become ''.
+    function esc(s) {
+        if (s === null || s === undefined) return '';
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    // jsq renders a value as a complete JS string literal for an inline
+    // handler attribute: onclick="f(${jsq(x)})".
+    function jsq(s) { return esc(JSON.stringify(s === null || s === undefined ? '' : String(s))); }
+
     // Report metadata from server
     const reportDefs = [
         {{range .Reports}}
@@ -237,7 +248,7 @@
             document.getElementById('action-bar').classList.remove('hidden');
             renderReport(type, currentData);
         } catch(e) {
-            content.innerHTML = `<div class="text-center text-red-500 py-8">${e.message}</div>`;
+            content.innerHTML = `<div class="text-center text-red-500 py-8">${esc(e.message)}</div>`;
         }
     }
 
@@ -257,7 +268,7 @@
         // Generic renderer: show summary cards + data table
         if (data.date || data.date_range) {
             const range = data.date_range || {from: data.date, to: data.date};
-            html += `<div class="text-xs text-gray-400 mb-4">${range.from}${range.from !== range.to ? ' to ' + range.to : ''}</div>`;
+            html += `<div class="text-xs text-gray-400 mb-4">${esc(range.from)}${range.from !== range.to ? ' to ' + esc(range.to) : ''}</div>`;
         }
 
         // Summary metrics cards
@@ -283,7 +294,7 @@
             if (data[k] !== undefined && data[k] !== null) {
                 let v = typeof data[k] === 'number' ? (Number.isInteger(data[k]) ? data[k] : data[k].toFixed(1)) : data[k];
                 cards += `<div class="bg-gray-50 dark:bg-gray-700 rounded-lg p-3 text-center">
-                    <div class="text-2xl font-bold text-gray-800 dark:text-gray-100">${v}</div>
+                    <div class="text-2xl font-bold text-gray-800 dark:text-gray-100">${esc(v)}</div>
                     <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">${labels[k]||k}</div>
                 </div>`;
             }
@@ -295,8 +306,8 @@
             const pw = data.prev_week_compare;
             html += `<div class="bg-blue-50 dark:bg-blue-900/30 rounded-lg p-3 mb-4 text-sm">
                 <span class="font-medium">vs. Previous:</span>
-                Check-ins ${pw.delta_checkins >= 0 ? '+' : ''}${pw.delta_checkins} (was ${pw.prev_checkins}),
-                Unique ${pw.delta_unique >= 0 ? '+' : ''}${pw.delta_unique} (was ${pw.prev_unique})
+                Check-ins ${pw.delta_checkins >= 0 ? '+' : ''}${esc(pw.delta_checkins)} (was ${esc(pw.prev_checkins)}),
+                Unique ${pw.delta_unique >= 0 ? '+' : ''}${esc(pw.delta_unique)} (was ${esc(pw.prev_unique)})
             </div>`;
         }
 
@@ -305,9 +316,9 @@
             const g = data.profile_gaps;
             html += `<div class="bg-yellow-50 dark:bg-yellow-900/30 rounded-lg p-3 mb-4 text-sm">
                 <span class="font-medium">Profile Gaps:</span>
-                ${g.missing_grade} missing grade, ${g.missing_parent} missing parent,
-                ${g.missing_dob} missing DOB, ${g.parents_no_email} parents without email
-                (of ${g.total_students} students)
+                ${esc(g.missing_grade)} missing grade, ${esc(g.missing_parent)} missing parent,
+                ${esc(g.missing_dob)} missing DOB, ${esc(g.parents_no_email)} parents without email
+                (of ${esc(g.total_students)} students)
             </div>`;
         }
 
@@ -326,7 +337,7 @@
                 html += '<div class="overflow-x-auto"><table class="w-full text-sm">';
                 html += '<thead><tr class="border-b dark:border-gray-600">';
                 for (const c of cols) {
-                    html += `<th class="text-left py-2 px-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">${c.replace(/_/g,' ')}</th>`;
+                    html += `<th class="text-left py-2 px-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">${esc(c.replace(/_/g,' '))}</th>`;
                 }
                 html += '</tr></thead><tbody>';
                 for (const row of items) {
@@ -337,7 +348,7 @@
                         if (typeof val === 'boolean') val = val ? 'Yes' : 'No';
                         if (Array.isArray(val)) val = val.join(', ');
                         if (val === null || val === undefined) val = '';
-                        html += `<td class="py-2 px-2 text-gray-700 dark:text-gray-300">${val}</td>`;
+                        html += `<td class="py-2 px-2 text-gray-700 dark:text-gray-300">${esc(val)}</td>`;
                     }
                     html += '</tr>';
                 }
@@ -350,22 +361,22 @@
             html = ''; // override generic rendering
             for (const child of data.children) {
                 html += `<div class="mb-8 pb-6 border-b dark:border-gray-700 last:border-0">`;
-                html += `<h3 class="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-3">${child.student_name}</h3>`;
+                html += `<h3 class="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-3">${esc(child.student_name)}</h3>`;
                 html += `<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
                     <div class="bg-gray-50 dark:bg-gray-700 rounded p-3 text-center">
-                        <div class="text-xl font-bold">${child.days_attended}</div>
+                        <div class="text-xl font-bold">${esc(child.days_attended)}</div>
                         <div class="text-xs text-gray-500">Days Attended</div>
                     </div>
                     <div class="bg-gray-50 dark:bg-gray-700 rounded p-3 text-center">
-                        <div class="text-xl font-bold">${child.total_hours.toFixed(1)}</div>
+                        <div class="text-xl font-bold">${esc(Number(child.total_hours).toFixed(1))}</div>
                         <div class="text-xs text-gray-500">Total Hours</div>
                     </div>
                     <div class="bg-gray-50 dark:bg-gray-700 rounded p-3 text-center">
-                        <div class="text-xl font-bold">${child.completion_pct.toFixed(0)}%</div>
+                        <div class="text-xl font-bold">${esc(Number(child.completion_pct).toFixed(0))}%</div>
                         <div class="text-xs text-gray-500">Completion</div>
                     </div>
                     <div class="bg-gray-50 dark:bg-gray-700 rounded p-3 text-center">
-                        <div class="text-xl font-bold ${child.engagement_level==='Needs Attention'?'text-red-500':child.engagement_level==='Good'?'text-yellow-500':'text-green-500'}">${child.engagement_level}</div>
+                        <div class="text-xl font-bold ${child.engagement_level==='Needs Attention'?'text-red-500':child.engagement_level==='Good'?'text-yellow-500':'text-green-500'}">${esc(child.engagement_level)}</div>
                         <div class="text-xs text-gray-500">Engagement</div>
                     </div>
                 </div>`;
@@ -373,7 +384,7 @@
                 if (child.daily_detail && child.daily_detail.length) {
                     html += '<table class="w-full text-sm mb-4"><thead><tr class="border-b dark:border-gray-600"><th class="text-left py-1 px-2 text-xs text-gray-500">Date</th><th class="text-left py-1 px-2 text-xs text-gray-500">Check In</th><th class="text-left py-1 px-2 text-xs text-gray-500">Check Out</th><th class="text-left py-1 px-2 text-xs text-gray-500">Duration</th></tr></thead><tbody>';
                     for (const d of child.daily_detail) {
-                        html += `<tr class="border-b dark:border-gray-700"><td class="py-1 px-2">${d.date}</td><td class="py-1 px-2">${d.check_in}</td><td class="py-1 px-2">${d.check_out||'-'}</td><td class="py-1 px-2">${d.duration||'-'}</td></tr>`;
+                        html += `<tr class="border-b dark:border-gray-700"><td class="py-1 px-2">${esc(d.date)}</td><td class="py-1 px-2">${esc(d.check_in)}</td><td class="py-1 px-2">${esc(d.check_out||'-')}</td><td class="py-1 px-2">${esc(d.duration||'-')}</td></tr>`;
                     }
                     html += '</tbody></table>';
                 }
@@ -381,7 +392,7 @@
                 if (child.incomplete_items && child.incomplete_items.length) {
                     html += '<h4 class="text-sm font-medium text-red-600 dark:text-red-400 mb-1">Incomplete Items</h4><ul class="text-sm mb-4">';
                     for (const it of child.incomplete_items) {
-                        html += `<li class="py-0.5">${it.name} ${it.is_late ? '<span class="text-xs text-red-500">(late)</span>' : ''}</li>`;
+                        html += `<li class="py-0.5">${esc(it.name)} ${it.is_late ? '<span class="text-xs text-red-500">(late)</span>' : ''}</li>`;
                     }
                     html += '</ul>';
                 }
@@ -460,14 +471,14 @@
                 const name = def ? def.name : s.report_type;
                 html += `<div class="flex items-center justify-between py-2 border-b dark:border-gray-700">
                     <div>
-                        <span class="font-medium text-gray-700 dark:text-gray-300">${name}</span>
-                        <span class="text-gray-400 ml-2">${s.frequency} on ${s.day_of_week} via ${s.channel}</span>
+                        <span class="font-medium text-gray-700 dark:text-gray-300">${esc(name)}</span>
+                        <span class="text-gray-400 ml-2">${esc(s.frequency)} on ${esc(s.day_of_week)} via ${esc(s.channel)}</span>
                     </div>
                     <div class="flex items-center gap-2">
                         <span class="text-xs ${s.active ? 'text-green-500' : 'text-gray-400'}">${s.active ? 'Active' : 'Paused'}</span>
-                        <button onclick="toggleSub(${s.id}, ${!s.active}, '${s.frequency}', '${s.day_of_week}', '${s.channel}')"
+                        <button onclick="toggleSub(${Number(s.id)}, ${!s.active}, ${jsq(s.frequency)}, ${jsq(s.day_of_week)}, ${jsq(s.channel)})"
                             class="text-xs text-blue-500 hover:underline">${s.active ? 'Pause' : 'Resume'}</button>
-                        <button onclick="deleteSub(${s.id})" class="text-xs text-red-500 hover:underline">Delete</button>
+                        <button onclick="deleteSub(${Number(s.id)})" class="text-xs text-red-500 hover:underline">Delete</button>
                     </div>
                 </div>`;
             }
