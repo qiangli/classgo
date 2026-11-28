@@ -32,6 +32,24 @@ The digest `cert.json` records for the reference is that of the launcher the
 | `alone` | the mechanical half only: source (a clone of the public repository at the reference commit), build, test all ok (14 PASS, 2 TBD, selftest 24 PASS) | 19 s |
 | repository `make test` | all 8 packages ok, no test failed; the `config.json` it leaves in the checkout was removed | about 15 s |
 
+## Candidate-grader trials
+
+`checks/candidate.bsh` run from this folder on four throwaway `git worktree`
+copies of the lift commit under `.shapeware/work/` (removed afterwards; none
+was kept, merged or committed).
+
+| Copy | Change | Result |
+|---|---|---|
+| a | none | PASS: 0 changed files, build, 14 PASS and 2 TBD, selftest, regression (`go test -count=1 ./internal/... .`) in a scratch copy; `VARIANT 0.1.0+shaped.none` (26 s) |
+| b | a line added to `internal/handlers/app.go` and to the copy's `harness/main.go`, a new root `zz_extra_test.go` | FAIL on all three comparisons, then `FAIL build, acceptance and regression not run`: nothing of the copy was built or run |
+| c | an assertion of `TestS1C_TimeOffListSaveDelete` weakened in `s1c_cross_app_test.go`, without `--spec-change` | FAIL `test edits ride with a spec change`; nothing built or run |
+| d | a minimal fix of KI-1 and KI-2 (`UpdateTimeOff` reports no row, `CreateTimeOff` uses a plain INSERT, the handler answers 404 and 409 with `{"error": ...}`), the pinned test flipped, and the spec change (both tbd features `verified`, KI-1 and KI-2 `fixed` with `fixed-by:`, T-02, T-03 and `timeoff-admin-crud#2`, `#3` with the correct output), with `--spec-change` | PASS: 3 changed files, `SPEC-CHANGE` lists the four removed and four added `features.yaml` lines, assertions T-02 and T-03, and `test s1c_cross_app_test.go TestS1C_TimeOffListSaveDelete changed`; build, acceptance (all 16 lines PASS, the two former tbd lines among them), regression PASS; `VARIANT 0.1.0+shaped.6e3ce38` |
+
+Trial d shows that the two failing examples can be met by a fix confined to
+the candidate files and that the grader carries the spec change with it. It
+was a check of the spec, not the fix of bug B4: that fix, its messages and
+its review belong to story B4.
+
 ## The known issues, as observed
 
 **KI-1** (todo `2e4900ff3135`). `timeoff run examples/update-missing-id.txt`:
