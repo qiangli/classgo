@@ -73,18 +73,24 @@ on shutdown, as `backup-YYYY-MM-DD_HHMMSS.zip` in the backup directory
   leaves its permissions alone and logs one warning that backups there may
   be readable by others.
 * **Database, data folder and config.json.** `classgo.db` holds the
-  `users` table and `config.json` may hold the outpost SSO secret, so both
-  are kept owner-only. A new database is created `0600`, and SQLite gives
-  its `-journal`, `-wal` and `-shm` files the same mode. At startup, before
-  the database is opened, ClassGo narrows the database's folder, the data
-  folder (`--data-dir`) and `~/.classgo` (when it holds the loaded
-  `config.json`) to `0700`, and an existing database, its side files and the
-  loaded `config.json` to `0600`. Upgraded installs therefore see
-  one log line, `Restricted to owner-only: ...`, on the first start that
-  changes anything, and none afterwards. ClassGo writes `config.json`
-  `0600`. Spreadsheet files in the data folder are left as they are. A
-  folder that is a symlink or is owned by another user is treated as
-  shared: it and the files in it are left alone, with one warning per start.
+  `users` table and `config.json` may hold the outpost SSO secret, so other
+  accounts are kept out of them. What ClassGo creates is owner-only: a new
+  database is `0600` (SQLite gives its `-journal`, `-wal` and `-shm` files
+  the same mode), new folders are `0700`, and `config.json` is written
+  `0600` whenever ClassGo writes it. For what already exists, ClassGo
+  removes only world access at startup, before the database is opened, and
+  keeps group access: an operator who shares the data folder or the
+  database with a group on purpose keeps that sharing, including a
+  folder's setgid bit. This covers the database's folder, the data folder
+  (`--data-dir`) and `~/.classgo` (when it holds the loaded `config.json`),
+  the database and its side files, and the loaded `config.json`. The
+  working directory is never changed, even when `--db` is a relative path,
+  and in-memory or `file:` database paths are skipped. Upgraded installs
+  see one log line, `Removed other users' access: ...`, on the first start
+  that changes anything, and none afterwards. Spreadsheet files are left as
+  they are. A folder that is a symlink or is owned by another user is
+  treated as shared: it and the files in it are left alone, with one
+  warning per start.
 * **Manifest.** Every backup ClassGo writes is recorded in
   `backup-manifest.json` (file name, size, SHA-256, time), kept next to
   `classgo.db` with mode `0600`. Each update re-reads the manifest just

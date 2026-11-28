@@ -244,8 +244,8 @@ func autoRestoreIfEmpty(db *sql.DB, backupDir, manifestPath string) (string, int
 func main() {
 	cfg := loadConfig()
 
-	// Ensure the data directory exists, and keep the database, its
-	// directory and config.json owner-only before the database is opened.
+	// Ensure the data directory exists, and remove other users' access to
+	// the database, its directory and config.json before it is opened.
 	os.MkdirAll(cfg.DataDir, 0o700)
 	restrictStoragePerms(cfg, loadedConfigPath, defaultHomeDir())
 

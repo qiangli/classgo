@@ -1151,7 +1151,7 @@ func (a *App) saveConfig() {
 		log.Printf("Failed to write %s: %v", path, err)
 		return
 	}
-	fsperm.TightenFile(path)
+	fsperm.TightenFile(path, fsperm.GroupOther)
 }
 
 // HandleStudentRequirePIN toggles the require_pin flag for a student.

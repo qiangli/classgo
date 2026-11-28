@@ -46,7 +46,7 @@ func noticeOnce(kind, dir string) bool {
 // New backup files are still created 0600 either way.
 func ensurePrivateDir(dir string) error {
 	dir = filepath.Clean(dir)
-	res, err := fsperm.PrivateDir(dir)
+	res, err := fsperm.PrivateDir(dir, fsperm.GroupOther)
 	if err != nil {
 		return err
 	}
@@ -58,11 +58,11 @@ func ensurePrivateDir(dir string) error {
 		}
 		return nil
 	}
-	if res.ChmodErr != nil {
+	if res.Err != nil {
 		if noticeOnce("chmod-failed", dir) {
-			log.Printf("Backup: could not restrict %s to owner-only (mode %04o): %v", dir, res.OldMode, res.ChmodErr)
+			log.Printf("Backup: could not restrict %s to owner-only (mode %04o): %v", dir, res.OldMode, res.Err)
 		}
-	} else if res.Tightened && noticeOnce("tightened", dir) {
+	} else if res.Changed && noticeOnce("tightened", dir) {
 		log.Printf("Backup: restricted backup directory %s from %04o to %04o (owner-only)", dir, res.OldMode, backupDirMode)
 	}
 	if n := tightenExistingBackups(dir); n > 0 {
@@ -84,7 +84,7 @@ func tightenExistingBackups(dir string) int {
 		if !isBackupName(e.Name()) {
 			continue
 		}
-		if changed, _ := fsperm.TightenFile(filepath.Join(dir, e.Name())); changed {
+		if fsperm.TightenFile(filepath.Join(dir, e.Name()), fsperm.GroupOther).Changed {
 			n++
 		}
 	}
