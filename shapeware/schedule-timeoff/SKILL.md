@@ -5,7 +5,7 @@ compatibility: bashy (pure-Go Bash 5.3 + Bash#), Git and Go with ClassGo's modul
 metadata:
   type: shapeware
   shapeware: "0.1"
-  version: "0.1.1"
+  version: "0.1.2"
   implementation: "https://github.com/qiangli/classgo.git"
   reference-commit: "1dd60641b46b27c3f2defeb2208873aee65da0b0"
   candidate-files: "internal/handlers/timeoff.go internal/database/timeoff.go s1c_cross_app_test.go"
@@ -88,12 +88,13 @@ The harness (`harness/main.go`, `package main`) is surface tooling: the `build` 
   expires: 2027-02-28
   todo: 2e4900ff3135
   fixed-by: timeoff-refuses-duplicate
-- KI-3 [open] feature:timeoff-admin-crud an edit (a save with an id) that changes the date answers `200` `{"id":ID,"ok":true}`, but the record keeps its old date; the admin page's edit dialog offers the date field, so the administrator sees "Time off saved" and the old date in the list (T-04) -> report it; to move time off to another date, delete the record and add a new one
+- KI-3 [fixed] feature:timeoff-admin-crud an edit (a save with an id) that changed the date answered `200` `{"id":ID,"ok":true}`, but the record kept its old date and took the rest of the edit (type, schedule type, hours, notes) there, even when the person already had a record on the new date; the admin page's edit dialog offers the date field, so the administrator saw "Time off saved" and the old date in the list (T-04, T-16, T-17) -> fixed: an edit moves the record to the new date, keeping its id, person, user type and creator (T-04, T-16); onto a date the person already has for that user type and schedule type it answers `409` `{"error":"Time off already exists for this date and schedule type"}` and changes nothing, and the admin page shows that message and keeps its dialog open (T-17); an edit that keeps the date updates in place (T-18). To keep both records, change the schedule type or the other record first
   retry: 1
-  cause: proven (run 2026-11-28 on a synthetic database: `UpdateTimeOff` sets only `type`, `schedule_type`, `hours` and `notes`; the handler reads the body's `date` and does not use it on an update)
+  cause: proven (run 2026-11-28 on a synthetic database, `examples/edit-date.txt`, `edit-move.txt` and `edit-date-taken.txt`: `UpdateTimeOff` set only `type`, `schedule_type`, `hours` and `notes`; the handler read the body's `date` and did not use it on an update. The fix makes `UpdateTimeOff` set `date` too; the table's `UNIQUE(user_id, user_type, date, schedule_type)` refuses a move onto a taken key, which is `ErrTimeOffDuplicate` and answered with 409 as for a duplicate create)
   forbidden: editing `timeoff` by hand
   expires: 2027-02-28
-  todo: none
+  todo: 56bccacce9db
+  fixed-by: timeoff-edit-moves-date
 
 ## Venue
 

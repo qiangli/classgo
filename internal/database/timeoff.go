@@ -41,14 +41,16 @@ func CreateTimeOff(db *sql.DB, userID, userType, date, typ, scheduleType string,
 	return res.LastInsertId()
 }
 
-// UpdateTimeOff updates an existing time-off record by ID. It returns
-// ErrTimeOffNotFound when no record has the id, and ErrTimeOffDuplicate when
-// the new schedule type would collide with another record; nothing is
+// UpdateTimeOff updates an existing time-off record by ID: its date, type,
+// schedule type, hours and notes; its user, user type and creator stay. A new
+// date moves the record. It returns ErrTimeOffNotFound when no record has the
+// id, and ErrTimeOffDuplicate when the new date or schedule type would
+// collide with another record of the same user and user type; nothing is
 // written in either case.
-func UpdateTimeOff(db *sql.DB, id int, typ, scheduleType string, hours float64, notes string) error {
+func UpdateTimeOff(db *sql.DB, id int, date, typ, scheduleType string, hours float64, notes string) error {
 	res, err := db.Exec(
-		`UPDATE timeoff SET type = ?, schedule_type = ?, hours = ?, notes = ? WHERE id = ?`,
-		typ, scheduleType, hours, notes, id,
+		`UPDATE timeoff SET date = ?, type = ?, schedule_type = ?, hours = ?, notes = ? WHERE id = ?`,
+		date, typ, scheduleType, hours, notes, id,
 	)
 	if err != nil {
 		if isUniqueViolation(err) {
