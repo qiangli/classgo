@@ -3,14 +3,15 @@ id: 410ded4d1f9c
 kind: feature
 title: S3 Specify and certify one weekly report view for Bashy
 seq: 4
-status: assigned
+status: done
 priority: p1
 created: 2026-11-26T20:47:00.698349Z
-weave: 9
 assignee: claude-fable5.2
 sprint: 733
 sprint_id: 3c30ec91-67f6-5b4d-822d-32181b401eba
 sprint_title: ClassGo sub-apps and Bashy shaping pilot
+closed: 2026-11-28T00:44:14.918682Z
+closed_by: claude-opus5.5-s733
 ---
 
 Reverse-spec a read-only student weekly summary. Give its presentation one source that ships in ClassGo and runs in a standalone Bashy shaped preview against synthetic fixtures. Querying, role checks, subscriptions, and scheduled jobs remain in Go. Candidate execution has no access to production data, credentials, or write endpoints.
