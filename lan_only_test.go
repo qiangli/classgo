@@ -195,9 +195,12 @@ func TestUserSearchRequiresAdmin(t *testing.T) {
 }
 
 // TestSchedulerWebSocketSameOrigin: the scheduler monitor's WebSocket
-// upgrades a superadmin's handshake only from a page of this server (Origin
-// host equal to the request Host) or from a client that sends no Origin; a
-// handshake from another origin is refused before the upgrade.
+// upgrades a superadmin's handshake only from a page of this server (exactly
+// one valid http(s) Origin whose scheme, host and effective port equal the
+// request's; the scheme is https over TLS or by the X-Forwarded-Proto of a
+// loopback peer) or from a client that sends no Origin; any other origin, and
+// a present but empty, malformed or repeated Origin, is refused before the
+// upgrade.
 func TestSchedulerWebSocketSameOrigin(t *testing.T) {
 	app, cleanup := setupTest(t)
 	defer cleanup()
@@ -219,22 +222,46 @@ func TestSchedulerWebSocketSameOrigin(t *testing.T) {
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/scheduler/ws"
 	host := strings.TrimPrefix(srv.URL, "http://")
 
+	_, port, _ := strings.Cut(host, ":")
 	for _, tc := range []struct {
-		name, origin string
-		want         int
+		name    string
+		origins []string // nil: no Origin header
+		host    string   // the request's Host, when not the server's
+		proto   string   // X-Forwarded-Proto, sent by the loopback peer
+		want    int
 	}{
-		{"same origin", "http://" + host, http.StatusSwitchingProtocols},
-		{"same origin, other letter case", "HTTP://" + strings.ToUpper(host), http.StatusSwitchingProtocols},
-		{"no origin", "", http.StatusSwitchingProtocols},
-		{"other origin", "http://other.example", http.StatusForbidden},
-		{"same host name, other port", "http://127.0.0.1:1", http.StatusForbidden},
-		{"null origin", "null", http.StatusForbidden},
+		{"same origin", []string{"http://" + host}, "", "", http.StatusSwitchingProtocols},
+		{"same origin, other letter case", []string{"HTTP://" + strings.ToUpper(host)}, "", "", http.StatusSwitchingProtocols},
+		{"no origin", nil, "", "", http.StatusSwitchingProtocols},
+		{"other origin", []string{"http://other.example"}, "", "", http.StatusForbidden},
+		{"same host name, other port", []string{"http://127.0.0.1:1"}, "", "", http.StatusForbidden},
+		{"null origin", []string{"null"}, "", "", http.StatusForbidden},
+		{"scheme mismatch", []string{"https://" + host}, "", "", http.StatusForbidden},
+		{"scheme from the trusted forwarded proto", []string{"https://" + host}, "", "https", http.StatusSwitchingProtocols},
+		{"forwarded proto https, http origin", []string{"http://" + host}, "", "https", http.StatusForbidden},
+		{"default port written out", []string{"http://classgo.test:80"}, "classgo.test", "", http.StatusSwitchingProtocols},
+		{"default port of the other scheme", []string{"http://classgo.test:443"}, "classgo.test", "", http.StatusForbidden},
+		{"port mismatch", []string{"http://127.0.0.1:" + port + "0"}, "", "", http.StatusForbidden},
+		{"present but empty", []string{""}, "", "", http.StatusForbidden},
+		{"repeated", []string{"http://" + host, "http://" + host}, "", "", http.StatusForbidden},
+		{"two origins in one value", []string{"http://" + host + ", http://" + host}, "", "", http.StatusForbidden},
+		{"malformed: not http", []string{"ftp://" + host}, "", "", http.StatusForbidden},
+		{"malformed: path", []string{"http://" + host + "/admin"}, "", "", http.StatusForbidden},
+		{"malformed: user info", []string{"http://u@" + host}, "", "", http.StatusForbidden},
+		{"malformed: empty port", []string{"http://127.0.0.1:"}, "", "", http.StatusForbidden},
+		{"malformed: bad port", []string{"http://127.0.0.1:99999"}, "", "", http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := http.Header{}
 			h.Set("Cookie", "classgo_session="+token)
-			if tc.origin != "" {
-				h.Set("Origin", tc.origin)
+			if tc.origins != nil {
+				h["Origin"] = tc.origins
+			}
+			if tc.host != "" {
+				h.Set("Host", tc.host)
+			}
+			if tc.proto != "" {
+				h.Set("X-Forwarded-Proto", tc.proto)
 			}
 			conn, resp, err := websocket.DefaultDialer.Dial(wsURL, h)
 			if conn != nil {

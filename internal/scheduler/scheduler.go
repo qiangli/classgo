@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -58,20 +60,94 @@ func NewHandler(s gocron.Scheduler) *Handler {
 	return h
 }
 
-// sameOrigin accepts a WebSocket handshake only from a page of this server:
-// the Origin's host must equal the request's Host (case-insensitive). A
-// handshake without an Origin header comes from a non-browser client and is
-// accepted; the route's own gate still decides who may connect.
+// sameOrigin accepts a WebSocket handshake only from a page of this server.
+// A handshake without an Origin header comes from a non-browser client and is
+// accepted; the route's own gate still decides who may connect. Otherwise the
+// request must carry exactly one Origin, a valid http or https origin
+// (scheme://host[:port], nothing else) whose scheme, host (case-insensitive)
+// and effective port (the scheme's default when none is given) equal the
+// request's own. A present but empty, malformed, "null" or repeated Origin is
+// refused.
 func sameOrigin(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
+	values, present := r.Header[http.CanonicalHeaderKey("Origin")]
+	if !present {
 		return true
 	}
-	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
+	if len(values) != 1 {
 		return false
 	}
-	return strings.EqualFold(u.Host, r.Host)
+	u, err := url.Parse(values[0])
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Opaque != "" ||
+		u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" ||
+		u.ForceQuery || strings.Contains(values[0], "#") {
+		return false
+	}
+	oHost, oPort, ok := hostPort(u.Host, u.Scheme)
+	if !ok {
+		return false
+	}
+	scheme := requestScheme(r)
+	rHost, rPort, ok := hostPort(r.Host, scheme)
+	if !ok {
+		return false
+	}
+	return u.Scheme == scheme && strings.EqualFold(oHost, rHost) && oPort == rPort
+}
+
+// requestScheme is the scheme the client used: https over TLS; otherwise the
+// X-Forwarded-Proto ("http" or "https") when the direct peer is loopback, the
+// only peer whose forwarding headers are trusted (the same rule as
+// handlers.ClientIP); otherwise http.
+func requestScheme(r *http.Request) string {
+	if r.TLS != nil {
+		return "https"
+	}
+	peer := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(peer); err == nil {
+		peer = host
+	}
+	if ip := net.ParseIP(peer); ip != nil && ip.IsLoopback() {
+		switch p := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))); p {
+		case "http", "https":
+			return p
+		}
+	}
+	return "http"
+}
+
+// hostPort splits an authority into its host and its effective port (the
+// scheme's default when none is given). It reports false for an empty host,
+// a bad port, or characters no host name or address may hold.
+func hostPort(authority, scheme string) (host string, port int, ok bool) {
+	if authority == "" || strings.ContainsAny(authority, " \t,/?#@") {
+		return "", 0, false
+	}
+	host, portStr := authority, ""
+	if h, p, err := net.SplitHostPort(authority); err == nil {
+		if p == "" {
+			return "", 0, false
+		}
+		host, portStr = h, p
+	} else if strings.HasPrefix(authority, "[") || strings.Count(authority, ":") > 0 {
+		if !strings.HasPrefix(authority, "[") || !strings.HasSuffix(authority, "]") {
+			return "", 0, false
+		}
+		host = authority[1 : len(authority)-1]
+	}
+	if host == "" {
+		return "", 0, false
+	}
+	if portStr == "" {
+		if scheme == "https" {
+			return host, 443, true
+		}
+		return host, 80, true
+	}
+	n, err := strconv.Atoi(portStr)
+	if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != portStr {
+		return "", 0, false
+	}
+	return host, n, true
 }
 
 // RegisterRoutes registers all scheduler UI routes on the given mux with auth middleware.
