@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,10 +180,107 @@ func TestLegacyInstall_MigrateDBAndMemos_IdempotentAndUntouched(t *testing.T) {
 	}
 }
 
-// TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior pins current
-// MigrateDB behavior when an old-schema classgo.db already contains rows in
-// tracker_items and student_tracker_items.
-func TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior(t *testing.T) {
+// legacyTaskItemRows lists the task_items rows that came from a legacy table,
+// ordered by legacy table and id, one string per row.
+func legacyTaskItemRows(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT legacy_table, legacy_id, id, scope, COALESCE(student_id, '-'), type, name
+		FROM task_items WHERE legacy_table IS NOT NULL ORDER BY legacy_table, legacy_id`)
+	if err != nil {
+		t.Fatalf("query legacy task_items: %v", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var table, student, typ, name string
+		var legacyID, id, scope int
+		if err := rows.Scan(&table, &legacyID, &id, &scope, &student, &typ, &name); err != nil {
+			t.Fatalf("scan legacy task_items: %v", err)
+		}
+		out = append(out, fmt.Sprintf("%s #%d -> #%d scope %d student %s type %s name %s", table, legacyID, id, scope, student, typ, name))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("legacy task_items rows: %v", err)
+	}
+	return out
+}
+
+// responseRows lists every tracker response, ordered by id, one string per row.
+func responseRows(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT id, item_type, item_id, item_name, status, COALESCE(due_date, 'null'), is_late, COALESCE(responded_by, 'null')
+		FROM tracker_responses ORDER BY id`)
+	if err != nil {
+		t.Fatalf("query tracker_responses: %v", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var typ, name, status, due, by string
+		var id, itemID, late int
+		if err := rows.Scan(&id, &typ, &itemID, &name, &status, &due, &late, &by); err != nil {
+			t.Fatalf("scan tracker_responses: %v", err)
+		}
+		out = append(out, fmt.Sprintf("#%d %s item %d %s %s due_date %s is_late %d responded_by %s", id, typ, itemID, name, status, due, late, by))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("tracker_responses rows: %v", err)
+	}
+	return out
+}
+
+func indexExists(t *testing.T, db *sql.DB, name string) bool {
+	t.Helper()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, name).Scan(&n); err != nil {
+		t.Fatalf("sqlite_master index %s: %v", name, err)
+	}
+	return n > 0
+}
+
+// The legacy items of the fixture as they must arrive in task_items, and the
+// fixture's two responses relinked to the new task_items ids.
+var (
+	wantLegacyTaskItems = []string{
+		"student_tracker_items #1 -> #2 scope 3 student S001 type todo name Legacy Adhoc Homework",
+		"tracker_items #1 -> #1 scope 1 student - type todo name Legacy Global Check",
+	}
+	wantLegacyResponses = []string{
+		"#1 global item 1 Legacy Global Check done due_date null is_late 0 responded_by null",
+		"#2 personal item 2 Legacy Adhoc Homework not_done due_date null is_late 0 responded_by null",
+	}
+)
+
+func assertLegacyItemsCarried(t *testing.T, db *sql.DB, when string) {
+	t.Helper()
+	if got := legacyTaskItemRows(t, db); strings.Join(got, "\n") != strings.Join(wantLegacyTaskItems, "\n") {
+		t.Errorf("%s: legacy task_items =\n%s\nwant\n%s", when, strings.Join(got, "\n"), strings.Join(wantLegacyTaskItems, "\n"))
+	}
+	if got := responseRows(t, db); strings.Join(got, "\n") != strings.Join(wantLegacyResponses, "\n") {
+		t.Errorf("%s: tracker_responses =\n%s\nwant\n%s", when, strings.Join(got, "\n"), strings.Join(wantLegacyResponses, "\n"))
+	}
+	var total int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM task_items`).Scan(&total); err != nil || total != len(wantLegacyTaskItems) {
+		t.Errorf("%s: task_items count = %d (err=%v), want %d (legacy items only, no sample items)", when, total, err, len(wantLegacyTaskItems))
+	}
+	for _, col := range []string{"due_date", "is_late", "responded_by"} {
+		if !columnExists(t, db, "tracker_responses", col) {
+			t.Errorf("%s: tracker_responses.%s missing", when, col)
+		}
+	}
+	for _, idx := range []string{"idx_tr_student_date", "idx_tr_attendance", "idx_tr_due_date"} {
+		if !indexExists(t, db, idx) {
+			t.Errorf("%s: index %s missing", when, idx)
+		}
+	}
+}
+
+// TestLegacyInstall_LegacyTrackerItemsMigration_CarriedAndIdempotent checks
+// MigrateDB on an old-schema classgo.db that already contains rows in
+// tracker_items and student_tracker_items: the legacy items are carried into
+// task_items (and the sample items are then not seeded), the responses are kept
+// and relinked to the new ids, and every later MigrateDB is a no-op.
+func TestLegacyInstall_LegacyTrackerItemsMigration_CarriedAndIdempotent(t *testing.T) {
 	t.Run("ProductionBootSequenceWithSeedSampleData", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		classgoPath := filepath.Join(tmpDir, "classgo.db")
@@ -209,8 +307,9 @@ func TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior(t *testing.T) 
 		if n, err := database.MigrateUsersFromMemos(db, memosPath); err != nil || n != 3 {
 			t.Fatalf("boot 1 MigrateUsersFromMemos = (%d, %v), want (3, nil)", n, err)
 		}
+		assertLegacyItemsCarried(t, db, "after boot 1")
 
-		// Boot 2: idempotent because SeedSampleData populated task_items on Boot 1.
+		// Boot 2: nothing is copied again and nothing is seeded.
 		if err := database.MigrateDB(db); err != nil {
 			t.Fatalf("boot 2 MigrateDB: %v", err)
 		}
@@ -218,17 +317,10 @@ func TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior(t *testing.T) 
 		if n, err := database.MigrateUsersFromMemos(db, memosPath); err != nil || n != 0 {
 			t.Fatalf("boot 2 MigrateUsersFromMemos = (%d, %v), want (0, nil)", n, err)
 		}
-
-		// Pinned current behavior: migrateToTaskItems ran before task_items was created on Boot 1,
-		// and skipped on Boot 2 because SeedSampleData made task_items non-empty, so legacy_table rows = 0.
-		var migratedLegacyCount int
-		_ = db.QueryRow(`SELECT COUNT(*) FROM task_items WHERE legacy_table IS NOT NULL`).Scan(&migratedLegacyCount)
-		if migratedLegacyCount != 0 {
-			t.Errorf("pinned legacy_table count in task_items = %d, want 0", migratedLegacyCount)
-		}
+		assertLegacyItemsCarried(t, db, "after boot 2")
 	})
 
-	t.Run("DirectSecondMigrateDBWithoutSeedSampleData", func(t *testing.T) {
+	t.Run("RepeatedMigrateDBWithoutSeedSampleData", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		classgoPath := filepath.Join(tmpDir, "classgo.db")
 		if err := legacyfixture.CreateOldSchemaClassGoDB(classgoPath, true); err != nil {
@@ -241,22 +333,13 @@ func TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior(t *testing.T) 
 		}
 		defer db.Close()
 
-		// First MigrateDB succeeds and creates empty task_items at the end of schema execution.
-		if err := database.MigrateDB(db); err != nil {
-			t.Fatalf("first MigrateDB: %v", err)
-		}
-		var taskCount int
-		_ = db.QueryRow(`SELECT COUNT(*) FROM task_items`).Scan(&taskCount)
-		if taskCount != 0 {
-			t.Errorf("pinned task_items count after first MigrateDB = %d, want 0", taskCount)
-		}
-
-		// Pinned current behavior: a second MigrateDB with empty task_items and non-empty
-		// tracker_items enters migrateToTaskItems, recreates tracker_responses without due_date,
-		// and errors when creating idx_tr_due_date.
-		err = database.MigrateDB(db)
-		if err == nil || !strings.Contains(err.Error(), "due_date") {
-			t.Errorf("pinned second MigrateDB error = %v, want due_date index error", err)
+		// A start that stops between MigrateDB and SeedSampleData already has the
+		// legacy items in task_items, and every later MigrateDB is a no-op.
+		for run := 1; run <= 3; run++ {
+			if err := database.MigrateDB(db); err != nil {
+				t.Fatalf("MigrateDB run #%d: %v", run, err)
+			}
+			assertLegacyItemsCarried(t, db, fmt.Sprintf("after MigrateDB run #%d", run))
 		}
 	})
 }
