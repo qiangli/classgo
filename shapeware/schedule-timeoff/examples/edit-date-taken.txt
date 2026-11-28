@@ -1,0 +1,6 @@
+# An edit onto a date the same person already has, for the same user type and
+# schedule type (KI-3): refused with 409, and nothing changes.
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"sick","hours":4,"notes":"flu"}
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","user_type":"teacher","date":"2026-07-01","type":"holiday","notes":"trip"}
+admin POST /api/v1/timeoff/save {"id":1,"user_id":"T001","user_type":"teacher","date":"2026-07-01","type":"personal","hours":2,"notes":"moved"}
+rows

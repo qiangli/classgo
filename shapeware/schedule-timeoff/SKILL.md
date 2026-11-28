@@ -88,12 +88,12 @@ The harness (`harness/main.go`, `package main`) is surface tooling: the `build` 
   expires: 2027-02-28
   todo: 2e4900ff3135
   fixed-by: timeoff-refuses-duplicate
-- KI-3 [open] feature:timeoff-admin-crud an edit (a save with an id) that changes the date answers `200` `{"id":ID,"ok":true}`, but the record keeps its old date; the admin page's edit dialog offers the date field, so the administrator sees "Time off saved" and the old date in the list (T-04) -> report it; to move time off to another date, delete the record and add a new one
+- KI-3 [open] feature:timeoff-admin-crud an edit (a save with an id) that changes the date answers `200` `{"id":ID,"ok":true}`, but the record keeps its old date and takes the rest of the edit (type, schedule type, hours, notes) there, even when the person already has a record on the new date; the admin page's edit dialog offers the date field, so the administrator sees "Time off saved" and the old date in the list (T-04) -> report it; to move time off to another date, delete the record and add a new one. The correct behaviour (owner decision 2026-11-28) is the failing example `timeoff-edit-moves-date`: the edit moves the record, and onto a taken date it answers `409` like a duplicate save
   retry: 1
-  cause: proven (run 2026-11-28 on a synthetic database: `UpdateTimeOff` sets only `type`, `schedule_type`, `hours` and `notes`; the handler reads the body's `date` and does not use it on an update)
+  cause: proven (run 2026-11-28 on a synthetic database, `examples/edit-date.txt`, `edit-move.txt` and `edit-date-taken.txt`: `UpdateTimeOff` sets only `type`, `schedule_type`, `hours` and `notes`; the handler reads the body's `date` and does not use it on an update)
   forbidden: editing `timeoff` by hand
   expires: 2027-02-28
-  todo: none
+  todo: 56bccacce9db
 
 ## Venue
 
