@@ -75,8 +75,8 @@ ClassGo previously embedded the Memos server and used its `user` table as the
 credential store. Memos has been removed; credentials now live in the
 `users` table inside `classgo.db` (see `internal/users/`). Username convention
 is unchanged: lowercased entity_id (e.g. `s001`, `t042`). bcrypt hashes are
-stored in `password_hash`. SSO callers (cloudbox/outpost-stamped
-`Remote-User`) bypass this table entirely.
+stored in `password_hash`. SSO callers (identity in the Outpost-signed
+`X-Periscope-User`) bypass this table entirely.
 
 ### Admin accounts (two tiers: superadmin + admin)
 
@@ -91,17 +91,34 @@ or `superadmin`.
   email is accepted — the email is just a key to find the entry; classgo then
   runs the unchanged OS-password login against that entry's `username`
   (`LogonUserW`/`dscl`/PAM). Matching is case-insensitive.
-- **Web/cloud (outpost SSO):** a cloud-tunnel request whose stamped
-  `Remote-User` email matches an `admin` entry mints an admin session — even if
-  that email isn't in the student/parent/teacher roster (this is in addition to
-  the older `Remote-Groups=admin` path).
-- **Superadmin is barred over the cloud.** An SSO request is never elevated to
-  superadmin: a `superadmin` email with no roster entity is rejected (403); one
-  that *is* a roster entity logs in as a plain user. `IsSuperAdmin` is only ever
-  set by the LAN OS-password login, so `RequireSuperAdminAPI` routes stay
-  LAN-only. Adding an admin: edit `administrators` in `config.json` and restart
-  (no hot-reload). Tests: `internal/handlers/admin_role_test.go` (resolver) and
-  `outpost_test.go` (SSO email-admin + superadmin-cloud bar).
+- **Web/cloud (outpost SSO):** a cloud-tunnel request whose signed email
+  equals the configured `email` of an `admin` entry (case-insensitive) mints an
+  admin session — even if that email isn't in the student/parent/teacher
+  roster. The SSO path matches configured emails only
+  (`resolveAdminByEmail`), never usernames: an email whose local part equals
+  an admin's username is not that admin. A stamped `Remote-Groups=admin`
+  grants nothing.
+- **Superadmin is LAN-only on every path.** An SSO request is never elevated
+  to superadmin: a `superadmin` email with no roster entity is rejected (403);
+  one that *is* a roster entity logs in as a plain user. `IsSuperAdmin` is set
+  only by the LAN OS-password login: `/admin/login` and `/admin/api/login` are
+  wrapped in `RequireLAN`, and `/api/account/add` refuses `type: admin` over
+  the tunnel (403). `RequireSuperAdminAPI` itself answers 404 to every
+  cloud-tunnel request, whatever the session, so restore, purge and the
+  scheduler monitor answer the LAN only. Plain admins keep working over the
+  cloud via SSO. Adding an admin: edit `administrators` in `config.json` and
+  restart (no hot-reload). Tests: `internal/handlers/admin_role_test.go`
+  (resolvers), `outpost_test.go` (SSO email-admin + superadmin-cloud bar) and
+  `lan_only_test.go` (`TestSuperadminIsLANOnly`).
+- **Login lockout.** `/api/login`, `/admin/api/login` and the user and admin
+  adds of `/api/account/add` share `LoginLimiter` (five failures per account
+  and client address lock it for 15 minutes; an admin add shares the admin
+  login's budget). The client address is `ClientIP(r)`: the direct peer
+  (`RemoteAddr`), except that `X-Forwarded-For`/`X-Real-IP` are trusted when
+  the peer is loopback (Outpost runs on the same host and overwrites
+  `X-Forwarded-For`).
+- **`/api/users/search`** (people search with contact fields) is behind
+  `RequireAdminAPI`; the student and teacher searches stay public.
 
 **Upgrading from a Memos-era install:** on first start, classgo looks for a
 legacy `<DataDir>/memos/memos_prod.db`. If found and the local `users`
@@ -149,10 +166,13 @@ cloudbox, the `outpost` block in `config.json` enables two orthogonal features
 
 - **Trusted-header SSO** (`sso`, `sso_secret`) — middleware in
   `internal/handlers/outpost_sso.go` HMAC-verifies the request the cloudbox
-  → Outpost chain signed. ClassGo authorizes the verified email using its
-  local roster or administrator list. Anonymous callers see the login form.
+  → Outpost chain signed. The identity is the signed `X-Periscope-User`
+  only; Outpost stamps `Remote-User` equal to it, and a request whose
+  `Remote-User` is present and differs (case-insensitive) is refused with 403.
+  ClassGo authorizes the verified email using its local roster or the
+  configured administrator emails. Anonymous callers see the login form.
   Unknown emails receive a 403. Cloud sessions can have admin access
-  through ClassGo's administrator list. Superadmin access requires LAN login.
+  through ClassGo's administrator list. Superadmin access is LAN-only.
 - **Bottom-up provisioning** (`admin_url`, `provisioning_token`) — classgo
   POSTs user grants to outpost on signup/admin-create so the granted user's
   cloudbox dashboard shows the classgo tile.
@@ -180,7 +200,13 @@ path list in outpost's config:
   `internal/handlers/routes_checkin.go` it wraps `/kiosk`, `/api/checkin`,
   `/api/checkout`, `/api/status`, `/api/teacher/{checkin,checkout,status}`,
   `/api/tracker/{due,respond}` (checkout sign-off is part of checkout),
-  `/api/pin/check`, and `/api/student/pin/setup`.
+  `/api/pin/check`, and `/api/student/pin/setup`; in
+  `internal/handlers/routes_shell.go` it wraps `/admin/login` and
+  `/admin/api/login`.
+- `RequireSuperAdminAPI` (restore, purge, the scheduler monitor) does the same
+  `IsCloudRequest` 404 before its session checks, so a superadmin session made
+  on the LAN cannot be used through the tunnel. The scheduler monitor's
+  WebSocket also accepts only a same-origin `Origin` (or none).
 
 The check is **fail-safe**: a LAN attacker forging `X-Forwarded-Prefix` only
 makes itself look *more* like cloud, which can only restrict it further — never
@@ -190,7 +216,8 @@ grant access. HMAC verification stays load-bearing solely for the *identity*
 Because classgo enforces LAN-only itself, outpost's per-app `lan_only_paths`
 list is **no longer required** and should be left empty — that list was also
 redundant for admin/superadmin/destructive routes, which are already gated by
-`RequireAdmin*` and the cloud-superadmin bar. This is the pattern future custom
+`RequireAdmin*`, the LAN-only admin login and the LAN-only
+`RequireSuperAdminAPI`. This is the pattern future custom
 apps behind outpost should follow: declare your LAN-only routes in the app and
 enforce on `X-Forwarded-Prefix`, instead of maintaining a path list in the
 proxy config. The home.html tile-greying (`lanOnly` + `isCloud`) is the UI
