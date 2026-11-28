@@ -1,6 +1,6 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "7e6d7e1b359e8811c053ce6829902b1ed7b94faf91d9cc3ac4ade767e7c1d225",
+  "contract_sha256": "4c6d6133c0ab7fdbaf516e1a9367f2132e42c74f529f2e5ba4ab045e397dd0fc",
   "candidate": {
     "name": "migration",
     "digest": "sha256:d2871b0e41dfb0defedb6c8a64e943bdad5b4ab7e5cced5f6bdc419696694a05"
@@ -34,7 +34,10 @@
         "U-12": "PASS",
         "U-13": "PASS",
         "U-14": "PASS",
-        "U-15": "PASS"
+        "U-15": "PASS",
+        "U-16": "PASS",
+        "U-17": "PASS",
+        "U-18": "PASS"
       },
       {
         "U-01": "PASS",
@@ -51,7 +54,10 @@
         "U-12": "PASS",
         "U-13": "PASS",
         "U-14": "PASS",
-        "U-15": "PASS"
+        "U-15": "PASS",
+        "U-16": "PASS",
+        "U-17": "PASS",
+        "U-18": "PASS"
       },
       {
         "U-01": "PASS",
@@ -68,7 +74,10 @@
         "U-12": "PASS",
         "U-13": "PASS",
         "U-14": "PASS",
-        "U-15": "PASS"
+        "U-15": "PASS",
+        "U-16": "PASS",
+        "U-17": "PASS",
+        "U-18": "PASS"
       }
     ]
   },
@@ -181,8 +190,29 @@
       "status": "PASS",
       "detail": "ok",
       "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-16",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-17",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-18",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T10:27:56Z",
-  "seal": "6d44275841a1a761e037decf4777c1817c8d47688f4d478fd3948486f9860f1a"
+  "timestamp": "2026-11-28T10:38:17Z",
+  "seal": "a1da30fcd4569ea03d5ea542e7f9f9ba75ae4801d84088d7156410510155dc25"
 }

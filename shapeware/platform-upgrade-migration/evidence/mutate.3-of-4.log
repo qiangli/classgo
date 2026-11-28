@@ -5,5 +5,7 @@ KILLED cli U-08/exit
 KILLED cli U-10/exit
 KILLED cli U-12/exit
 KILLED cli U-14/exit
-shard 3/4 of 30 mutants
-strength 7/7
+KILLED cli U-16/exit
+KILLED cli U-18/exit
+shard 3/4 of 36 mutants
+strength 9/9
