@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"fmt"
+	"log"
 	"os"
 	"strings"
 
@@ -367,9 +368,20 @@ func MigrateDB(db *sql.DB) error {
 	if _, err := db.Exec(schema); err != nil {
 		return err
 	}
+	// Both legacy copy steps write the marker columns, which addMissingColumns
+	// (or the schema) adds. If adding them failed, skip both for this start.
+	if ok, err := hasLegacyMarkerColumns(db); err != nil || !ok {
+		log.Printf("Legacy tracker item copy skipped this start: task_items has no legacy_table/legacy_id column (adding it failed)")
+		return nil
+	}
 	// Copy legacy tracker items into the unified task_items table. This must run
 	// after the schema has created task_items and before SeedSampleData fills it.
-	return migrateToTaskItems(db)
+	if err := migrateToTaskItems(db); err != nil {
+		return err
+	}
+	// Recover the legacy items of an install that an earlier build upgraded
+	// without them (the sample items filled task_items first).
+	return recoverLegacyTaskItems(db)
 }
 
 // MigrateUsersFromMemos imports credentials from a legacy embedded-Memos sqlite
@@ -660,6 +672,10 @@ func addMissingColumns(db *sql.DB) {
 		"ALTER TABLE schedules ADD COLUMN deleted_by TEXT",
 		"ALTER TABLE task_items ADD COLUMN deleted_at DATETIME",
 		"ALTER TABLE task_items ADD COLUMN deleted_by TEXT",
+		// Legacy marker of rows copied from tracker_items/student_tracker_items;
+		// migrateToTaskItems and recoverLegacyTaskItems rely on it.
+		"ALTER TABLE task_items ADD COLUMN legacy_table TEXT",
+		"ALTER TABLE task_items ADD COLUMN legacy_id INTEGER",
 		// Attendance student_id
 		"ALTER TABLE attendance ADD COLUMN student_id TEXT NOT NULL DEFAULT ''",
 		// User preferences: add user_type for uniqueness across user types
@@ -711,8 +727,11 @@ func migrateUserPreferences(db *sql.DB) {
 // migrateToTaskItems copies data from tracker_items and student_tracker_items into
 // the unified task_items table, then remaps tracker_responses.item_id references
 // to the new task_items ids. It runs once: only while task_items has no row at
-// all (so no response can refer to a task_items id yet), and every later call is
-// a no-op. All of it runs in one transaction, and any error is returned.
+// all (so no response can refer to a task_items id yet) and no legacy record
+// is in migration_state; when it copies it writes both records
+// (legacyRecordGlobal, legacyRecordStudent), so an install it upgraded never
+// enters recoverLegacyTaskItems. All
+// of it runs in one transaction, and any error is returned.
 func migrateToTaskItems(db *sql.DB) error {
 	var count int
 	if err := db.QueryRow("SELECT COUNT(*) FROM task_items").Scan(&count); err != nil {
@@ -720,6 +739,13 @@ func migrateToTaskItems(db *sql.DB) error {
 	}
 	if count > 0 {
 		return nil // already migrated, or items created since
+	}
+	globalDone, studentDone, err := legacyRecords(db)
+	if err != nil {
+		return fmt.Errorf("migrate task_items: %w", err)
+	}
+	if globalDone || studentDone {
+		return nil // copied or recovered before; the items were deleted since
 	}
 
 	// Check if there's data to migrate
@@ -731,6 +757,9 @@ func migrateToTaskItems(db *sql.DB) error {
 		return fmt.Errorf("migrate task_items: %w", err)
 	}
 	if oldGlobal == 0 && oldStudent == 0 {
+		// Nothing to copy (a new install, or a legacy one without items). No
+		// record is written: nothing writes the legacy tables, and a freshly
+		// migrated database keeps every table empty for a backup restore.
 		return nil
 	}
 
@@ -741,20 +770,8 @@ func migrateToTaskItems(db *sql.DB) error {
 	defer tx.Rollback()
 
 	stmts := []string{
-		// Copy global items as scope=1. task_items has no requires_signoff column:
-		// a legacy item that required sign-off becomes type 'todo', else 'task'.
-		`INSERT INTO task_items (scope, type, name, notes, start_date, end_date, priority, recurrence, category,
-		created_by, owner_type, active, deleted, created_at, updated_at, legacy_table, legacy_id)
-		SELECT 1, CASE WHEN requires_signoff = 1 THEN 'todo' ELSE 'task' END, name, notes, start_date, end_date, priority, recurrence, category,
-		COALESCE(created_by, 'admin'), 'admin', active, deleted, created_at, updated_at, 'tracker_items', id
-		FROM tracker_items ORDER BY id`,
-
-		// Copy student items as scope=3
-		`INSERT INTO task_items (scope, student_id, type, name, notes, start_date, end_date, priority, recurrence, category,
-		created_by, owner_type, completed, completed_at, completed_by, active, deleted, created_at, updated_at, legacy_table, legacy_id)
-		SELECT 3, student_id, CASE WHEN requires_signoff = 1 THEN 'todo' ELSE 'task' END, name, notes, start_date, end_date, priority, recurrence, category,
-		COALESCE(created_by, 'admin'), owner_type, completed, completed_at, completed_by, active, deleted, created_at, updated_at, 'student_tracker_items', id
-		FROM student_tracker_items ORDER BY id`,
+		legacyGlobalItemsCopy(""),
+		legacyStudentItemsCopy(""),
 
 		// Remap tracker_responses.item_id to new task_items IDs. A personal
 		// response moves only onto the item of its own student; one whose legacy
@@ -787,8 +804,188 @@ func migrateToTaskItems(db *sql.DB) error {
 	if err := rebuildTrackerResponses(tx, "'global','personal','class'"); err != nil {
 		return fmt.Errorf("migrate task_items: %w", err)
 	}
+	if err := markLegacyDone(tx, legacyRecordGlobal, legacyRecordStudent); err != nil {
+		return fmt.Errorf("migrate task_items: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("migrate task_items: %w", err)
+	}
+	return nil
+}
+
+// legacyGlobalItemsCopy is the INSERT that copies legacy global tracker items
+// (tracker_items) into task_items as scope=1, each marked with legacy_table
+// 'tracker_items' and its legacy id. where filters the legacy rows ("" for
+// all). task_items has no requires_signoff column: a legacy item that required
+// sign-off becomes type 'todo', else 'task'. active and deleted are kept.
+func legacyGlobalItemsCopy(where string) string {
+	return `INSERT INTO task_items (scope, type, name, notes, start_date, end_date, priority, recurrence, category,
+		created_by, owner_type, active, deleted, created_at, updated_at, legacy_table, legacy_id)
+		SELECT 1, CASE WHEN requires_signoff = 1 THEN 'todo' ELSE 'task' END, name, notes, start_date, end_date, priority, recurrence, category,
+		COALESCE(created_by, 'admin'), 'admin', active, deleted, created_at, updated_at, 'tracker_items', id
+		FROM tracker_items ` + where + ` ORDER BY id`
+}
+
+// legacyStudentItemsCopy is the same for legacy per-student items
+// (student_tracker_items), copied as scope=3 with their student.
+func legacyStudentItemsCopy(where string) string {
+	return `INSERT INTO task_items (scope, student_id, type, name, notes, start_date, end_date, priority, recurrence, category,
+		created_by, owner_type, completed, completed_at, completed_by, active, deleted, created_at, updated_at, legacy_table, legacy_id)
+		SELECT 3, student_id, CASE WHEN requires_signoff = 1 THEN 'todo' ELSE 'task' END, name, notes, start_date, end_date, priority, recurrence, category,
+		COALESCE(created_by, 'admin'), owner_type, completed, completed_at, completed_by, active, deleted, created_at, updated_at, 'student_tracker_items', id
+		FROM student_tracker_items ` + where + ` ORDER BY id`
+}
+
+// The migration_state keys that record that the legacy items of a table were
+// carried into task_items (by migrateToTaskItems or recoverLegacyTaskItems).
+// migration_state is created by the first record (markLegacyDone), so a new
+// install, which has no legacy rows, never gets it and a freshly migrated
+// database keeps the same tables.
+const (
+	legacyRecordGlobal  = "legacy_recovery:tracker_items"
+	legacyRecordStudent = "legacy_recovery:student_tracker_items"
+)
+
+// legacyRecords reports which of the two legacy records are in migration_state
+// (none while the table does not exist).
+func legacyRecords(db *sql.DB) (global, student bool, err error) {
+	var exists bool
+	if err = db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'migration_state')`).Scan(&exists); err != nil || !exists {
+		return false, false, err
+	}
+	err = db.QueryRow(`SELECT
+		EXISTS (SELECT 1 FROM migration_state WHERE key = ?),
+		EXISTS (SELECT 1 FROM migration_state WHERE key = ?)`, legacyRecordGlobal, legacyRecordStudent).Scan(&global, &student)
+	return global, student, err
+}
+
+// markLegacyDone writes legacy records in tx, creating migration_state if it
+// does not exist yet; a record already there is kept.
+func markLegacyDone(tx *sql.Tx, keys ...string) error {
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS migration_state (key TEXT PRIMARY KEY, done_at TEXT)`); err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO migration_state (key, done_at) VALUES (?, datetime('now'))`, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// hasLegacyMarkerColumns reports whether task_items has both legacy marker
+// columns, legacy_table and legacy_id.
+func hasLegacyMarkerColumns(db *sql.DB) (bool, error) {
+	var n int
+	err := db.QueryRow(`SELECT COUNT(DISTINCT lower(name)) FROM pragma_table_info('task_items') WHERE lower(name) IN ('legacy_table', 'legacy_id')`).Scan(&n)
+	return n == 2, err
+}
+
+// recoverLegacyTaskItems recovers the legacy tracker items (tracker_items,
+// student_tracker_items) of an install that a build before the copy fix
+// upgraded: SeedSampleData filled task_items first, so migrateToTaskItems
+// never ran there and never will. It works per legacy table, once: a table
+// whose record (legacyRecordGlobal, legacyRecordStudent) is in migration_state
+// is never looked at again, so every later start costs two primary-key
+// lookups. A legacy table with no row needs no record (nothing writes the
+// legacy tables), so a new install costs two EXISTS checks on empty tables.
+// A table with rows and no record is recovered when it shows the signature of
+// that install (no task_items row carries its marker, and no task_items row
+// has only half a marker); either way its record is then written, in the same
+// transaction, whether it recovered many items or none (all skipped). Recovered items are
+// mapped as migrateToTaskItems maps them, with their legacy active and deleted
+// state, except a per-student item whose student is not in students (it stays
+// in its legacy table; the count is logged). While students has no row yet
+// (for example during --rebuild-db, before the spreadsheet import) the
+// per-student items wait for a later start and their record is not written;
+// the global items are recovered now. It copies no response and relinks none,
+// because on such an install a response's item_id may name a legacy item or a
+// task item made since, and it changes no existing task_items row. It runs in
+// one transaction, returns any error, and logs how many items it recovered.
+func recoverLegacyTaskItems(db *sql.DB) error {
+	globalDone, studentDone, err := legacyRecords(db)
+	if err != nil {
+		return fmt.Errorf("recover legacy task_items: %w", err)
+	}
+	if globalDone && studentDone {
+		return nil
+	}
+
+	var globalRows, studentRows bool
+	if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM tracker_items), EXISTS (SELECT 1 FROM student_tracker_items)`).Scan(&globalRows, &studentRows); err != nil {
+		return fmt.Errorf("recover legacy task_items: %w", err)
+	}
+	globalOpen := !globalDone && globalRows
+	studentPending := !studentDone && studentRows
+	if !globalOpen && !studentPending {
+		return nil
+	}
+
+	var globalMarked, studentMarked, unattributed, hasStudents bool
+	if err := db.QueryRow(`SELECT
+		EXISTS (SELECT 1 FROM task_items WHERE legacy_table = 'tracker_items'),
+		EXISTS (SELECT 1 FROM task_items WHERE legacy_table = 'student_tracker_items'),
+		EXISTS (SELECT 1 FROM task_items WHERE legacy_table IS NULL AND legacy_id IS NOT NULL),
+		EXISTS (SELECT 1 FROM students)`).Scan(&globalMarked, &studentMarked, &unattributed, &hasStudents); err != nil {
+		return fmt.Errorf("recover legacy task_items: %w", err)
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("recover legacy task_items: %w", err)
+	}
+	defer tx.Rollback()
+
+	ran := false
+	var recovered int64
+	copyItems := func(stmt string) error {
+		res, err := tx.Exec(stmt)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		recovered += n
+		ran = true
+		return err
+	}
+	if globalOpen {
+		if !globalMarked && !unattributed {
+			if err := copyItems(legacyGlobalItemsCopy("")); err != nil {
+				return fmt.Errorf("recover legacy task_items: %w", err)
+			}
+		}
+		if err := markLegacyDone(tx, legacyRecordGlobal); err != nil {
+			return fmt.Errorf("recover legacy task_items: %w", err)
+		}
+	}
+	var skipped int
+	if studentPending {
+		studentOpen := !studentMarked && !unattributed
+		if studentOpen && !hasStudents {
+			log.Printf("Legacy student tracker item recovery deferred: students is empty, so the per-student items cannot be checked yet")
+		} else {
+			if studentOpen {
+				const studentKnown = `WHERE EXISTS (SELECT 1 FROM students s WHERE s.id = student_tracker_items.student_id)`
+				if err := copyItems(legacyStudentItemsCopy(studentKnown)); err != nil {
+					return fmt.Errorf("recover legacy task_items: %w", err)
+				}
+				if err := tx.QueryRow(`SELECT COUNT(*) FROM student_tracker_items WHERE NOT EXISTS (SELECT 1 FROM students s WHERE s.id = student_tracker_items.student_id)`).Scan(&skipped); err != nil {
+					return fmt.Errorf("recover legacy task_items: %w", err)
+				}
+			}
+			if err := markLegacyDone(tx, legacyRecordStudent); err != nil {
+				return fmt.Errorf("recover legacy task_items: %w", err)
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("recover legacy task_items: %w", err)
+	}
+	if ran {
+		log.Printf("Recovered %d legacy tracker item(s) into task_items", recovered)
+	}
+	if skipped > 0 {
+		log.Printf("Skipped %d legacy student tracker item(s) whose student is not in students", skipped)
 	}
 	return nil
 }

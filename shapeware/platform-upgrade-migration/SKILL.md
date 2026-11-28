@@ -5,7 +5,7 @@ compatibility: bashy (pure-Go Bash 5.3 + Bash#), Git and Go. Without bashy the s
 metadata:
   type: shapeware
   shapeware: "0.1"
-  version: "0.1.1"
+  version: "0.1.2"
   implementation: "https://github.com/qiangli/classgo.git"
   reference-commit: "1dd60641b46b27c3f2defeb2208873aee65da0b0"
   candidate-files: "internal/database/migrate.go internal/database/legacy_install_test.go"
@@ -73,7 +73,7 @@ The harness (`harness/main.go`, `package main`) is surface tooling: the `build` 
 
 ## Known issues
 
-- KI-1 [fixed] feature:legacy-upgrade an install from before `task_items` that has legacy tracker items upgraded without error, but its items never reached `task_items` (`rows task_items (legacy): 0` after the first start and every later one); the students saw only the 31 sample items -> fixed: the upgrade now carries the legacy items into `task_items` (U-04, U-05, U-16); for an install that was already upgraded by an earlier build, report it, the legacy items are still in the legacy tables, untouched; do not try to recover them by hand
+- KI-1 [fixed] feature:legacy-upgrade an install from before `task_items` that has legacy tracker items upgraded without error, but its items never reached `task_items` (`rows task_items (legacy): 0` after the first start and every later one); the students saw only the 31 sample items -> fixed: the upgrade now carries the legacy items into `task_items` (U-04, U-05, U-16); an install that an earlier build already upgraded was KI-3 and now gets its legacy items too; do not try to recover them by hand
   retry: 1
   cause: proven (run 2026-11-28 on the synthetic fixtures: in `MigrateDB` the copy step ran before the schema created `task_items`, so on the first start it found no table and returned; `SeedSampleData` then filled `task_items`, and every later start skipped the copy because `task_items` was not empty. Separately, its inserts named a column `requires_signoff` that `task_items` does not have, and the errors were ignored, so it copied nothing even then. The fix runs the copy after the schema and before `SeedSampleData`, maps `requires_signoff` to the item type (`todo` when 1, else `task`), and returns every error)
   forbidden: inserting the legacy rows into `task_items` by hand; deleting the sample items so that the copy step runs
@@ -87,6 +87,13 @@ The harness (`harness/main.go`, `package main`) is surface tooling: the `build` 
   expires: 2027-02-28
   todo: 1729d79ab1b5
   fixed-by: repeat-migrate-noop
+- KI-3 [fixed] feature:legacy-upgrade an install that a build before the KI-1 fix already upgraded (its first start added the 31 sample items to `task_items` and left the legacy rows in `tracker_items` and `student_tracker_items`) never gets its legacy items: every start reports `rows task_items (legacy): 0` and `legacy item: none` (U-22, U-23), because the copy step runs only while `task_items` has no row -> fixed: a separate recovery step in `MigrateDB`, run once per legacy table (recorded in `migration_state`) and only when that table has rows and no `task_items` row has its marker, appends every item of such a table with its own active state (owner default), skips and counts a per-student item whose student is not in `students`, relinks no response, changes no existing row and logs the count (U-22 to U-25); once a table is recorded it is never looked at again, so a second start adds nothing and a deleted recovered item stays deleted; the first-start copy writes both records, and a new install needs none. `MigrateDB` adds a missing marker column first and checks it; if adding it failed, both steps are skipped with a log line; an empty `students` defers only the per-student items, with a log line; the start goes on. Known limits (CONTRACT.md, "Not covered"): a per-student item skipped because its student was not yet in `students` is not retried when the student is imported later (delete the `legacy_recovery:student_tracker_items` row of `migration_state` and restart); a backup restored into a freshly migrated database has no `migration_state`, so a recovered table whose items were all deleted before the backup is appended once more. Keep a copy of `classgo.db` before the first start on the fixed build; do not try to recover the items by hand
+  retry: 1
+  cause: proven (run 2026-11-28 on `examples/buggy-upgrade-sample-items.sql`, the state one boot of commit `1dd6064` left on `examples/legacy-tracker-items.sql`, plus two responses made since: on the fixed build `migrateToTaskItems` counts the 31 sample items in `task_items` and returns at once, and nothing else in `MigrateDB` reads the legacy tables, so the next start and every later one copy nothing. The fix, `recoverLegacyTaskItems`, runs after the copy step and uses the marker the copy step already writes, `legacy_table` and `legacy_id`; no column was added. Review of the fix, 2026-11-28: it is gated on that signature instead of a per-row marker scan, checks the marker columns with `PRAGMA table_info`, and checks the student; re-review: `addMissingColumns` adds the marker columns, so the first-start copy no longer fails on a `task_items` without them, and the gate is per legacy table, so an empty `students` defers only the per-student items; round 3: completion is recorded per table in `migration_state` (no settings table existed; created by its first record, so a new install keeps the same tables), instead of being read from the markers; the first-start copy step shares its column mapping but not the student check)
+  forbidden: inserting the legacy rows into `task_items` by hand; deleting the sample items so that the copy step runs; relinking `tracker_responses.item_id` by hand (on such an install a response's item id may name a legacy item or a task item made since)
+  expires: 2027-02-28
+  todo: 931de33d544f
+  fixed-by: recover-buggy-upgrade
 
 ## Venue
 

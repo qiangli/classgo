@@ -80,6 +80,153 @@ On commit `9522465` (before the review fixes; the grader is unchanged since):
 The `task_items: 2` of the trial spec assumes no sample items on an upgraded
 install; that is the owner's open question in `SKILL.md`, not a decision.
 
+## KI-3: recovery of a buggy-upgraded install (story B2b, 2026-11-28)
+
+Issue to spec, then the shaped fix, on sprint-741 after B2 (commit `448e7fc`).
+
+- **Reproduced.** `examples/buggy-upgrade-sample-items.sql` is one boot of commit
+  `1dd6064` (the build before the KI-1/KI-2 fix) on `legacy-tracker-items.sql`,
+  dumped, plus two responses made since. On the B2 build, `upgrade` and
+  `remigrate` of it report `rows task_items: 31`, `rows task_items (legacy): 0`
+  and `legacy item: none` (U-22, U-23 as first pinned); the tbd lines of
+  `recover-buggy-upgrade` printed TBD (acceptance 44 PASS, 3 TBD, 0 FAIL).
+- **Go test.** `TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered` failed on
+  the B2 build (no legacy row, no log line, 31 items instead of 34) and passes
+  on the fix.
+- **Candidate.** Graded from the installed folder of the main checkout with
+  `IMPL` a `git archive sprint-741` export and `--spec-change`: passed, 2
+  candidate files changed, self-test 16 PASS, regression ok,
+  `SPEC-CHANGE files: CONTRACT.md SKILL.md examples/buggy-upgrade-sample-items.sql features.yaml`,
+  assertions U-22, U-23, U-24 added (and U-21 listed as changed: its block now
+  ends at the U-22 heading, one blank line; its text is unchanged),
+  `VARIANT 0.1.1+shaped.2814526`.
+- **Gates on the changed contract, fixed build.** `migrate.go` sha256
+  `d53ea5041c756d6e98693e88c6e6a0582e2d6d19c77849da172f3c69d9958a39`, harness
+  unchanged, `CONTRACT.md` sha256
+  `bd9dadaa59d76d6171a0d12e8c656883da3a5891d065cf65837f96d2ef643a8a`, 24
+  assertions. `check`: no finding (conform main `75bc1c2`). `test`: 31 PASS
+  and self-test 16 PASS, no TBD, no FAIL. `cert`: 24 of 24 in each of 3 runs,
+  none noisy (`cert.json`). `mutate`: 48 mutants in 4 shards, strength 12/12 in
+  each, all killed. Repository `make test`: 8 packages ok, 565 PASS, 0 FAIL;
+  `go vet ./...` and `gofmt -l .` clean.
+- **Boot of the real binary.** A copy of the fixture as a SQLite file, a temp
+  data folder, database, HOME and working directory, a random port, booted
+  twice (HTTP 200 each time). Boot 1 logged
+  `Recovered 2 legacy tracker item(s) into task_items` and left 33 task items
+  (`tracker_items #1 -> #32`, `student_tracker_items #1 -> #33`, both active),
+  the 31 sample rows byte-identical and `tracker_responses` unchanged. Boot 2
+  logged no recovery and changed nothing (same digests of `task_items` and
+  `tracker_responses`).
+
+### KI-3 review fixes (codex gpt-6-sol review of `cd9d99c`, 2026-11-28)
+
+Five findings, fixed in one change (`df75f8a`); each has a check that fails
+on `cd9d99c` and passes after: the subtests of
+`TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered` named below, and the
+fixture `buggy-upgrade-orphan-student.sql` (U-25).
+
+| Finding | Check | Before (`cd9d99c`) | After |
+|---|---|---|---|
+| 1 (high): a `task_items` without `legacy_table`/`legacy_id` made `MigrateDB` fail | `TaskItemsWithoutMarkerColumns` | `MigrateDB` failed: `no such column: ti.legacy_table` | succeeds; one skip line per start |
+| 2 (high): a correlated, unindexed marker scan at every start | the gate of 3 (`PartlyMarkedInstallIsLeftAlone`, `InstallUpgradedByFixedCopy`) | every start ran the scan, and appended a legacy row added later | a few `EXISTS` checks; no scan, nothing appended |
+| 3 (medium): a half marker (NULL `legacy_table` or `legacy_id`) duplicated items | `PartlyMarkedInstallIsLeftAlone` | recovered 3 again | nothing recovered, `task_items` unchanged |
+| 4 (medium): a hard-deleted recovered item came back | `HardDeletedRecoveredItemStaysDeleted` | recovered 1 again | stays deleted |
+| 5 (medium): an item of a student not in `students` was copied | `UnknownStudentItemSkipped`, U-25; and `DeferredWhileStudentsEmpty` for the empty-`students` case | orphan recovered as `#34` (U-25), and with no student at all, everything recovered at once | skipped and counted; with `students` empty the step waits |
+
+Re-graded from the installed folder of the main checkout, `IMPL` a
+`git archive sprint-741` export, work copy a `git archive df75f8a` export
+with `evidence/` as on sprint-741: passed, 2 candidate files, self-test 16
+PASS, regression ok, U-22 to U-25 added (U-21 listed as changed, as above),
+`VARIANT 0.1.1+shaped.35a78e2`.
+
+Gates on the fixed build: `migrate.go` sha256 `ec7878b6a081693ad85fd81329d5c715a65602430005f083bd5c549c9f573982`,
+`CONTRACT.md` sha256 `4bd87cb910345ff48aa3f9ecc911feb6af7400890e40a12c39d24e7e11d60511`, 25 assertions. `check`: no
+finding. `test`: 32 PASS and self-test 16 PASS, no TBD, no FAIL. `cert`: 25
+of 25 in each of 3 runs, none noisy. `mutate`: 50 mutants in 4 shards
+(13/13, 13/13, 12/12, 12/12), all killed. `make test`: 8 packages ok, 570
+PASS, 0 FAIL; `go vet ./...` and `gofmt -l .` clean. Two boots of the real
+binary (temp data folder, database, HOME and working directory, random
+port, HTTP 200 each), on each of the two buggy-upgrade fixtures: boot 1
+logged `Recovered 2 legacy tracker item(s) into task_items` (and, on the
+orphan fixture, `Skipped 1 legacy student tracker item(s) whose student is
+not in students`), giving 33 task items (`#32`, `#33`), the 31 sample rows
+and the responses byte-identical; boot 2 logged nothing and changed
+nothing.
+
+### KI-3 re-review fixes (codex re-review of `df75f8a`, 2026-11-28)
+
+The five fixes above confirmed; two more, in one change (`b48b89c`), each
+with a subtest of `TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered`
+that fails on `df75f8a` and passes after, and one limit recorded in
+`CONTRACT.md`, "Not covered".
+
+| Finding | Check | Before (`df75f8a`) | After |
+|---|---|---|---|
+| P1: an empty `task_items` without the marker columns, with legacy rows: the first-start copy inserts into them and `MigrateDB` failed | `EmptyTaskItemsWithoutMarkerColumns`, `NonEmptyTaskItemsWithoutMarkerColumns` | `migrate task_items: ... table task_items has no column named legacy_table`; the non-empty case was skipped and never got the columns | `addMissingColumns` adds both; first start copies, second is a no-op; the non-empty case is recovered |
+| Doc: every marker of a table set to null by direct edits makes the next start copy that table again | "Not covered" | not recorded | recorded as a known limit |
+| P2: an empty `students` deferred the global items too | `StudentItemsDeferredWhileStudentsEmpty` | nothing recovered while `students` was empty, then 3 at once | 2 global items at once, the per-student item on the start after `students` is filled; the gate is per legacy table |
+
+Re-graded as before (`IMPL` a `git archive sprint-741` export, work copy a
+`git archive b48b89c` export with `evidence/` as on sprint-741): passed, 2
+candidate files, self-test 16 PASS, regression ok,
+`VARIANT 0.1.1+shaped.6113d2b`. Gates on the fixed build: `migrate.go`
+sha256 `64fd53caec64cca6fee84c5f3d3373adb10efdc38ebbfb85bfde40b61a2b2380`, `CONTRACT.md` sha256 `83beb708d0c78ce54e8fabe0eaf346e9c92c31e11412c1d78966a786cb217bb3`, 25
+assertions. `check`: no finding. `test`: 32 PASS and self-test 16 PASS.
+`cert`: 25 of 25 in each of 3 runs, none noisy. `mutate`: 50 mutants, all
+killed. `make test`: 8 packages ok, 571 PASS, 0 FAIL; vet and gofmt clean.
+Two boots on each buggy-upgrade fixture: the same results as above
+(recovered 2, and skipped 1 on the orphan fixture; then nothing).
+
+### KI-3 limits recorded (codex review of `3ffb013`, 2026-11-28)
+
+Docs only (`54aa2cf`): two known limits for the owner in `CONTRACT.md`,
+"Not covered", and the KI-3 text (a restore into a freshly migrated
+database brings no `migration_state` back; per-student items skipped while
+`students` is partly filled are not retried, with the manual way out). No
+code and no assertion changed, so `mutate` was not rerun. Re-graded on
+sprint-741 `d7b408a` as before: passed, `VARIANT 0.1.1+shaped.7724801`.
+`cert` on the new contract (sha256 `66cb99f450add29b52f9c71cd2f9e3b7c909022427c8b6eceeb45d3ccff7b00d`): 25 of 25 in each
+of 3 runs, none noisy.
+
+### KI-3 round 3: completion recorded per table (re-review of `b48b89c`, 2026-11-28)
+
+One change (`3ffb013`). Completion of each legacy table is recorded in
+`migration_state` (keys `legacy_recovery:tracker_items`,
+`legacy_recovery:student_tracker_items`) instead of being read from the
+markers; the marker columns are checked after the schema. Each new subtest
+of `TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered` fails on `b48b89c`
+and passes after:
+
+| Check | Before (`b48b89c`) | After |
+|---|---|---|
+| `HardDeletedSoleStudentItemStaysDeleted` | recovered again (`Recovered 1`) | stays deleted |
+| `AllOrphanStudentTableRunsOnce` | skip line at every start | once |
+| `FailedAddColumnSkipsBothSteps` (a second connection holds the write lock, so every ALTER gets SQLITE_BUSY) | `MigrateDB` failed: `no column named legacy_table` | skip line, start succeeds; next start copies |
+| `RecordsWrittenByCopyStepNotByFreshInstall` | cleared markers re-copied (4 items) | copy step writes both records, nothing re-copied; a new install has no `migration_state` |
+| `RecordsWrittenForCopyStepInstallWithoutThem` | no records | records written, no recovery |
+
+Not as first asked: a new install writes no record, and `migration_state`
+is created by the first record. With the table in the schema and records
+written at once, `TestBackupWipeRestore_CompareRowCountsAndContents`
+(internal/backup, not a candidate file) failed: on the branch base, every
+table of a freshly migrated database must be seeded; on sprint-741
+`d7b408a`, a restore into a freshly migrated database restored 20 of 21
+tables, because the restore fills only empty tables.
+
+`sprint-741` moved to `d7b408a` (a backup hotfix merge, no file of
+`internal/database` or this surface) during this round. Graded from the
+installed folder with `IMPL` a `git archive` of `d7b408a`, the work copy that
+export with the 7 changed files of `3ffb013` laid over it: passed, 2
+candidate files, self-test 16 PASS, regression ok,
+`VARIANT 0.1.1+shaped.2410eff`. Gates on the fixed build: `migrate.go`
+sha256 `d65ccf9fcf7836aac74d37cf429762e07bba2e358f9636e15c186a2aecbd7f59`, `CONTRACT.md` sha256 `766bcc9ce3ff967ab14481e4798d8c62f95622aa4404196f6668228f167c49f6`, 25
+assertions. `check`: no finding. `test`: 32 PASS, self-test 16 PASS.
+`cert`: 25 of 25 in each of 3 runs, none noisy. `mutate`: 50 of 50 killed.
+`make test`: 8 packages ok, 576 PASS, 0 FAIL; vet and gofmt clean. Two boots
+on each buggy-upgrade fixture: boot 1 recovered 2 (and skipped 1 on the
+orphan fixture) and wrote both records; boot 2 logged nothing and changed
+nothing.
+
 ## Review fixes (codex review, 2026-11-28), each with a check that fails before
 
 | Finding | Check | Before | After |
