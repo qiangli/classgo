@@ -5,7 +5,7 @@ compatibility: bashy (pure-Go Bash 5.3 + Bash#), Git and Go. Without bashy the s
 metadata:
   type: shapeware
   shapeware: "0.1"
-  version: "0.1.0"
+  version: "0.1.1"
   implementation: "https://github.com/qiangli/classgo.git"
   reference-commit: "1dd60641b46b27c3f2defeb2208873aee65da0b0"
   candidate-files: "internal/database/migrate.go internal/database/legacy_install_test.go"
@@ -73,18 +73,20 @@ The harness (`harness/main.go`, `package main`) is surface tooling: the `build` 
 
 ## Known issues
 
-- KI-1 [open] feature:legacy-upgrade an install from before `task_items` that has legacy tracker items upgrades without error, but its items never reach `task_items` (`rows task_items (legacy): 0` after the first start and every later one, U-04, U-05); the two legacy rows stay behind in `tracker_items` and `student_tracker_items`, and the students see only the 31 sample items -> report it; the legacy items are still in the legacy tables, untouched, so nothing is lost yet; do not try to recover them by hand
+- KI-1 [fixed] feature:legacy-upgrade an install from before `task_items` that has legacy tracker items upgraded without error, but its items never reached `task_items` (`rows task_items (legacy): 0` after the first start and every later one); the students saw only the 31 sample items -> fixed: the upgrade now carries the legacy items into `task_items` (U-04, U-05, U-16); for an install that was already upgraded by an earlier build, report it, the legacy items are still in the legacy tables, untouched; do not try to recover them by hand
   retry: 1
-  cause: proven (run 2026-11-28 on the synthetic fixtures: in `MigrateDB` the copy step runs before the schema creates `task_items`, so on the first start it finds no table and returns; `SeedSampleData` then fills `task_items`, and every later start skips the copy because `task_items` is not empty. Separately, when the copy step does run, its inserts name a column `requires_signoff` that `task_items` does not have, and the errors are ignored, so it copies nothing even then: on `examples/upgraded-once-empty-task-items.sql` it leaves 0 rows)
-  forbidden: inserting the legacy rows into `task_items` by hand; deleting the sample items so that the copy step runs (that reaches KI-2)
+  cause: proven (run 2026-11-28 on the synthetic fixtures: in `MigrateDB` the copy step ran before the schema created `task_items`, so on the first start it found no table and returned; `SeedSampleData` then filled `task_items`, and every later start skipped the copy because `task_items` was not empty. Separately, its inserts named a column `requires_signoff` that `task_items` does not have, and the errors were ignored, so it copied nothing even then. The fix runs the copy after the schema and before `SeedSampleData`, maps `requires_signoff` to the item type (`todo` when 1, else `task`), and returns every error)
+  forbidden: inserting the legacy rows into `task_items` by hand; deleting the sample items so that the copy step runs
   expires: 2027-02-28
   todo: 1729d79ab1b5
-- KI-2 [open] feature:interrupted-upgrade when `task_items` is empty and a legacy tracker table has rows, `MigrateDB` fails with `SQL logic error: no such column: due_date (1)` and the program stops; it fails the same way at every later start, so such an install cannot start (U-06, U-07); the due date, late flag and signer of every response are lost with their columns (U-17). This is reached by a legacy install whose first start stopped between `MigrateDB` and `SeedSampleData` -> report it; do not start the install again in a loop, and keep a copy of its `classgo.db` before any repair
+  fixed-by: legacy-items-carried
+- KI-2 [fixed] feature:interrupted-upgrade when `task_items` was empty and a legacy tracker table had rows, `MigrateDB` failed with `SQL logic error: no such column: due_date (1)` at every start, so such an install could not start, and the due date, late flag and signer of every response were lost with their columns. This was reached by a legacy install whose first start stopped between `MigrateDB` and `SeedSampleData` -> fixed: `MigrateDB` now succeeds on such an install and on every later start, and keeps those values (U-06, U-07, U-17); keep a copy of `classgo.db` before the first start on the fixed build
   retry: 1
-  cause: proven (run 2026-11-28: `addMissingColumns` adds `tracker_responses.due_date`, then the copy step into `task_items` rebuilds `tracker_responses` from a column list without `due_date`, `is_late` and `responded_by`, commits, and the schema's `CREATE INDEX idx_tr_due_date` then fails; the copy itself inserts nothing (KI-1), so `task_items` stays empty and the next start takes the same path)
+  cause: proven (run 2026-11-28: `addMissingColumns` added `tracker_responses.due_date`, then the copy step rebuilt `tracker_responses` from a column list without `due_date`, `is_late` and `responded_by`, committed, and the schema's `CREATE INDEX idx_tr_due_date` then failed; the copy itself inserted nothing (KI-1), so `task_items` stayed empty and the next start took the same path. The fix rebuilds `tracker_responses` with every column the old table has (from `PRAGMA table_info`) and all three of its indexes, in one transaction with the copy, and the earlier `adhoc` rebuild does the same (U-19), and runs only while `task_items` has no row, so a repeated `MigrateDB` is a no-op)
   forbidden: dropping or recreating `tracker_responses` by hand; editing `task_items` to skip the step
   expires: 2027-02-28
   todo: 1729d79ab1b5
+  fixed-by: repeat-migrate-noop
 
 ## Venue
 

@@ -1,8 +1,8 @@
 -- A legacy ClassGo install that has been started once and stopped between
 -- MigrateDB and SeedSampleData (synthetic data only). It is the state of
 -- legacy-tracker-items.sql after exactly one database.MigrateDB and no
--- database.SeedSampleData, as in the second subtest of
--- TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior: the schema is
+-- database.SeedSampleData of the build before the KI-1/KI-2 fix (commit
+-- 1dd6064), as the second subtest of the pinned test reached it then: the schema is
 -- current, task_items exists and is empty, and the legacy tracker tables still
 -- hold their two rows. Made on 2026-11-28 by running that one MigrateDB on a
 -- temporary SQLite file and dumping it with the sqlite3 shell's .dump.
