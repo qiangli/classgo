@@ -536,8 +536,20 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		username := strings.ToLower(entityID)
-		if _, err := users.Ensure(a.DB, username, name, email, req.Password); err != nil {
+		// Setup only gives a first password: it never authenticates an
+		// account that already has one. That account signs in through
+		// the login action, and a setup for it is refused like a wrong
+		// password, counted, with the tally left as it is.
+		created, err := users.SetInitialPassword(a.DB, username, name, email, req.Password)
+		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to create account"})
+			return
+		}
+		if !created {
+			if a.LoginLimiter != nil {
+				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
+			}
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		userType := a.detectUserType(entityID)
@@ -684,8 +696,13 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		if n, _ := a.lookupEntity(entityID); n != "" {
 			name = n
 		}
-		if _, err := users.Ensure(a.DB, username, name, email, req.Password); err != nil {
+		created, err := users.SetInitialPassword(a.DB, username, name, email, req.Password)
+		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to create account"})
+			return
+		}
+		if !created {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account already exists. If you forgot your password, please check with your administrator."})
 			return
 		}
 		userType := a.detectUserType(entityID)

@@ -39,6 +39,7 @@
     - session request POST /api/login '{"email":"nora.quinn@example.test","action":"check"}' => 200 application/json / {"has_password":false,"ok":true}
     - session request POST /api/login '{"email":"nora.quinn@example.test","password":"pw-nora-1","action":"setup"}' --jar n1 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"ok":true,"redirect":"/profile","role":"user"}
     - session request POST /api/login '{"email":"nora.quinn@example.test","action":"check"}' => 200 application/json / {"has_password":true,"ok":true}
+    - session request POST /api/login '{"email":"nora.quinn@example.test","password":"pw-nora-1","action":"setup"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
     - session request POST /api/login '{"email":"ghost@example.test","action":"check"}' => 200 application/json / {"has_password":false,"ok":true}
     - session request POST /api/login '{"email":"NORA.Quinn@example.test","password":"pw-nora-1"}' --jar n2 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"ok":true,"redirect":"/home","role":"user"}
     - session request GET /api/account/list --jar n2 => 200 application/json / {"active_index":0,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"}],"ok":true}
