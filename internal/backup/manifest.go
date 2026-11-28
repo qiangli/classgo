@@ -59,6 +59,9 @@ var manifestMu sync.Mutex
 var (
 	testHookAfterWrite  func(path string)
 	testHookAfterVerify func(path string)
+	// testHookBeforeManifestUpdate runs while a record is being added,
+	// standing in for another process updating the manifest meanwhile.
+	testHookBeforeManifestUpdate func()
 )
 
 // LoadManifest reads the manifest at path. The bool reports whether the
@@ -87,48 +90,36 @@ func (m *Manifest) lookup(name string) (ManifestEntry, bool) {
 	return ManifestEntry{}, false
 }
 
-// recordBackup appends a record for the backup at zipPath, with the
-// SHA-256 and size computed while classgo wrote it (never re-read from the
-// path), to the manifest at manifestPath. Records whose file is gone from
-// the backup folder are dropped. The manifest is replaced atomically, 0600.
+// recordBackup adds a record for the backup at zipPath, with the SHA-256
+// and size computed while classgo wrote it (never re-read from the path),
+// to the manifest at manifestPath. The manifest is replaced atomically,
+// mode 0600.
 func recordBackup(manifestPath, zipPath, sum string, size int64) error {
 	manifestMu.Lock()
 	defer manifestMu.Unlock()
 
-	m, _, err := LoadManifest(manifestPath)
-	if err != nil {
-		// An unreadable manifest must not block new backups; start a
-		// fresh one. Older backups then need a deliberate restore.
-		log.Printf("Backup: manifest %s unreadable (%v); starting a new one", manifestPath, err)
-		m = &Manifest{Version: 1}
+	if testHookBeforeManifestUpdate != nil {
+		testHookBeforeManifestUpdate()
 	}
-	backupDir := filepath.Dir(zipPath)
-	name := filepath.Base(zipPath)
-	kept := m.Backups[:0]
-	for _, e := range m.Backups {
-		if e.File == name {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(backupDir, e.File)); err != nil {
-			continue
-		}
-		kept = append(kept, e)
-	}
-	m.Version = 1
-	m.Backups = append(kept, ManifestEntry{
-		File:      name,
+	return writeManifestMerged(manifestPath, filepath.Dir(zipPath), ManifestEntry{
+		File:      filepath.Base(zipPath),
 		Size:      size,
 		SHA256:    sum,
 		CreatedAt: time.Now(),
 	})
-	return writeManifest(manifestPath, m)
 }
 
-func writeManifest(path string, m *Manifest) error {
-	data, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
+// writeManifestMerged writes the manifest with add included. The temp file
+// is created first (os.CreateTemp: O_CREATE|O_EXCL, 0600); the current
+// manifest is then re-read just before the rename and merged by file name,
+// so a record another writer added in the meantime is kept. Records whose
+// file is gone from backupDir are dropped.
+//
+// Residual: there is no cross-process lock. Two classgo processes sharing a
+// database location (not a supported setup) can still race between the
+// re-read and the rename, and one record can be lost; that backup is then
+// only restorable by hand. The in-process mutex covers one process.
+func writeManifestMerged(path, backupDir string, add ManifestEntry) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -140,6 +131,33 @@ func writeManifest(path string, m *Manifest) error {
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
 	if err := tmp.Chmod(manifestMode); err != nil {
+		tmp.Close()
+		return err
+	}
+
+	cur, _, err := LoadManifest(path)
+	if err != nil {
+		// An unreadable manifest must not block new backups; start a
+		// fresh one. Older backups then need a deliberate restore.
+		log.Printf("Backup: manifest %s unreadable (%v); starting a new one", path, err)
+		cur = &Manifest{Version: 1}
+	}
+	m := &Manifest{Version: 1}
+	seen := map[string]bool{add.File: true}
+	for _, e := range cur.Backups {
+		if seen[e.File] {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(backupDir, e.File)); err != nil {
+			continue
+		}
+		seen[e.File] = true
+		m.Backups = append(m.Backups, e)
+	}
+	m.Backups = append(m.Backups, add)
+
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
 		tmp.Close()
 		return err
 	}

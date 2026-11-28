@@ -233,3 +233,42 @@ func TestRunRecorded_RecordsTheBytesItWrote(t *testing.T) {
 		t.Error("a file replaced after writing was recorded and restored")
 	}
 }
+
+// TestRunRecorded_KeepsRecordAddedMeanwhile: a record another writer adds to
+// the manifest while this one is adding its own must survive.
+func TestRunRecorded_KeepsRecordAddedMeanwhile(t *testing.T) {
+	tmp := t.TempDir()
+	dbs := openMigrated(t, tmp)
+	backupDir := filepath.Join(tmp, "backups")
+	manifestPath := filepath.Join(tmp, backup.ManifestName)
+	if _, err := backup.RunRecorded(backupDir, manifestPath, dbs); err != nil {
+		t.Fatal(err)
+	}
+
+	other := "backup-2026-01-01_000000.zip"
+	defer backup.SetBeforeManifestUpdateHook(func() {
+		os.WriteFile(filepath.Join(backupDir, other), []byte("PK"), 0o600)
+		m, _, err := backup.LoadManifest(manifestPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Backups = append(m.Backups, backup.ManifestEntry{File: other, Size: 2, SHA256: strings.Repeat("0", 64)})
+		data, _ := json.Marshal(m)
+		os.WriteFile(manifestPath, data, 0o600)
+	})()
+	if _, err := backup.RunRecorded(backupDir, manifestPath, dbs); err != nil {
+		t.Fatal(err)
+	}
+
+	m, _, err := backup.LoadManifest(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, e := range m.Backups {
+		names[e.File] = true
+	}
+	if !names[other] {
+		t.Errorf("record added meanwhile was lost; manifest has %v", names)
+	}
+}

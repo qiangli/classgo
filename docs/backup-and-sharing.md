@@ -75,7 +75,11 @@ on shutdown, as `backup-YYYY-MM-DD_HHMMSS.zip` in the backup directory
   ACLs; ClassGo does not change them.
 * **Manifest.** Every backup ClassGo writes is recorded in
   `backup-manifest.json` (file name, size, SHA-256, time), kept next to
-  `classgo.db` with mode `0600`.
+  `classgo.db` with mode `0600`. Each update re-reads the manifest just
+  before replacing it and merges records by file name. There is no
+  cross-process lock: two ClassGo processes sharing one database location
+  (not a supported setup) can still race, and one record can be lost; that
+  backup is then only restorable by hand.
 * **Automatic restore.** When ClassGo starts with an empty `attendance`
   table, it restores empty tables from the newest backup whose SHA-256
   matches its manifest record. Any `backup-*.zip` that is not recorded, or

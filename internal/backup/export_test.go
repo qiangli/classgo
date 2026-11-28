@@ -16,3 +16,10 @@ func SetHooks(afterWrite, afterVerify func(path string)) func() {
 	testHookAfterWrite, testHookAfterVerify = afterWrite, afterVerify
 	return func() { testHookAfterWrite, testHookAfterVerify = ow, ov }
 }
+
+// SetBeforeManifestUpdateHook installs the manifest-update hook for a test.
+func SetBeforeManifestUpdateHook(f func()) func() {
+	old := testHookBeforeManifestUpdate
+	testHookBeforeManifestUpdate = f
+	return func() { testHookBeforeManifestUpdate = old }
+}
