@@ -3,10 +3,11 @@ id: 6631ebcc28f5
 kind: test
 title: S4 Prove owner-controlled AOC shaping locally
 seq: 5
-status: todo
+status: assigned
 priority: p1
 created: 2026-11-26T20:47:00.908273Z
-assignee: agy-opus5.5
+weave: 11
+assignee: codex-gpt6.2-astra
 sprint: 733
 sprint_id: 3c30ec91-67f6-5b4d-822d-32181b401eba
 sprint_title: ClassGo sub-apps and Bashy shaping pilot
