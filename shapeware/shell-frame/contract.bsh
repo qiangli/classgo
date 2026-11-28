@@ -1,0 +1,32 @@
+# Shaping contract: the base effect cap the checks and the launcher run under.
+#
+#   read   the resolved ClassGo checkout (its source, to build it; its
+#          synthetic sample data/csv.example, to seed the state folder), the
+#          host's Go module cache, and this folder
+#   exec   Go (build), the built ClassGo binary (the e2efake sandbox build),
+#          curl, jq and openssl (the HMAC of the simulated Outpost headers),
+#          through the `shellframe` launcher
+#   write  only scratch: the bin folder the build step writes (binary,
+#          launcher), and the launcher's state folder (SHELLFRAME_STATE, else
+#          a folder under ${TMPDIR:-/tmp}, never the user's HOME) (config,
+#          data folder copy, SQLite file, backup, export and report folders,
+#          log, session cookie jars, the per-state random sandbox admin
+#          password, synthetic users' password and synthetic sso_secret).
+#          Never the ClassGo checkout, ~/.classgo, a repository config.json
+#          or a real data folder
+#   net    loopback only: every request goes to 127.0.0.1
+#
+# Two limits of the reference, stated rather than hidden:
+#   - ClassGo has no bind-address option, so the app the launcher starts
+#     listens on every interface of the machine on its random port, and its
+#     sandbox admin login is open to whoever knows the per-run random
+#     password. The launcher and the checks only talk to 127.0.0.1, and the
+#     app serves synthetic data only. Known issue KI-3 in SKILL.md: never
+#     serve real data through the launcher; run it on a test host or behind
+#     a firewall that does not expose random ports.
+#   - When this folder stands alone, the lifecycle's `source` step (and so
+#     `alone`) clones the public ClassGo repository over the network.
+#
+# Not in the cap, and never needed: priv, destroy, any address beyond
+# loopback, production data, a real OS password or any other credential.
+@effects("read,write,exec,net")
