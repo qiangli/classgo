@@ -321,6 +321,7 @@
     - session request GET /dashboard --sso nora.quinn@example.test --jar s1 => 302 text/html / -> /login
     - session gotest . TestLogoutOverCloud => PASS TestLogoutOverCloud
     - session gotest . TestLogoutMarkerChecksRemoteUser => PASS TestLogoutMarkerChecksRemoteUser
+    - session gotest . TestSignedAnonymousRequestCarriesNoSession => PASS TestSignedAnonymousRequestCarriesNoSession
 - id: admin-login-labels
   status: tbd
   critical: false

@@ -166,3 +166,72 @@ func TestLogoutMarkerChecksRemoteUser(t *testing.T) {
 		}
 	}
 }
+
+// TestSignedAnonymousRequestCarriesNoSession: a verified cloud request that
+// continues as anonymous (the logout marker is present, or the signed
+// principal is empty) reaches the routes with no session at all, even when it
+// carries an unrelated session cookie such as a LAN admin's. Logout and the
+// login form keep working on both branches.
+func TestSignedAnonymousRequestCarriesNoSession(t *testing.T) {
+	const secret = "test-sso-secret"
+	const email = "alice@example.com"
+	const prefix = "/h/test/app/lern"
+
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	app.Outpost = models.OutpostConfig{SSOSecret: secret}
+	if _, err := app.DB.Exec("UPDATE students SET email = ? WHERE id = ?", email, "S001"); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	if err := app.RegisterRoutes(mux, staticFS); err != nil {
+		t.Fatal(err)
+	}
+	handler := app.OutpostSSO(mux)
+	adminTok := app.Sessions.CreateWithDisplayName("lanadmin", "admin", "", "", "LAN Admin")
+	marker := &http.Cookie{Name: auth.LogoutCookie, Value: "1"}
+
+	branches := map[string]func(*http.Request){
+		"logout marker": func(r *http.Request) {
+			signCloudReq(r, secret, email, prefix)
+			r.AddCookie(marker)
+		},
+		"empty principal": func(r *http.Request) {
+			signCloudReq(r, secret, "", prefix)
+			r.Header.Del("Remote-User")
+		},
+	}
+	for name, sign := range branches {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/attendees", nil)
+			sign(req)
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: adminTok})
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			if w.Code != http.StatusUnauthorized {
+				t.Errorf("admin API with a LAN admin cookie: status %d, want 401 (anonymous)", w.Code)
+			}
+
+			req = httptest.NewRequest(http.MethodGet, "/", nil)
+			sign(req)
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: adminTok})
+			w = httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			if w.Code != http.StatusOK || hasCookie(w.Result(), auth.SessionCookie) {
+				t.Errorf("login form: status %d, minted %v, want 200 and no session", w.Code, hasCookie(w.Result(), auth.SessionCookie))
+			}
+
+			req = httptest.NewRequest(http.MethodGet, "/logout", nil)
+			sign(req)
+			w = httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			if w.Code != http.StatusFound || !hasCookie(w.Result(), auth.LogoutCookie) {
+				t.Errorf("logout: status %d, marker %v, want 302 with the marker", w.Code, hasCookie(w.Result(), auth.LogoutCookie))
+			}
+		})
+	}
+	if _, ok := app.Sessions.Get(adminTok); !ok {
+		t.Error("the LAN admin session itself must stay valid on the LAN")
+	}
+}

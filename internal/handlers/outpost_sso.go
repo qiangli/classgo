@@ -193,7 +193,11 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		// and the user could never log out. While the marker is present, fall
 		// through unauthenticated so the redirect chain settles on the login
 		// form; the marker self-expires so the next deliberate visit logs in.
+		// The request continues as anonymous: any session cookie it carries
+		// is dropped, so no other session (a LAN login, say) supplies
+		// authority to a signed request during the logout window.
 		if auth.LogoutRequested(r) {
+			stripSessionCookie(r)
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -264,6 +268,9 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		//     sharee, so trusting it would make every shared user an
 		//     app-admin.
 		if email == "" {
+			// Anonymous: drop any session cookie so no other session
+			// supplies authority to this signed request.
+			stripSessionCookie(r)
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -364,30 +371,32 @@ func (a *App) lookupEntityByEmail(email string) (entityID, name, userType string
 // duplicated (browsers handle dup-cookies inconsistently, and the
 // classgo handlers use the first one they find).
 func injectSessionCookie(r *http.Request, token string) {
-	// Drop any prior classgo_session cookie from the inbound header so
-	// we don't end up with two values. r.AddCookie appends; the
-	// receiver's net/http cookie parser reads in order, but being
-	// explicit prevents the (rare) case where a stale cookie shadows
-	// our freshly-minted token.
-	if existing := r.Header.Get("Cookie"); existing != "" {
-		filtered := make([]string, 0)
-		for _, part := range strings.Split(existing, ";") {
+	stripSessionCookie(r)
+	r.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: token})
+}
+
+// stripSessionCookie removes every classgo_session cookie from the request's
+// Cookie headers (all of them, not just the first), keeping other cookies such
+// as the logout marker. Downstream handlers then see no session at all.
+func stripSessionCookie(r *http.Request) {
+	var kept []string
+	for _, line := range r.Header.Values("Cookie") {
+		for _, part := range strings.Split(line, ";") {
 			p := strings.TrimSpace(part)
 			if p == "" {
 				continue
 			}
-			if strings.HasPrefix(p, auth.SessionCookie+"=") {
+			name, _, _ := strings.Cut(p, "=")
+			if strings.TrimSpace(name) == auth.SessionCookie {
 				continue
 			}
-			filtered = append(filtered, p)
-		}
-		if len(filtered) > 0 {
-			r.Header.Set("Cookie", strings.Join(filtered, "; "))
-		} else {
-			r.Header.Del("Cookie")
+			kept = append(kept, p)
 		}
 	}
-	r.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: token})
+	r.Header.Del("Cookie")
+	if len(kept) > 0 {
+		r.Header.Set("Cookie", strings.Join(kept, "; "))
+	}
 }
 
 // renderSSOForbidden writes a friendly 403 page when an SSO-vouched
