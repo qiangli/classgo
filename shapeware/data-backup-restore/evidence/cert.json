@@ -1,0 +1,198 @@
+{
+  "conform_version": "0.1.1",
+  "contract_sha256": "4ec1939391925b979fe69fed8c3ffa166b5adeee4b255731decf4a7c230a65ea",
+  "candidate": {
+    "name": "backup-restore",
+    "digest": "sha256:05fae556d3fcded9da075e354a1c35099f410709d2470245fbaade30f1fc9c4e"
+  },
+  "reference": {
+    "name": "backup-restore",
+    "digest": "sha256:05fae556d3fcded9da075e354a1c35099f410709d2470245fbaade30f1fc9c4e"
+  },
+  "environment": {
+    "os": "darwin",
+    "arch": "arm64",
+    "go_version": "go1.27.4",
+    "shell": "sh"
+  },
+  "baseline": {
+    "runs": 3,
+    "noisy": [],
+    "reference_runs": [
+      {
+        "B-01": "PASS",
+        "B-02": "PASS",
+        "B-03": "PASS",
+        "B-04": "PASS",
+        "B-05": "PASS",
+        "B-06": "PASS",
+        "B-07": "PASS",
+        "B-08": "PASS",
+        "B-09": "PASS",
+        "B-10": "PASS",
+        "B-11": "PASS",
+        "B-12": "PASS",
+        "B-13": "PASS",
+        "B-14": "PASS",
+        "B-15": "PASS",
+        "B-16": "PASS"
+      },
+      {
+        "B-01": "PASS",
+        "B-02": "PASS",
+        "B-03": "PASS",
+        "B-04": "PASS",
+        "B-05": "PASS",
+        "B-06": "PASS",
+        "B-07": "PASS",
+        "B-08": "PASS",
+        "B-09": "PASS",
+        "B-10": "PASS",
+        "B-11": "PASS",
+        "B-12": "PASS",
+        "B-13": "PASS",
+        "B-14": "PASS",
+        "B-15": "PASS",
+        "B-16": "PASS"
+      },
+      {
+        "B-01": "PASS",
+        "B-02": "PASS",
+        "B-03": "PASS",
+        "B-04": "PASS",
+        "B-05": "PASS",
+        "B-06": "PASS",
+        "B-07": "PASS",
+        "B-08": "PASS",
+        "B-09": "PASS",
+        "B-10": "PASS",
+        "B-11": "PASS",
+        "B-12": "PASS",
+        "B-13": "PASS",
+        "B-14": "PASS",
+        "B-15": "PASS",
+        "B-16": "PASS"
+      }
+    ]
+  },
+  "layers": {
+    "cli": "PASS"
+  },
+  "verdict": "PASS",
+  "results": [
+    {
+      "layer": "cli",
+      "name": "B-01",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-02",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-03",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-04",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-05",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-06",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-07",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-08",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-09",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-10",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-11",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-12",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-13",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-14",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-15",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-16",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    }
+  ],
+  "timestamp": "2026-11-28T10:32:42Z",
+  "seal": "3b27f0024873192a9f4fa750857fc10ba6dcc4b69747252e86f92d58480de531"
+}
