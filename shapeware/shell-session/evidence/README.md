@@ -3,7 +3,8 @@
 Gate runs of 2026-11-28 on the sprint-743 tree (base `81f7d23`, the
 `reference-commit`), through this folder's lifecycle targets
 (`bashy dag -f dag.md <target>`). Lift only: no Go, template, route, config
-or schema file changed.
+or schema file changed; `go test -count=1 ./internal/... .` passes (every
+package ok) after the lift.
 
 All data is synthetic: the committed sample `data/csv.example` and this
 folder's `scripts/seed/students.csv`, copied into a fresh temp state folder
@@ -32,14 +33,13 @@ The digest `cert.json` records for the reference is that of the launcher the
 | `check` (`conform spec check`) | no finding, exit 0 | under 1 s |
 | `test` | 151 PASS and 4 TBD, 0 FAIL: 142 PASS from the acceptance lines (the 4 TBD are the lines of `admin-login-labels`, `switcher-expired-session` and `sso-switch-sticks` that state the fixed behaviour of KI-1, KI-2 and KI-3; one line of `sso-switch-sticks` already passes), then 9 PASS from `checks/gotest-refusals.bsh` | 24 s |
 | `cert` | PASS: 141 of 141 assertions in each of 3 runs, fresh HOME and TMPDIR per run, none noisy (`cert.json`) | 50 s |
-| `mutate` | not yet complete at this commit | |
+| `mutate` | not measured: see `BLOCKERS.md` (the built-in judge has no `--shards`; the unsharded run was terminated after about 45 min with no partial output) | |
 
 ## Read this before relying on it
 
-- **`mutate` ran in one process.** The host's built-in `conform` has no
-  `--shards` flag (the model folders used a standalone build that has it), so
-  `SHARDS=N` fails with `unknown flag "--shards"`; the run used the plain
-  `bashy dag -f dag.md mutate` and wrote `mutate.log`.
+- **`mutate` is owed.** The host's built-in `conform` has no `--shards`
+  flag (the model folders used a standalone build that has it), so
+  `SHARDS=N` fails with `unknown flag "--shards"`; see `BLOCKERS.md`.
 - **The admin login is the e2efake sandbox.** It accepts only the process
   owner with the random password; a normal build's operating-system check
   is not measured here by design.
