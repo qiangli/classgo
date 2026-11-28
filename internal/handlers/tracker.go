@@ -106,7 +106,11 @@ func (a *App) HandleTrackerRespond(w http.ResponseWriter, r *http.Request) {
 	// Checkout through respond must answer every pending sign-off task, the
 	// same rule /api/checkout enforces; an empty or partial list is refused.
 	if req.StudentID != "" {
-		pending, _ := database.PendingSignoffItems(a.DB, req.StudentID)
+		pending, err := database.PendingSignoffItems(a.DB, req.StudentID)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database error"})
+			return
+		}
 		answered := make(map[string]bool, len(req.Responses))
 		for _, resp := range req.Responses {
 			answered[resp.ItemType+":"+strconv.Itoa(resp.ItemID)] = true

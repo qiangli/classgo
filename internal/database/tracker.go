@@ -445,6 +445,12 @@ func GetDueItems(db *sql.DB, studentID string, date string) ([]models.DueItem, e
 
 // SaveTrackerResponses saves responses and performs checkout in a single transaction.
 func SaveTrackerResponses(db *sql.DB, studentID, studentName string, responses []models.TrackerResponse) (int64, error) {
+	// The attendance row is closed by student ID: the PIN and sign-off checks
+	// ran for this ID, so the checkout must be this student's. Without an ID
+	// there is no check-in to close.
+	if studentID == "" {
+		return 0, nil
+	}
 	tx, err := db.Begin()
 	if err != nil {
 		return 0, err
@@ -452,8 +458,8 @@ func SaveTrackerResponses(db *sql.DB, studentID, studentName string, responses [
 	defer tx.Rollback()
 
 	result, err := tx.Exec(
-		"UPDATE attendance SET check_out_time = datetime('now','localtime') WHERE student_name = ? AND date(check_in_time) = date('now','localtime') AND check_out_time IS NULL",
-		studentName,
+		"UPDATE attendance SET check_out_time = datetime('now','localtime') WHERE student_id = ? AND date(check_in_time) = date('now','localtime') AND check_out_time IS NULL",
+		studentID,
 	)
 	if err != nil {
 		return 0, err
@@ -465,8 +471,8 @@ func SaveTrackerResponses(db *sql.DB, studentID, studentName string, responses [
 
 	var attendanceID int64
 	err = tx.QueryRow(
-		"SELECT id FROM attendance WHERE student_name = ? AND date(check_in_time) = date('now','localtime') ORDER BY check_in_time DESC LIMIT 1",
-		studentName,
+		"SELECT id FROM attendance WHERE student_id = ? AND date(check_in_time) = date('now','localtime') ORDER BY check_in_time DESC LIMIT 1",
+		studentID,
 	).Scan(&attendanceID)
 	if err != nil {
 		return 0, err

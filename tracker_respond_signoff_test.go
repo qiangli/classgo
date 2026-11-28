@@ -71,3 +71,70 @@ func TestTrackerRespond_RequiresEveryPendingSignoff(t *testing.T) {
 		t.Errorf("complete list: %d response rows, want 2", n)
 	}
 }
+
+// TestCheckout_ClosesTheRowOfTheCheckedID: checkout closes the attendance row
+// of the student whose PIN and sign-off state were checked (the student ID),
+// never a row picked by name. Bob has a pending sign-off; a request with
+// Bob's name and Alice's ID checks out Alice (her checks), not Bob.
+func TestCheckout_ClosesTheRowOfTheCheckedID(t *testing.T) {
+	app, cleanup := setupS1CTest(t)
+	defer cleanup()
+	app.PinMode = "off"
+	app.SetRequirePIN(false)
+
+	createSignoffItem(t, app, "S002", "Bob Worksheet")
+	for _, name := range []string{"Alice", "Bob"} {
+		if resp := decodeResp(t, postJSON(app.HandleCheckIn, `{"student_name":"`+name+`","device_type":"mobile"}`)); resp["ok"] != true {
+			t.Fatalf("check-in %s failed: %v", name, resp)
+		}
+	}
+	open := func(id string) bool {
+		t.Helper()
+		var checkOut sql.NullString
+		if err := app.DB.QueryRow(
+			`SELECT check_out_time FROM attendance WHERE student_id = ? AND date(check_in_time) = date('now','localtime')`, id,
+		).Scan(&checkOut); err != nil {
+			t.Fatalf("attendance row for %s missing: %v", id, err)
+		}
+		return !checkOut.Valid
+	}
+
+	// An ID that is nobody's closes nothing, whatever the name.
+	w := postJSON(app.HandleTrackerRespond, respondBody("Bob", "S999", "", `[]`))
+	if resp := decodeResp(t, w); resp["ok"] != false || resp["error"] != "No active check-in found" {
+		t.Errorf("unknown id via respond: resp=%v", resp)
+	}
+	w = postJSON(app.HandleCheckOut, `{"student_name":"Bob","student_id":"S999"}`)
+	if resp := decodeResp(t, w); resp["ok"] != false || resp["error"] != "No active check-in found" {
+		t.Errorf("unknown id via checkout: resp=%v", resp)
+	}
+	if !open("S002") || !open("S001") {
+		t.Fatalf("unknown id closed a row: bob open=%v alice open=%v", open("S002"), open("S001"))
+	}
+
+	// Bob's name with Alice's ID: Alice's checks pass, Alice's row closes,
+	// Bob's stays open.
+	w = postJSON(app.HandleTrackerRespond, respondBody("Bob", "S001", "", `[]`))
+	if resp := decodeResp(t, w); resp["ok"] != true {
+		t.Fatalf("respond with Alice's id: resp=%v", resp)
+	}
+	if open("S001") {
+		t.Errorf("Alice's row should be closed")
+	}
+	if !open("S002") {
+		t.Errorf("Bob's row was closed although his sign-off is pending")
+	}
+
+	// Bob himself is still held by his pending sign-off on both paths.
+	w = postJSON(app.HandleCheckOut, `{"student_name":"bob wang","student_id":"S002"}`)
+	if resp := decodeResp(t, w); resp["pending_tasks"] != true {
+		t.Errorf("Bob via checkout: resp=%v, want the pending sign-off block", resp)
+	}
+	w = postJSON(app.HandleTrackerRespond, respondBody("Bob", "S002", "", `[]`))
+	if resp := decodeResp(t, w); resp["pending_tasks"] != true {
+		t.Errorf("Bob via respond: resp=%v, want the pending sign-off block", resp)
+	}
+	if !open("S002") {
+		t.Errorf("Bob's row was closed")
+	}
+}

@@ -233,7 +233,11 @@ func (a *App) HandleCheckOut(w http.ResponseWriter, r *http.Request) {
 
 	// Block checkout if student has pending signoff tasks
 	if req.StudentID != "" {
-		pending, _ := database.PendingSignoffItems(a.DB, req.StudentID)
+		pending, err := database.PendingSignoffItems(a.DB, req.StudentID)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database error"})
+			return
+		}
 		if len(pending) > 0 {
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":            false,
@@ -245,16 +249,20 @@ func (a *App) HandleCheckOut(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	result, err := a.DB.Exec(
-		"UPDATE attendance SET check_out_time = datetime('now','localtime') WHERE student_name = ? AND date(check_in_time) = date('now','localtime') AND check_out_time IS NULL",
-		req.StudentName,
-	)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database error"})
-		return
+	// Close the row by student ID: the PIN and sign-off checks above ran for
+	// this ID, so the checkout must be this student's.
+	var rows int64
+	if req.StudentID != "" {
+		result, err := a.DB.Exec(
+			"UPDATE attendance SET check_out_time = datetime('now','localtime') WHERE student_id = ? AND date(check_in_time) = date('now','localtime') AND check_out_time IS NULL",
+			req.StudentID,
+		)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database error"})
+			return
+		}
+		rows, _ = result.RowsAffected()
 	}
-
-	rows, _ := result.RowsAffected()
 	if rows == 0 {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "No active check-in found"})
 		return
@@ -264,8 +272,8 @@ func (a *App) HandleCheckOut(w http.ResponseWriter, r *http.Request) {
 	clientIP := ClientIP(r)
 	var attendanceID int
 	a.DB.QueryRow(
-		"SELECT id FROM attendance WHERE student_name = ? AND date(check_in_time) = date('now','localtime') ORDER BY check_in_time DESC LIMIT 1",
-		req.StudentName,
+		"SELECT id FROM attendance WHERE student_id = ? AND date(check_in_time) = date('now','localtime') ORDER BY check_in_time DESC LIMIT 1",
+		req.StudentID,
 	).Scan(&attendanceID)
 
 	database.InsertAudit(a.DB, models.CheckinAudit{
