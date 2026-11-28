@@ -36,6 +36,18 @@
     - backup-restore roundtrip examples/not-sql.sql => ERROR 1 error: fixture source part:
     - backup-restore roundtrip examples/no-such-file.sql => ERROR 1 error: read fixture:
     - backup-restore => ERROR 2 usage: backup-restore
+- id: fixture-insert-only
+  status: verified
+  critical: true
+  effort: 2
+  intent: A fixture can only add rows to the temporary databases; a statement that could open, attach or write another database file, or load native code, is refused before anything runs, wherever it hides in the file.
+  acceptance:
+    - backup-restore roundtrip checks/hostile/attach.sql => ERROR 1 error: fixture source part: statement 1 is not an INSERT (ATTACH)
+    - backup-restore roundtrip checks/hostile/vacuum-into.sql => ERROR 1 error: fixture source part: statement 1 is not an INSERT (VACUUM)
+    - backup-restore roundtrip checks/hostile/smuggled.sql => ERROR 1 error: fixture source part: statement 2 is not an INSERT (ATTACH)
+    - backup-restore roundtrip checks/hostile/commented.sql => ERROR 1 error: fixture source part: statement 1 is not an INSERT (ATTACH)
+    - backup-restore roundtrip checks/hostile/target-attach.sql => ERROR 1 error: fixture target part: statement 1 is not an INSERT (ATTACH)
+    - backup-restore roundtrip checks/hostile/load-extension.sql => ERROR 1 error: fixture source part: SQL logic error: not authorized
 - id: restore-keeps-empty-text
   status: tbd
   critical: false

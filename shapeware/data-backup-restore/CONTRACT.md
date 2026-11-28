@@ -31,14 +31,16 @@ Behaviour of ClassGo's database backup export (`backup.Run`) and restore (`backu
   3. makes a second database the same way, the target, and runs the fixture's target part on it;
   4. restores the backup into the target with `backup.Restore`;
   5. prints the lines under "Output rules" and exits 0, whatever came back.
-- **`backup-restore gotest PKG NAME`** runs ClassGo's own go test `NAME` in package `PKG` of the implementation and prints exactly `PASS NAME` with exit 0, or `FAIL NAME` with exit 1 (shapeware spec §6). `PKG` is `.` or `./` and a clean relative path; `NAME` starts with `Test`. Anything else prints `FAIL NAME` with exit 1.
+- **`backup-restore gotest PKG NAME`** runs ClassGo's own go test `NAME` in package `PKG` of the implementation and prints exactly `PASS NAME` with exit 0, or `FAIL NAME` with exit 1 (shapeware spec §6). `PKG` is `.` or `./` and a clean relative path (no empty, `.` or `..` segment, no `...` pattern, no trailing `/`); `NAME` is `Test` followed by one or more letters, digits or `_`, so it is never a pattern. It runs `go test -count=1 -v -run '^NAME$' PKG` and prints `PASS NAME` only when that run exits 0 and its log holds exactly one top-level result line, `--- PASS: NAME`. Anything else prints `FAIL NAME` with exit 1: boundary pair, `TestBackup.*` is refused, `TestBackupWipeRestore_CompareRowCountsAndContents` passes (B-08; the refusals are exercised by `checks/selftest.bsh`, because a `gotest` assertion may only expect `PASS`).
 - A command line that names neither form prints `usage: backup-restore roundtrip FIXTURE | gotest PKG NAME` on standard error with exit 2 (B-07).
 
 ## Input: the fixture file
 
-- A fixture is a UTF-8 text file of SQLite statements, separated by `;`. Lines starting with `--` are SQL comments.
+- A fixture is a UTF-8 text file of SQLite statements, separated by `;`. A `;` inside a quoted string or identifier (`'...'`, `"..."`, `` `...` ``, `[...]`) does not separate. Comments (`--` to the end of the line, `/* ... */`) are dropped before anything else is read.
+- **Only INSERT statements.** Every statement of a part must start with the keyword `INSERT` (any case; `INSERT OR IGNORE` and the like included). The harness checks every statement of both parts before it makes a database or runs anything, and refuses the fixture at the first statement that does not, source part first: `error: fixture source part: statement N is not an INSERT (WORD)`, where N counts that part's statements from 1 and WORD is the statement's first word, upper-cased. So a fixture can never `ATTACH` or `DETACH` a database, `VACUUM INTO` a file, run a `PRAGMA`, or create anything. Boundary pair: `INSERT INTO rooms ...` runs (B-01); `/* INSERT */ ATTACH ...` is refused, because the comment is dropped first (B-14). An unterminated quote or block comment is refused as `error: fixture source part: unterminated ...`.
+- The statements run one at a time on a connection that may attach no database at all (SQLite's attached-database limit is set to 0 and read back), a second guard behind the INSERT rule. SQLite's `load_extension()` is off, so an INSERT that calls it fails with SQLite's `not authorized` (B-16).
 - A line that is exactly `-- @target` (no other text, no leading space) splits the file: the statements before it are the **source part**, run on the source database before the backup; the statements after it are the **target part**, run on the target database before the restore. A file without that line has an empty target part, so the target is empty. Boundary pair: `-- @target` splits (`examples/target-not-empty.sql`); `-- @target rows` is an ordinary comment.
-- Each part runs as one batch. An empty part (only comments or white space) runs nothing.
+- An empty part (only comments or white space) runs nothing.
 - The fixtures of this folder, all synthetic:
 
 | File | Source part | Target part | Used by |
@@ -47,6 +49,7 @@ Behaviour of ClassGo's database backup export (`backup.Run`) and restore (`backu
 | `examples/empty-not-null.sql` | the same kinds of rows; one of each has `''` in a TEXT NOT NULL column (`profile_status`, `email`, `student_id`) | none | B-02 |
 | `examples/target-not-empty.sql` | 2 rooms, 1 parent | 1 other parent | B-03 |
 | `examples/not-sql.sql` | a statement that is not SQL | none | B-04 |
+| `checks/hostile/*.sql` | hostile fixtures, each refused: `attach.sql`, `vacuum-into.sql`, `smuggled.sql` (an ATTACH after an INSERT whose strings hold `;`), `commented.sql`, `target-attach.sql` (in the target part), `load-extension.sql` | | B-11 to B-16 |
 
 ## Output rules
 
@@ -59,7 +62,7 @@ Behaviour of ClassGo's database backup export (`backup.Run`) and restore (`backu
 5. For each `filled` table, in table order, then key order: `missing TABLE KEY` for a source row that is not in the target after the restore, and `changed TABLE KEY` for one that is there with other values. KEY is the row's primary key values joined by `|` (a table without a primary key is keyed by all its values). Rows of `skipped` tables are not compared.
 6. `result: complete` when there is no `missing` and no `changed` line, else `result: lossy (M missing, C changed)`.
 
-Errors: a fixture that cannot be read prints `error: read fixture: <reason>`; a source or target part that fails prints `error: fixture source part: <SQLite error>` or `error: fixture target part: <SQLite error>`. Each exits 1, and nothing else is printed (B-04, B-05).
+Errors: a fixture that cannot be read prints `error: read fixture: <reason>`; a source or target part that is refused or fails prints `error: fixture source part: <reason>` or `error: fixture target part: <reason>`, the reason being the INSERT rule's or SQLite's error. Each exits 1, and nothing else is printed (B-04, B-05, B-11 to B-16).
 
 ## Open questions (for the owner)
 
@@ -126,10 +129,10 @@ result: complete
 exit: 0
 
 ### B-04
-A fixture part that is not SQL is refused.
+A fixture part that is not SQL is refused: its first word is not INSERT.
 ```console
 $ backup-restore roundtrip examples/not-sql.sql
-error: fixture source part: SQL logic error: near "this": syntax error (1)
+error: fixture source part: statement 1 is not an INSERT (THIS)
 ```
 exit: 1
 
@@ -180,3 +183,51 @@ $ backup-restore gotest ./internal/backup TestBackupRestore_SkipsNonEmptyTablesA
 PASS TestBackupRestore_SkipsNonEmptyTablesAndPicksLatest
 ```
 exit: 0
+
+### B-11
+An ATTACH is refused before anything runs.
+```console
+$ backup-restore roundtrip checks/hostile/attach.sql
+error: fixture source part: statement 1 is not an INSERT (ATTACH)
+```
+exit: 1
+
+### B-12
+A VACUUM INTO, which would write a database file, is refused.
+```console
+$ backup-restore roundtrip checks/hostile/vacuum-into.sql
+error: fixture source part: statement 1 is not an INSERT (VACUUM)
+```
+exit: 1
+
+### B-13
+An ATTACH after an INSERT on the same line is found: the `;` inside the INSERT's strings do not split it.
+```console
+$ backup-restore roundtrip checks/hostile/smuggled.sql
+error: fixture source part: statement 2 is not an INSERT (ATTACH)
+```
+exit: 1
+
+### B-14
+An ATTACH behind a block comment that names INSERT is refused: comments are dropped first.
+```console
+$ backup-restore roundtrip checks/hostile/commented.sql
+error: fixture source part: statement 1 is not an INSERT (ATTACH)
+```
+exit: 1
+
+### B-15
+The target part is held to the same rule.
+```console
+$ backup-restore roundtrip checks/hostile/target-attach.sql
+error: fixture target part: statement 1 is not an INSERT (ATTACH)
+```
+exit: 1
+
+### B-16
+An INSERT that calls `load_extension()` fails: SQLite refuses it.
+```console
+$ backup-restore roundtrip checks/hostile/load-extension.sql
+error: fixture source part: SQL logic error: not authorized (1)
+```
+exit: 1

@@ -18,6 +18,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/csv"
 	"errors"
@@ -31,6 +32,9 @@ import (
 
 	"classgo/internal/backup"
 	"classgo/internal/database"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // targetMarker is the fixture line that starts the target part.
@@ -49,10 +53,14 @@ func run(args []string, out io.Writer) int {
 	if len(args) != 2 || args[0] != "roundtrip" {
 		return usage()
 	}
-	if err := roundtrip(args[1], out); err != nil {
+	// The report is held back until the round trip has finished, so an
+	// error is the only line a failed run prints.
+	var report bytes.Buffer
+	if err := roundtrip(args[1], &report); err != nil {
 		fmt.Fprintf(out, "error: %v\n", err)
 		return 1
 	}
+	_, _ = out.Write(report.Bytes())
 	return 0
 }
 
@@ -68,6 +76,131 @@ func splitFixture(text string) (source, target string) {
 		cur.WriteString(line)
 	}
 	return src.String(), tgt.String()
+}
+
+// checkFixture splits one fixture part into statements and refuses it
+// unless every statement is an INSERT. A fixture may only add rows to the
+// tables ClassGo's schema already has, so it can never open, attach or
+// write another database file (ATTACH, VACUUM INTO, PRAGMA and the rest are
+// refused before anything runs).
+func checkFixture(text string) ([]string, error) {
+	stmts, err := splitStatements(text)
+	if err != nil {
+		return nil, err
+	}
+	for i, st := range stmts {
+		if kw := firstKeyword(st); kw != "INSERT" {
+			return nil, fmt.Errorf("statement %d is not an INSERT (%s)", i+1, kw)
+		}
+	}
+	return stmts, nil
+}
+
+// runFixture runs checked statements on db one at a time, on a connection
+// that may attach no database at all (SQLITE_LIMIT_ATTACHED 0), as a second
+// line of defence; SQLite's load_extension() is off on every connection.
+func runFixture(db *sql.DB, stmts []string) error {
+	if len(stmts) == 0 {
+		return nil
+	}
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := sqlite.Limit(conn, sqlite3.SQLITE_LIMIT_ATTACHED, 0); err != nil {
+		return fmt.Errorf("limit attached databases: %w", err)
+	}
+	if n, err := sqlite.Limit(conn, sqlite3.SQLITE_LIMIT_ATTACHED, -1); err != nil || n != 0 {
+		return fmt.Errorf("limit attached databases: still %d (%v)", n, err)
+	}
+	for _, st := range stmts {
+		if _, err := conn.ExecContext(ctx, st); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// splitStatements cuts SQL text at each ";" that is outside a quoted string
+// or identifier ('...', "...", `...`, [...]) and outside a comment (-- to
+// the end of the line, /* ... */). Comments are dropped; empty statements
+// are left out. Unterminated quotes or comments are an error.
+func splitStatements(text string) ([]string, error) {
+	var out []string
+	var cur strings.Builder
+	flush := func() {
+		if st := strings.TrimSpace(cur.String()); st != "" {
+			out = append(out, st)
+		}
+		cur.Reset()
+	}
+	r := []rune(text)
+	for i := 0; i < len(r); i++ {
+		c := r[i]
+		switch {
+		case c == '-' && i+1 < len(r) && r[i+1] == '-':
+			for i < len(r) && r[i] != '\n' {
+				i++
+			}
+			cur.WriteRune(' ')
+		case c == '/' && i+1 < len(r) && r[i+1] == '*':
+			j := i + 2
+			for j+1 < len(r) && !(r[j] == '*' && r[j+1] == '/') {
+				j++
+			}
+			if j+1 >= len(r) {
+				return nil, errors.New("unterminated /* comment")
+			}
+			i = j + 1
+			cur.WriteRune(' ')
+		case c == '\'' || c == '"' || c == '`' || c == '[':
+			closer := c
+			if c == '[' {
+				closer = ']'
+			}
+			cur.WriteRune(c)
+			j := i + 1
+			for ; j < len(r); j++ {
+				cur.WriteRune(r[j])
+				if r[j] == closer {
+					// A doubled quote inside a string is one quote.
+					if closer != ']' && j+1 < len(r) && r[j+1] == closer {
+						j++
+						cur.WriteRune(r[j])
+						continue
+					}
+					break
+				}
+			}
+			if j >= len(r) {
+				return nil, fmt.Errorf("unterminated %c", c)
+			}
+			i = j
+		case c == ';':
+			flush()
+		default:
+			cur.WriteRune(c)
+		}
+	}
+	flush()
+	return out, nil
+}
+
+// firstKeyword is the run of letters, digits and underscores the statement
+// starts with, upper-cased; "" when it starts with anything else.
+func firstKeyword(st string) string {
+	n := 0
+	for n < len(st) {
+		b := st[n]
+		if b == '_' || b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' || b >= '0' && b <= '9' {
+			n++
+			continue
+		}
+		break
+	}
+	return strings.ToUpper(st[:n])
 }
 
 func openMigrated(path string) (*sql.DB, error) {
@@ -88,6 +221,15 @@ func roundtrip(fixture string, out io.Writer) error {
 		return fmt.Errorf("read fixture: %w", err)
 	}
 	srcSQL, tgtSQL := splitFixture(string(raw))
+	// Both parts are checked before anything is made or run.
+	srcStmts, err := checkFixture(srcSQL)
+	if err != nil {
+		return fmt.Errorf("fixture source part: %w", err)
+	}
+	tgtStmts, err := checkFixture(tgtSQL)
+	if err != nil {
+		return fmt.Errorf("fixture target part: %w", err)
+	}
 
 	tmp, err := os.MkdirTemp("", "backup-harness-")
 	if err != nil {
@@ -106,10 +248,8 @@ func roundtrip(fixture string, out io.Writer) error {
 		return fmt.Errorf("source database: %w", err)
 	}
 	defer src.Close()
-	if strings.TrimSpace(srcSQL) != "" {
-		if _, err := src.Exec(srcSQL); err != nil {
-			return fmt.Errorf("fixture source part: %w", err)
-		}
+	if err := runFixture(src, srcStmts); err != nil {
+		return fmt.Errorf("fixture source part: %w", err)
 	}
 
 	backupDir := filepath.Join(tmp, "backups")
@@ -128,10 +268,8 @@ func roundtrip(fixture string, out io.Writer) error {
 		return fmt.Errorf("target database: %w", err)
 	}
 	defer dst.Close()
-	if strings.TrimSpace(tgtSQL) != "" {
-		if _, err := dst.Exec(tgtSQL); err != nil {
-			return fmt.Errorf("fixture target part: %w", err)
-		}
+	if err := runFixture(dst, tgtStmts); err != nil {
+		return fmt.Errorf("fixture target part: %w", err)
 	}
 
 	tables, err := userTables(src)
