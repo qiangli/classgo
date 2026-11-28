@@ -635,36 +635,38 @@ func TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered(t *testing.T) {
 		assertLegacyItemsCarried(t, db, "after two boots")
 	})
 
-	// Review point 1: a task_items that lacks the marker columns (a drifted
-	// install) must not stop the start; recovery logs one line and skips.
-	t.Run("TaskItemsWithoutMarkerColumns", func(t *testing.T) {
-		db := openLegacyTrackerDB(t,
-			`CREATE TABLE task_items (
-				id INTEGER PRIMARY KEY AUTOINCREMENT, scope INTEGER NOT NULL DEFAULT 1, schedule_id TEXT, student_id TEXT,
-				type TEXT NOT NULL DEFAULT 'task', name TEXT NOT NULL, notes TEXT, start_date TEXT, end_date TEXT,
-				priority TEXT NOT NULL DEFAULT 'medium', recurrence TEXT NOT NULL DEFAULT 'daily', category TEXT, criteria TEXT,
-				group_id TEXT, group_order INTEGER, created_by TEXT NOT NULL DEFAULT 'admin', owner_type TEXT NOT NULL DEFAULT 'admin',
-				completed INTEGER NOT NULL DEFAULT 0, completed_at TEXT, completed_by TEXT, active INTEGER NOT NULL DEFAULT 1,
-				deleted INTEGER NOT NULL DEFAULT 0, deleted_at DATETIME, deleted_by TEXT,
-				created_at DATETIME DEFAULT (datetime('now','localtime')), updated_at DATETIME DEFAULT (datetime('now','localtime')))`,
-			`INSERT INTO task_items (id, name) VALUES (1, 'Item Made Since')`,
-		)
-		var logs []string
+	// Review point 1 (and re-review P1): a task_items that lacks the marker
+	// columns (a drifted install) gets them from MigrateDB before either copy
+	// step runs, so no start stops. Empty, the first-start copy takes the
+	// legacy items; with a row made since, the recovery does.
+	t.Run("EmptyTaskItemsWithoutMarkerColumns", func(t *testing.T) {
+		db := openLegacyTrackerDB(t, driftedTaskItemsDDL)
 		for run := 1; run <= 2; run++ {
-			logged := captureLog(t, func() {
-				if err := database.MigrateDB(db); err != nil {
-					t.Fatalf("boot %d MigrateDB on a task_items without legacy columns: %v", run, err)
-				}
-			})
-			for _, line := range strings.Split(logged, "\n") {
-				if strings.Contains(line, "recovery skipped") {
-					logs = append(logs, line)
-				}
+			if err := database.MigrateDB(db); err != nil {
+				t.Fatalf("boot %d MigrateDB on an empty task_items without legacy columns: %v", run, err)
+			}
+			database.SeedSampleData(db)
+			assertLegacyItemsCarried(t, db, fmt.Sprintf("after boot %d", run))
+		}
+	})
+
+	t.Run("NonEmptyTaskItemsWithoutMarkerColumns", func(t *testing.T) {
+		db := openLegacyTrackerDB(t, driftedTaskItemsDDL, `INSERT INTO task_items (id, name) VALUES (1, 'Item Made Since')`)
+		first, second := bootTwice(t, db)
+		for _, col := range []string{"legacy_table", "legacy_id"} {
+			if !columnExists(t, db, "task_items", col) {
+				t.Errorf("task_items.%s was not added", col)
 			}
 		}
-		want := "Legacy tracker item recovery skipped: task_items has no legacy_table/legacy_id column"
-		if len(logs) != 2 || logs[0] != want {
-			t.Errorf("skip log = %q, want one %q per start", logs, want)
+		want := []string{
+			"student_tracker_items #1 -> #3 scope 3 student S001 type todo name Legacy Adhoc Homework",
+			"tracker_items #1 -> #2 scope 1 student - type todo name Legacy Global Check",
+		}
+		if got := legacyTaskItemRows(t, db); joined(got) != joined(want) {
+			t.Errorf("legacy task_items =\n%s\nwant\n%s", joined(got), joined(want))
+		}
+		if w := []string{"Recovered 2 legacy tracker item(s) into task_items"}; joined(first) != joined(w) || len(second) != 0 {
+			t.Errorf("logs = %q then %q, want %q then none", first, second, w)
 		}
 	})
 
@@ -739,31 +741,43 @@ func TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered(t *testing.T) {
 		}
 	})
 
-	// The safety of point 5: with legacy per-student items and no student at
-	// all yet (as during --rebuild-db, before the spreadsheet import), the
-	// step waits instead of skipping every per-student item for good.
-	t.Run("DeferredWhileStudentsEmpty", func(t *testing.T) {
+	// Re-review P2: with legacy per-student items and no student at all yet
+	// (as during --rebuild-db, before the spreadsheet import), the global
+	// items are recovered now and only the per-student items wait; a later
+	// start, once students is filled, recovers them and writes their markers.
+	t.Run("StudentItemsDeferredWhileStudentsEmpty", func(t *testing.T) {
 		db := buggyUpgradedDB(t, `DELETE FROM students`)
 		logged := captureLog(t, func() {
 			if err := database.MigrateDB(db); err != nil {
 				t.Fatalf("MigrateDB: %v", err)
 			}
 		})
-		if !strings.Contains(logged, "Legacy tracker item recovery deferred") || strings.Contains(logged, "Recovered ") {
-			t.Errorf("log with no students = %q, want the deferral line and no recovery", logged)
+		if !strings.Contains(logged, "Legacy student tracker item recovery deferred") || !strings.Contains(logged, "Recovered 2 legacy tracker item(s) into task_items") {
+			t.Errorf("log with no students = %q, want the deferral line and 2 recovered", logged)
 		}
-		if got := legacyTaskItemRows(t, db); len(got) != 0 {
-			t.Errorf("recovered with no students: %q", got)
+		if got, want := legacyTaskItemRows(t, db), wantRecoveredItems[1:]; joined(got) != joined(want) {
+			t.Errorf("legacy task_items with no students =\n%s\nwant\n%s", joined(got), joined(want))
 		}
 		if _, err := db.Exec(`INSERT INTO students (id, first_name, last_name, grade, active) VALUES ('S001', 'Student', 'One', '10', 1)`); err != nil {
 			t.Fatalf("insert student: %v", err)
 		}
-		first, _ := bootTwice(t, db)
+		first, second := bootTwice(t, db)
 		if got := legacyTaskItemRows(t, db); joined(got) != joined(wantRecoveredItems) {
 			t.Errorf("legacy task_items after the students arrive =\n%s\nwant\n%s", joined(got), joined(wantRecoveredItems))
 		}
-		if want := []string{"Recovered 3 legacy tracker item(s) into task_items"}; joined(first) != joined(want) {
-			t.Errorf("log after the students arrive = %q, want %q", first, want)
+		if want := []string{"Recovered 1 legacy tracker item(s) into task_items"}; joined(first) != joined(want) || len(second) != 0 {
+			t.Errorf("logs after the students arrive = %q then %q, want %q then none", first, second, want)
 		}
 	})
 }
+
+// driftedTaskItemsDDL is a task_items of the current schema without the
+// legacy marker columns (legacy_table, legacy_id).
+const driftedTaskItemsDDL = `CREATE TABLE task_items (
+	id INTEGER PRIMARY KEY AUTOINCREMENT, scope INTEGER NOT NULL DEFAULT 1, schedule_id TEXT, student_id TEXT,
+	type TEXT NOT NULL DEFAULT 'task', name TEXT NOT NULL, notes TEXT, start_date TEXT, end_date TEXT,
+	priority TEXT NOT NULL DEFAULT 'medium', recurrence TEXT NOT NULL DEFAULT 'daily', category TEXT, criteria TEXT,
+	group_id TEXT, group_order INTEGER, created_by TEXT NOT NULL DEFAULT 'admin', owner_type TEXT NOT NULL DEFAULT 'admin',
+	completed INTEGER NOT NULL DEFAULT 0, completed_at TEXT, completed_by TEXT, active INTEGER NOT NULL DEFAULT 1,
+	deleted INTEGER NOT NULL DEFAULT 0, deleted_at DATETIME, deleted_by TEXT,
+	created_at DATETIME DEFAULT (datetime('now','localtime')), updated_at DATETIME DEFAULT (datetime('now','localtime')))`

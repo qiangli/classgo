@@ -647,6 +647,10 @@ func addMissingColumns(db *sql.DB) {
 		"ALTER TABLE schedules ADD COLUMN deleted_by TEXT",
 		"ALTER TABLE task_items ADD COLUMN deleted_at DATETIME",
 		"ALTER TABLE task_items ADD COLUMN deleted_by TEXT",
+		// Legacy marker of rows copied from tracker_items/student_tracker_items;
+		// migrateToTaskItems and recoverLegacyTaskItems rely on it.
+		"ALTER TABLE task_items ADD COLUMN legacy_table TEXT",
+		"ALTER TABLE task_items ADD COLUMN legacy_id INTEGER",
 		// Attendance student_id
 		"ALTER TABLE attendance ADD COLUMN student_id TEXT NOT NULL DEFAULT ''",
 		// User preferences: add user_type for uniqueness across user types
@@ -794,22 +798,25 @@ func legacyStudentItemsCopy(where string) string {
 // recoverLegacyTaskItems recovers the legacy tracker items (tracker_items,
 // student_tracker_items) of an install that a build before the copy fix
 // upgraded: SeedSampleData filled task_items first, so migrateToTaskItems
-// never ran there and never will. It runs only on that signature: the legacy
-// tables have rows and no task_items row carries a legacy marker (legacy_table
-// or legacy_id not NULL). Once it has run, the recovered rows carry markers, so
-// it never runs again: a recovered item that is later deleted stays deleted,
-// and a later start costs a few EXISTS checks. When it runs it appends every
-// legacy item, mapped as migrateToTaskItems maps it, with its legacy active
-// and deleted state, except a per-student item whose student is not in
-// students (it stays in its legacy table; the count is logged). It copies no
+// never ran there and never will. It works per legacy table: a table is
+// recovered only when it has rows and no task_items row carries its marker
+// (legacy_table = that table's name), the signature of that install. A
+// task_items row with only half a marker (legacy_id set, legacy_table NULL)
+// cannot be attributed to a table, so it keeps both tables closed. Once a
+// table is recovered its rows carry markers, so it is never recovered again:
+// a recovered item that is later deleted stays deleted, and a later start
+// costs a few EXISTS checks. Recovered items are mapped as migrateToTaskItems
+// maps them, with their legacy active and deleted state, except a per-student
+// item whose student is not in students (it stays in its legacy table; the
+// count is logged). While students has no row yet (for example during
+// --rebuild-db, before the spreadsheet import) only the per-student items
+// wait for a later start; the global items are recovered now. It copies no
 // response and relinks none, because on such an install a response's item_id
 // may name a legacy item or a task item made since, and it changes no
 // existing task_items row. It runs in one transaction, returns any error of
-// the copy, and logs how many items it recovered. It never stops a start for a
-// missing marker column: it logs one line and skips. If there are legacy
-// per-student items but students has no row yet (for example during
-// --rebuild-db, before the spreadsheet import), it logs one line and waits for
-// a later start, so that those items are not skipped for good.
+// the copy, and logs how many items it recovered. addMissingColumns adds the
+// marker columns; if they are missing all the same, it logs one line and
+// skips instead of stopping the start.
 func recoverLegacyTaskItems(db *sql.DB) error {
 	var hasLegacy bool
 	if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM tracker_items) OR EXISTS (SELECT 1 FROM student_tracker_items)`).Scan(&hasLegacy); err != nil {
@@ -825,20 +832,22 @@ func recoverLegacyTaskItems(db *sql.DB) error {
 		return nil
 	}
 
-	var marked bool
-	if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM task_items WHERE legacy_table IS NOT NULL OR legacy_id IS NOT NULL)`).Scan(&marked); err != nil {
+	var globalOpen, studentOpen, hasStudents, unattributed bool
+	if err := db.QueryRow(`SELECT
+		EXISTS (SELECT 1 FROM tracker_items) AND NOT EXISTS (SELECT 1 FROM task_items WHERE legacy_table = 'tracker_items'),
+		EXISTS (SELECT 1 FROM student_tracker_items) AND NOT EXISTS (SELECT 1 FROM task_items WHERE legacy_table = 'student_tracker_items'),
+		EXISTS (SELECT 1 FROM students),
+		EXISTS (SELECT 1 FROM task_items WHERE legacy_table IS NULL AND legacy_id IS NOT NULL)`).Scan(&globalOpen, &studentOpen, &hasStudents, &unattributed); err != nil {
 		return fmt.Errorf("recover legacy task_items: %w", err)
 	}
-	if marked {
-		return nil // the copy step or an earlier recovery already ran
+	if unattributed {
+		return nil // half a marker: the copy step or a recovery ran here
 	}
-
-	var hasStudentItems, hasStudents bool
-	if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM student_tracker_items), EXISTS (SELECT 1 FROM students)`).Scan(&hasStudentItems, &hasStudents); err != nil {
-		return fmt.Errorf("recover legacy task_items: %w", err)
+	if studentOpen && !hasStudents {
+		log.Printf("Legacy student tracker item recovery deferred: students is empty, so the per-student items cannot be checked yet")
+		studentOpen = false
 	}
-	if hasStudentItems && !hasStudents {
-		log.Printf("Legacy tracker item recovery deferred: students is empty, so the per-student items cannot be checked yet")
+	if !globalOpen && !studentOpen {
 		return nil
 	}
 
@@ -849,11 +858,15 @@ func recoverLegacyTaskItems(db *sql.DB) error {
 	defer tx.Rollback()
 
 	const studentKnown = `WHERE EXISTS (SELECT 1 FROM students s WHERE s.id = student_tracker_items.student_id)`
+	var stmts []string
+	if globalOpen {
+		stmts = append(stmts, legacyGlobalItemsCopy(""))
+	}
+	if studentOpen {
+		stmts = append(stmts, legacyStudentItemsCopy(studentKnown))
+	}
 	var recovered int64
-	for _, stmt := range []string{
-		legacyGlobalItemsCopy(""),
-		legacyStudentItemsCopy(studentKnown),
-	} {
+	for _, stmt := range stmts {
 		res, err := tx.Exec(stmt)
 		if err != nil {
 			return fmt.Errorf("recover legacy task_items: %w", err)
@@ -865,8 +878,10 @@ func recoverLegacyTaskItems(db *sql.DB) error {
 		recovered += n
 	}
 	var skipped int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM student_tracker_items WHERE NOT EXISTS (SELECT 1 FROM students s WHERE s.id = student_tracker_items.student_id)`).Scan(&skipped); err != nil {
-		return fmt.Errorf("recover legacy task_items: %w", err)
+	if studentOpen {
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM student_tracker_items WHERE NOT EXISTS (SELECT 1 FROM students s WHERE s.id = student_tracker_items.student_id)`).Scan(&skipped); err != nil {
+			return fmt.Errorf("recover legacy task_items: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("recover legacy task_items: %w", err)
