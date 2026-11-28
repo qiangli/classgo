@@ -5,7 +5,7 @@ compatibility: bashy (pure-Go Bash 5.3 + Bash#), Git and Go with ClassGo's modul
 metadata:
   type: shapeware
   shapeware: "0.1"
-  version: "0.1.0"
+  version: "0.1.1"
   implementation: "https://github.com/qiangli/classgo.git"
   reference-commit: "1dd60641b46b27c3f2defeb2208873aee65da0b0"
   candidate-files: "internal/backup/*.go"
@@ -66,12 +66,13 @@ The harness (`harness/main.go`, `package main`) is part of this folder, not of C
 
 ## Known issues
 
-- KI-1 [open] feature:restore-into-empty restore silently drops every row that has the empty text `''` in a `TEXT NOT NULL DEFAULT ''` column (a student whose `profile_status` is the default, a user with no email, an attendance row with no `student_id`): it returns no error, counts the table as restored and logs the rows it tried, not the rows that arrived (`examples/empty-not-null.sql`: 6 rows exported, 3 restored, `result: lossy (3 missing, 0 changed)`; B-02, B-09) -> report it; after a restore, compare the row counts of `students`, `users` and `attendance` with the backup's CSV files, and keep the backup ZIP
+- KI-1 [fixed] feature:restore-into-empty restore silently dropped every row that had the empty text `''` in a `TEXT NOT NULL DEFAULT ''` column (a student whose `profile_status` is the default, a user with no email, an attendance row with no `student_id`): it returned no error, counted the table as restored and logged the rows it tried, not the rows that arrived (`examples/empty-not-null.sql`: 6 rows exported, 3 restored, `result: lossy (3 missing, 0 changed)`; B-02, B-09) -> none with a fixed build: restore keeps `''` in a NOT NULL column and logs the rows that arrived (B-02 now `result: complete`); a backup ZIP made before the fix restores in full with it, so keep such ZIPs and restore them with the fixed build
   retry: 1
-  cause: proven (restore maps every empty CSV field to NULL and inserts with INSERT OR IGNORE, so SQLite skips each row whose NOT NULL column gets NULL without an error; run 2026-11-28 on the synthetic fixtures)
+  cause: proven (restore mapped every empty CSV field to NULL and inserted with INSERT OR IGNORE, so SQLite skipped each row whose NOT NULL column got NULL without an error; run 2026-11-28 on the synthetic fixtures; the fix maps an empty field to NULL only for a nullable column, read from PRAGMA table_info)
   forbidden: editing the backup ZIP or the database by hand to make the counts match; restoring into a target whose tables are not empty
   expires: 2027-02-28
   todo: 5aececfa7bf5
+  fixed-by: restore-keeps-empty-text
 
 ## Venue
 

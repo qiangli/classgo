@@ -20,8 +20,9 @@ Behaviour of ClassGo's database backup export (`backup.Run`) and restore (`backu
 2. **Restore uses the latest backup.** It reads the `backup-*.zip` whose name sorts last in the backup folder. A missing or empty backup folder is not an error: nothing is restored (B-10).
 3. **Restore fills empty tables only.** A table that holds at least one row in the target is left as it is, whatever the backup holds for it (B-03, B-10). Boundary pair: `parents` with one row in the target is skipped; `rooms` with none is filled.
 4. **A restored row comes back unchanged when every text value in it is non-empty.** Into an empty table, every such row returns with the same values (B-01, B-08).
-5. **Today a row with an empty TEXT NOT NULL column does not come back, and nothing says so.** Restore turns every empty field into NULL before it inserts, and inserts with `INSERT OR IGNORE`; a NULL in a `NOT NULL` column makes SQLite skip the row without an error. Restore returns no error, counts the table as restored, and logs the number of rows it *tried*. Boundary pair: student `S002` with `profile_status` `''` is lost; student `S001` with `complete` returns (B-02, B-09). This is known issue KI-1; the correct behaviour is the tbd feature `restore-keeps-empty-text`.
-6. **The restored-table count** is the number of tables into which restore tried to insert at least one row (B-01 to B-03): it does not show whether the rows arrived (B-02).
+5. **A row with an empty TEXT NOT NULL column comes back too, with its `''`.** Restore reads each target table's columns from its schema (`PRAGMA table_info`) and maps an empty field to NULL only for a nullable column; a `NOT NULL` column, and a primary-key column (which SQLite reports as nullable for `TEXT PRIMARY KEY`), keeps the empty text `''`. So into an empty table every exported row returns, but not always unchanged: an empty text in a nullable column comes back as NULL (rule 1; the owner's default, still an open question). Boundary pairs: student `S002` with `profile_status` `''` returns with `''`, as does student `S001` with `complete` (B-02, B-09); a student whose `id` is `''` returns with the key `''`, not NULL (B-17). This was known issue KI-1, fixed by the feature `restore-keeps-empty-text`.
+6. **The restored-table count** is the number of tables into which at least one row arrived, and the logged row count of a table is the number of its rows in the target after the restore, so both report the rows that arrived, not the rows tried. The table was empty before, so that count is exactly the restored rows (B-01 to B-03).
+7. **A row that fails rolls back its table.** When inserting a row returns an error (for example a datatype mismatch on an `INTEGER PRIMARY KEY`), restore rolls back that table's transaction, so nothing of the table is committed, goes on with the other tables, and returns an error that names the table (`restore classgo.TABLE: row N: ...`). It never commits part of a table silently (B-18).
 
 ## Commands
 
@@ -57,7 +58,7 @@ Behaviour of ClassGo's database backup export (`backup.Run`) and restore (`backu
 
 1. `backup: entries=E rows=R`: E is the number of CSV entries in the backup ZIP, R the number of data rows in them (header rows not counted).
 2. `restore: tables=N error=ERR`: N is the count `backup.Restore` returned (rule 6); ERR is `none` or the error it returned.
-3. `log: restored K rows into classgo.TABLE`, once for each such line the backup package logged during the restore, in its order. K is the number of rows restore tried to insert (rule 6).
+3. `log: restored K rows into classgo.TABLE`, once for each such line the backup package logged during the restore, in its order. K is the number of rows that arrived in that table (rule 6).
 4. `table NAME source=S target=T after=A MODE`, one line per table that holds rows in the source or in the target before the restore, sorted by name. S, T and A are the row counts of the table in the source, in the target before the restore, and in the target after it. MODE is `filled` when T is 0, else `skipped` (rule 3).
 5. For each `filled` table, in table order, then key order: `missing TABLE KEY` for a source row that is not in the target after the restore, and `changed TABLE KEY` for one that is there with other values. KEY is the row's primary key values joined by `|` (a table without a primary key is keyed by all its values). Rows of `skipped` tables are not compared.
 6. `result: complete` when there is no `missing` and no `changed` line, else `result: lossy (M missing, C changed)`.
@@ -66,10 +67,13 @@ Errors: a fixture that cannot be read prints `error: read fixture: <reason>`; a 
 
 ## Open questions (for the owner)
 
-- **An empty text in a nullable column.** A backup cannot tell NULL from `''` (rule 1). Today restore reads both as NULL, so a nullable column that held `''` comes back as NULL (a run of 2026-11-28 with a room whose `notes` was `''` printed `changed rooms R01`). Is that the intended reading, or should restore keep `''` where the column's default is `''`? No fixture of this folder has `''` in a nullable column, so `restore-keeps-empty-text` holds whichever answer is chosen.
-- **What restore reports.** Should the logged row count and the restored-table count report the rows that arrived, rather than the rows tried (rule 6)? Not decided here; the tbd feature does not pin the `log:` lines.
+- **An empty text in a nullable column.** A backup cannot tell NULL from `''` (rule 1). The fix of KI-1 keeps `''` only for a `NOT NULL` column, read from the schema; an empty field in a nullable column still comes back as NULL, as before the fix (a run of 2026-11-28 on the fixed build, with a room whose `notes` was `''` and another whose `notes` was NULL, printed `changed rooms R01`). That is the default applied, for the owner to confirm: is it the intended reading, or should restore keep `''` where a nullable column's default is `''`, or should the backup format tell NULL from `''`? No fixture of this folder has `''` in a nullable column, so `restore-keeps-empty-text` holds whichever answer is chosen.
+- **What restore reports.** Default applied with the fix, for the owner to confirm: the logged row count and the restored-table count report the rows that arrived (the table's row count after the restore), not the rows tried (rule 6). On every fixture of this folder the two are the same, so no `log:` line changed.
 
 ## Not covered
+
+- BLOB columns: no table of today's schema (`internal/database/migrate.go`) has one, so no rule says how an empty BLOB is restored.
+- A row that `INSERT OR IGNORE` skips for a constraint (a `CHECK` or `UNIQUE` violation) is still not an error; only the logged row count (rule 6) shows it. A backup of a valid database holds no such row; no fixture exercises it.
 
 - The start-up condition (restore only when `attendance` is empty) and the daily and shutdown schedules: they live in `main.go`, outside this surface's candidate files, and are described above but not asserted.
 - Backups of more than one database at once: ClassGo passes only `classgo`.
@@ -97,7 +101,7 @@ result: complete
 exit: 0
 
 ### B-02
-Pins KI-1, today's behaviour: all six rows are exported, but each row with `''` in a TEXT NOT NULL column is lost on restore, with no error, while the log claims two rows per table (rules 5, 6).
+All six rows are exported and all six come back, also each row with `''` in a TEXT NOT NULL column, unchanged; the log reports the two rows that arrived in each table (rules 5, 6; KI-1 fixed).
 ```console
 $ backup-restore roundtrip examples/empty-not-null.sql
 backup: entries=20 rows=6
@@ -105,13 +109,10 @@ restore: tables=3 error=none
 log: restored 2 rows into classgo.attendance
 log: restored 2 rows into classgo.students
 log: restored 2 rows into classgo.users
-table attendance source=2 target=0 after=1 filled
-table students source=2 target=0 after=1 filled
-table users source=2 target=0 after=1 filled
-missing attendance 2
-missing students S002
-missing users u2
-result: lossy (3 missing, 0 changed)
+table attendance source=2 target=0 after=2 filled
+table students source=2 target=0 after=2 filled
+table users source=2 target=0 after=2 filled
+result: complete
 ```
 exit: 0
 
@@ -169,10 +170,10 @@ PASS TestBackupWipeRestore_CompareRowCountsAndContents
 exit: 0
 
 ### B-09
-Pins KI-1, today's behaviour: ClassGo's characterization test expects the student with `profile_status` `''` and the user with `email` `''` to be lost on restore, and passes because they are (rule 5). The fix of KI-1 flips this test in the same change.
+ClassGo's own round-trip test of empty TEXT NOT NULL values: a student with `profile_status` `''`, a user with `email` `''` and an attendance row with `student_id` `''` (as on older installs) are backed up, wiped and restored, and come back row for row with their `''` (rule 5). It replaces the characterization test `TestBackupWipeRestore_EmptyNotNullColumnsPinnedBehavior`, which pinned KI-1 and was flipped by the fix.
 ```console
-$ backup-restore gotest ./internal/backup TestBackupWipeRestore_EmptyNotNullColumnsPinnedBehavior
-PASS TestBackupWipeRestore_EmptyNotNullColumnsPinnedBehavior
+$ backup-restore gotest ./internal/backup TestBackupWipeRestore_EmptyNotNullColumnsRoundTrip
+PASS TestBackupWipeRestore_EmptyNotNullColumnsRoundTrip
 ```
 exit: 0
 
@@ -231,3 +232,19 @@ $ backup-restore roundtrip checks/hostile/load-extension.sql
 error: fixture source part: SQL logic error: not authorized (1)
 ```
 exit: 1
+
+### B-17
+ClassGo's own test of an empty text primary key: a student whose `id` is `''` and a user whose `username` is `''` come back with the key `''`, not NULL, into a fresh database (rule 5).
+```console
+$ backup-restore gotest ./internal/backup TestBackupRestore_EmptyTextPrimaryKeyKeepsIdentity
+PASS TestBackupRestore_EmptyTextPrimaryKeyKeepsIdentity
+```
+exit: 0
+
+### B-18
+ClassGo's own test of a failing row: a backup whose `attendance` CSV has a row that cannot be inserted restores nothing of `attendance`, still restores `rooms`, and returns an error naming `classgo.attendance` (rule 7).
+```console
+$ backup-restore gotest ./internal/backup TestBackupRestore_RowErrorRollsBackTable
+PASS TestBackupRestore_RowErrorRollsBackTable
+```
+exit: 0
