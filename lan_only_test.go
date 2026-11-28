@@ -400,3 +400,72 @@ func TestTrackerItemDeleteIsLANOnly(t *testing.T) {
 		t.Errorf("cloud admin page for a superadmin session: status %d, want 200 without the superadmin controls", w.Code)
 	}
 }
+
+// TestDataSaveKeepsDeletionState: an ordinary save through /api/v1/data owns
+// the record's fields, never its deletion state. Saving a deleted record of
+// any of the five types, with or without "deleted":false in the data, keeps
+// it deleted with its deleted_at and deleted_by; "deleted":true on a live
+// record does not delete it. Deletion state changes only through the
+// superadmin delete action and restore.
+func TestDataSaveKeepsDeletionState(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	do := superadminHandler(t, app)
+	admin := app.Sessions.Create("pat", "admin", "", "")
+
+	seed := []string{
+		`INSERT OR IGNORE INTO parents (id, first_name, last_name) VALUES ('P900', 'Pa', 'Rent')`,
+		`INSERT OR IGNORE INTO teachers (id, first_name, last_name) VALUES ('T900', 'Te', 'Acher')`,
+		`INSERT OR IGNORE INTO rooms (id, name) VALUES ('R900', 'Room')`,
+		`INSERT OR IGNORE INTO schedules (id, day_of_week, start_time, end_time) VALUES ('SC900', 'Monday', '10:00', '11:00')`,
+		`INSERT OR IGNORE INTO students (id, first_name, last_name) VALUES ('S900', 'Live', 'One')`,
+	}
+	for _, q := range seed {
+		if _, err := app.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct{ table, id, data string }{
+		{"students", "S001", `"first_name":"Alice","last_name":"Edited"`},
+		{"parents", "P900", `"first_name":"Pa","last_name":"Edited"`},
+		{"teachers", "T900", `"first_name":"Te","last_name":"Edited"`},
+		{"rooms", "R900", `"name":"Edited Room"`},
+		{"schedules", "SC900", `"day_of_week":"Tuesday","start_time":"10:00","end_time":"11:00"`},
+	}
+	state := func(table, id string) (int, string, string) {
+		var d int
+		var at, by string
+		if err := app.DB.QueryRow("SELECT deleted, COALESCE(deleted_at,''), COALESCE(deleted_by,'') FROM "+table+" WHERE id = ?", id).Scan(&d, &at, &by); err != nil {
+			t.Fatal(err)
+		}
+		return d, at, by
+	}
+	for _, c := range cases {
+		if _, err := app.DB.Exec("UPDATE "+c.table+" SET deleted = 1, deleted_at = '2026-01-02 03:04:05', deleted_by = 'owner' WHERE id = ?", c.id); err != nil {
+			t.Fatal(err)
+		}
+		for _, extra := range []string{"", `,"deleted":false`} {
+			body := fmt.Sprintf(`{"action":"save","type":%q,"original_id":%q,"data":{"id":%q,%s%s}}`, c.table, c.id, c.id, c.data, extra)
+			if w := do(http.MethodPost, "/api/v1/data", body, admin, false); w.Code != http.StatusOK {
+				t.Fatalf("%s save: status %d body %s", c.table, w.Code, w.Body.String())
+			}
+			if d, at, by := state(c.table, c.id); d != 1 || at != "2026-01-02 03:04:05" || by != "owner" {
+				t.Errorf("%s save%s of a deleted record: deleted=%d at=%q by=%q, want 1, the original time and owner", c.table, extra, d, at, by)
+			}
+		}
+	}
+
+	body := `{"action":"save","type":"students","original_id":"S900","data":{"id":"S900","first_name":"Live","last_name":"One","deleted":true}}`
+	if w := do(http.MethodPost, "/api/v1/data", body, admin, true); w.Code != http.StatusOK {
+		t.Fatalf("cloud save: status %d body %s", w.Code, w.Body.String())
+	}
+	if d, at, by := state("students", "S900"); d != 0 || at != "" || by != "" {
+		t.Errorf("save with deleted:true deleted a live record: deleted=%d at=%q by=%q", d, at, by)
+	}
+	var last string
+	app.DB.QueryRow("SELECT last_name FROM students WHERE id = 'S001'").Scan(&last)
+	if last != "Edited" {
+		t.Errorf("save did not update the record's fields: last_name=%q", last)
+	}
+}

@@ -567,6 +567,13 @@ func getInt(m map[string]any, key string) int {
 	return 0
 }
 
+// saveEntity writes the fields an ordinary save owns. It is an upsert that
+// never names deleted, deleted_at or deleted_by: a new record starts
+// undeleted (the column defaults) and an existing one keeps its deletion
+// state and audit fields, so saving a deleted record does not restore it.
+// Deletion state changes only through the superadmin delete action and
+// /api/v1/restore. Columns a save does not own (PIN fields, profile status)
+// are kept as well.
 func (a *App) saveEntity(entityType string, data map[string]any) error {
 	id := getString(data, "id")
 	if id == "" {
@@ -580,11 +587,9 @@ func (a *App) saveEntity(entityType string, data map[string]any) error {
 		if fn == "" || ln == "" {
 			return fmt.Errorf("first_name and last_name are required")
 		}
-		_, err := a.DB.Exec(
-			`INSERT OR REPLACE INTO students (id, first_name, last_name, grade, school, parent_id, email, phone, address, notes,
-			 dob, birthplace, years_in_us, first_language, previous_schools, courses_outside,
-			 english_name, package, major, enroll_term, graduation, active, deleted)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		return a.upsertEntity("students", []string{"id", "first_name", "last_name", "grade", "school", "parent_id", "email", "phone", "address", "notes",
+			"dob", "birthplace", "years_in_us", "first_language", "previous_schools", "courses_outside",
+			"english_name", "package", "major", "enroll_term", "graduation", "active"},
 			id, fn, ln, getString(data, "grade"), getString(data, "school"),
 			getString(data, "parent_id"), getString(data, "email"), getString(data, "phone"),
 			getString(data, "address"), getString(data, "notes"),
@@ -592,9 +597,8 @@ func (a *App) saveEntity(entityType string, data map[string]any) error {
 			getString(data, "first_language"), getString(data, "previous_schools"), getString(data, "courses_outside"),
 			getString(data, "english_name"), getString(data, "package"), getString(data, "major"),
 			getString(data, "enroll_term"), getString(data, "graduation"),
-			boolToInt(getBool(data, "active", true)), boolToInt(getBool(data, "deleted", false)),
+			boolToInt(getBool(data, "active", true)),
 		)
-		return err
 
 	case "parents":
 		fn := getString(data, "first_name")
@@ -602,15 +606,11 @@ func (a *App) saveEntity(entityType string, data map[string]any) error {
 		if fn == "" || ln == "" {
 			return fmt.Errorf("first_name and last_name are required")
 		}
-		_, err := a.DB.Exec(
-			`INSERT OR REPLACE INTO parents (id, first_name, last_name, email, phone, email2, phone2, address, notes, deleted)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		return a.upsertEntity("parents", []string{"id", "first_name", "last_name", "email", "phone", "email2", "phone2", "address", "notes"},
 			id, fn, ln, getString(data, "email"), getString(data, "phone"),
 			getString(data, "email2"), getString(data, "phone2"),
 			getString(data, "address"), getString(data, "notes"),
-			boolToInt(getBool(data, "deleted", false)),
 		)
-		return err
 
 	case "teachers":
 		fn := getString(data, "first_name")
@@ -618,27 +618,20 @@ func (a *App) saveEntity(entityType string, data map[string]any) error {
 		if fn == "" || ln == "" {
 			return fmt.Errorf("first_name and last_name are required")
 		}
-		subjects := getString(data, "subjects")
-		_, err := a.DB.Exec(
-			`INSERT OR REPLACE INTO teachers (id, first_name, last_name, email, phone, address, subjects, active, deleted)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		return a.upsertEntity("teachers", []string{"id", "first_name", "last_name", "email", "phone", "address", "subjects", "active"},
 			id, fn, ln, getString(data, "email"), getString(data, "phone"),
-			getString(data, "address"), subjects,
-			boolToInt(getBool(data, "active", true)), boolToInt(getBool(data, "deleted", false)),
+			getString(data, "address"), getString(data, "subjects"),
+			boolToInt(getBool(data, "active", true)),
 		)
-		return err
 
 	case "rooms":
 		name := getString(data, "name")
 		if name == "" {
 			return fmt.Errorf("name is required")
 		}
-		_, err := a.DB.Exec(
-			`INSERT OR REPLACE INTO rooms (id, name, capacity, notes, deleted) VALUES (?, ?, ?, ?, ?)`,
+		return a.upsertEntity("rooms", []string{"id", "name", "capacity", "notes"},
 			id, name, getInt(data, "capacity"), getString(data, "notes"),
-			boolToInt(getBool(data, "deleted", false)),
 		)
-		return err
 
 	case "schedules":
 		dow := getString(data, "day_of_week")
@@ -647,24 +640,35 @@ func (a *App) saveEntity(entityType string, data map[string]any) error {
 		if dow == "" || st == "" || et == "" {
 			return fmt.Errorf("day_of_week, start_time, and end_time are required")
 		}
-		studentIDs := getString(data, "student_ids")
 		schedType := getString(data, "type")
 		if schedType == "" {
 			schedType = "class"
 		}
-		_, err := a.DB.Exec(
-			`INSERT OR REPLACE INTO schedules (id, day_of_week, start_time, end_time, teacher_id, room_id, subject, student_ids, effective_from, effective_until, type, deleted)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		return a.upsertEntity("schedules", []string{"id", "day_of_week", "start_time", "end_time", "teacher_id", "room_id", "subject", "student_ids", "effective_from", "effective_until", "type"},
 			id, dow, st, et, getString(data, "teacher_id"), getString(data, "room_id"),
-			getString(data, "subject"), studentIDs,
+			getString(data, "subject"), getString(data, "student_ids"),
 			getString(data, "effective_from"), getString(data, "effective_until"),
-			schedType, boolToInt(getBool(data, "deleted", false)),
+			schedType,
 		)
-		return err
 
 	default:
 		return fmt.Errorf("unknown entity type: %s", entityType)
 	}
+}
+
+// upsertEntity inserts a row of table, or updates the named columns of the
+// row with the same id (cols[0] must be "id"). Columns not named are left
+// as they are. table and cols are fixed by saveEntity, never user input.
+func (a *App) upsertEntity(table string, cols []string, vals ...any) error {
+	sets := make([]string, 0, len(cols)-1)
+	for _, c := range cols[1:] {
+		sets = append(sets, c+" = excluded."+c)
+	}
+	q := "INSERT INTO " + table + " (" + strings.Join(cols, ", ") + ") VALUES (" +
+		strings.TrimSuffix(strings.Repeat("?, ", len(cols)), ", ") + ") ON CONFLICT(id) DO UPDATE SET " +
+		strings.Join(sets, ", ")
+	_, err := a.DB.Exec(q, vals...)
+	return err
 }
 
 func boolToInt(b bool) int {
