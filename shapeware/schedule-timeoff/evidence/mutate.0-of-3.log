@@ -1,0 +1,15 @@
+KILLED cli T-01/output
+KILLED cli T-02/exit
+KILLED cli T-04/output
+KILLED cli T-05/exit
+KILLED cli T-07/output
+KILLED cli T-08/exit
+KILLED cli T-10/output
+KILLED cli T-11/exit
+KILLED cli T-13/output
+KILLED cli T-14/exit
+KILLED cli T-16/output
+KILLED cli T-17/exit
+KILLED cli T-19/output
+shard 0/3 of 38 mutants
+strength 13/13

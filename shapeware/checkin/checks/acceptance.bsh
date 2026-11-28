@@ -1,0 +1,160 @@
+# Acceptance (shapeware v0.1 checks contract), run from the INSTALLED folder.
+# Usage: bashy --bashsharp checks/acceptance.bsh [--strict] [IMPL]
+#   IMPL is the ClassGo checkout under grade. It is not read here: the
+#   lifecycle's build step compiled it into the bin folder, and the checks
+#   run that build through its `checkin` launcher. The bin folder is
+#   $SHAPEWARE_BIN, or .shapeware/bin in this folder. IMPL is accepted so
+#   that checks/candidate.bsh can name the work copy it graded.
+# Prints one line per example: PASS|FAIL|TBD <feature-id>#<n> <example>.
+# Example results are not feature status: a passing tbd example prints PASS
+# and the feature stays tbd until the owner promotes it.
+# Fails closed: a verified example that errors or differs is FAIL.
+# Exit status: 1 if any FAIL (or if --strict and any TBD), else 0.
+#
+# The examples run in file order against one app and one state folder, in a
+# scratch HOME made here; the app is stopped on exit. Synthetic data only.
+set -u
+export BASHY_HINTS=off
+
+strict=false
+if [[ "${1:-}" == "--strict" ]]; then
+  strict=true
+  shift
+fi
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+here=$(cd "$script_dir/.." && pwd -P)
+[[ -f "$here/features.yaml" ]] || { echo "FAIL - - missing $here/features.yaml"; exit 1; }
+
+bin=${SHAPEWARE_BIN:-$here/.shapeware/bin}
+launcher="$bin/checkin"
+[[ -x "$launcher" ]] || { echo "FAIL - - no launcher at $launcher: run the build step"; exit 1; }
+for tool in curl jq go sqlite3; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "FAIL - - $tool is not on PATH"; exit 1; }
+done
+
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/.checkin-accept.XXXXXX")
+mkdir -p "$scratch/home"
+ck() {
+  HOME="$scratch/home" CHECKIN_STATE="$scratch/home/.checkin-shapeware" "$launcher" "$@"
+}
+cleanup() {
+  ck stop >/dev/null 2>&1 || true
+  rm -rf "$scratch"
+}
+trap cleanup EXIT
+
+cd "$here" || exit 1
+
+fail=0
+tbd_count=0
+id=""
+status="tbd"
+n=0
+
+record_result() {
+  local ok=$1 detail=$2
+  if [[ $ok == true ]]; then
+    echo "PASS $id#$n $ex"
+  elif [[ $status == tbd ]]; then
+    echo "TBD $id#$n $ex"
+    tbd_count=$((tbd_count + 1))
+  else
+    echo "FAIL $id#$n $ex ($detail)"
+    fail=1
+  fi
+}
+
+# join_lines turns output into one line: each line trimmed, empty lines
+# dropped, joined by " / ".
+join_lines() {
+  local out="" line
+  while IFS= read -r line; do
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line%"${line##*[![:space:]]}"}
+    [[ -z "$line" ]] && continue
+    if [[ -z "$out" ]]; then out=$line; else out="$out / $line"; fi
+  done <<<"$1"
+  printf '%s' "$out"
+}
+
+# matches GOT WANT: exact, except that "..." in WANT matches any text.
+matches() {
+  local got=$1 want=$2 pat="" rest=$2 piece
+  [[ $want != *...* ]] && { [[ $got == "$want" ]]; return; }
+  while [[ $rest == *...* ]]; do
+    piece=${rest%%...*}
+    printf -v piece '%q' "$piece"
+    pat+="$piece*"
+    rest=${rest#*...}
+  done
+  printf -v piece '%q' "$rest"
+  pat+=$piece
+  eval "[[ \$got == $pat ]]"
+}
+
+while IFS= read -r line; do
+  case $line in
+    '- id: '*)
+      id=${line#- id: }
+      id=${id%%#*}
+      id=${id%"${id##*[![:space:]]}"}
+      status=tbd
+      n=0
+      ;;
+    '  status: '*)
+      status=${line#  status: }
+      status=${status%%#*}
+      status=${status%"${status##*[![:space:]]}"}
+      ;;
+    '    - '*' => '*)
+      ex=${line#    - }
+      n=$((n + 1))
+      lhs=${ex%% => *}
+      want=${ex#* => }
+      if [[ $lhs != 'checkin '* ]]; then
+        record_result false "not a checkin command; no check runs it yet"
+        continue
+      fi
+      jq_expr=""
+      cmd_part=$lhs
+      if [[ $lhs == 'checkin status '*' | '* ]]; then
+        cmd_part=${lhs%% | *}
+        jq_expr=${lhs#* | }
+      fi
+      mapfile -d '' -t argv < <(printf '%s' "${cmd_part#checkin }" | xargs printf '%s\0')
+      got=$(ck "${argv[@]}" 2>&1)
+      rc=$?
+      if [[ $want == 'ERROR '* ]]; then
+        rest_want=${want#ERROR }
+        want_rc=${rest_want%% *}
+        want_msg=${rest_want#* }
+        if [[ $rc -eq $want_rc && $got == *"$want_msg"* ]]; then
+          record_result true ""
+        else
+          record_result false "exit $rc, got: $(join_lines "$got")"
+        fi
+      elif [[ -n "$jq_expr" ]]; then
+        projected=""
+        [[ $rc -eq 0 ]] && projected=$(jq -r "[ $jq_expr ] | map(tostring) | join(\",\")" <<<"$got" 2>/dev/null || true)
+        if [[ $rc -eq 0 && $projected == "$want" ]]; then
+          record_result true ""
+        else
+          record_result false "exit $rc, got: ${projected:-$(join_lines "$got")}"
+        fi
+      else
+        joined=$(join_lines "$got")
+        if [[ $rc -eq 0 ]] && matches "$joined" "$want"; then
+          record_result true ""
+        else
+          record_result false "exit $rc, got: ${joined:-<none>}"
+        fi
+      fi
+      ;;
+  esac
+done < "$here/features.yaml"
+
+if [[ $strict == true && $tbd_count -gt 0 ]]; then
+  fail=1
+fi
+exit $fail

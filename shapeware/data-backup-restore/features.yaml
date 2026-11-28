@@ -1,0 +1,61 @@
+# data-backup-restore feature list. Ids are stable across versions.
+# Acceptance lines are "command => expected output"; checks/acceptance.bsh
+# runs each one on its own (the harness makes its own temporary databases).
+#   CMD => TEXT            exit 0 and exactly this output, its lines trimmed
+#                          and joined by " / "; "..." matches any text
+#   CMD => ERROR N TEXT    exit N and output containing TEXT
+- id: backup-export
+  status: verified
+  critical: false
+  effort: 2
+  intent: A backup holds one CSV entry for every table of the database and one CSV row for every table row, empty text values included.
+  acceptance:
+    - backup-restore gotest ./internal/backup TestBackupWipeRestore_CompareRowCountsAndContents => PASS TestBackupWipeRestore_CompareRowCountsAndContents
+    - backup-restore roundtrip examples/empty-not-null.sql => backup: entries=20 rows=6 / ...
+- id: restore-into-empty
+  status: verified
+  critical: false
+  effort: 3
+  intent: Restoring the latest backup into an empty database brings back every row whose text columns are all non-empty, unchanged.
+  acceptance:
+    - backup-restore roundtrip examples/non-empty.sql => backup: entries=20 rows=6 / restore: tables=3 error=none / log: restored 2 rows into classgo.attendance / log: restored 2 rows into classgo.students / log: restored 2 rows into classgo.users / table attendance source=2 target=0 after=2 filled / table students source=2 target=0 after=2 filled / table users source=2 target=0 after=2 filled / result: complete
+- id: restore-skips-non-empty
+  status: verified
+  critical: false
+  effort: 2
+  intent: Restore fills only the tables that are empty in the target and leaves a table that already holds rows untouched; it uses the latest backup file.
+  acceptance:
+    - backup-restore roundtrip examples/target-not-empty.sql => backup: entries=20 rows=3 / restore: tables=1 error=none / log: restored 2 rows into classgo.rooms / table parents source=1 target=1 after=1 skipped / table rooms source=2 target=0 after=2 filled / result: complete
+    - backup-restore gotest ./internal/backup TestBackupRestore_SkipsNonEmptyTablesAndPicksLatest => PASS TestBackupRestore_SkipsNonEmptyTablesAndPicksLatest
+- id: fixture-input
+  status: verified
+  critical: false
+  effort: 1
+  intent: The harness takes one fixture file of SQL and refuses a missing file, SQL that does not run, and any other command line.
+  acceptance:
+    - backup-restore roundtrip examples/not-sql.sql => ERROR 1 error: fixture source part:
+    - backup-restore roundtrip examples/no-such-file.sql => ERROR 1 error: read fixture:
+    - backup-restore => ERROR 2 usage: backup-restore
+- id: fixture-insert-only
+  status: verified
+  critical: true
+  effort: 2
+  intent: A fixture can only add rows to the temporary databases; a statement that could open, attach or write another database file, or load native code, is refused before anything runs, wherever it hides in the file.
+  acceptance:
+    - backup-restore roundtrip checks/hostile/attach.sql => ERROR 1 error: fixture source part: statement 1 is not an INSERT (ATTACH)
+    - backup-restore roundtrip checks/hostile/vacuum-into.sql => ERROR 1 error: fixture source part: statement 1 is not an INSERT (VACUUM)
+    - backup-restore roundtrip checks/hostile/smuggled.sql => ERROR 1 error: fixture source part: statement 2 is not an INSERT (ATTACH)
+    - backup-restore roundtrip checks/hostile/commented.sql => ERROR 1 error: fixture source part: statement 1 is not an INSERT (ATTACH)
+    - backup-restore roundtrip checks/hostile/target-attach.sql => ERROR 1 error: fixture target part: statement 1 is not an INSERT (ATTACH)
+    - backup-restore roundtrip checks/hostile/load-extension.sql => ERROR 1 error: fixture source part: SQL logic error: not authorized
+- id: restore-keeps-empty-text
+  status: verified
+  critical: false
+  effort: 3
+  resolves: KI-1
+  intent: Restoring a backup into an empty database brings back every exported row, also a row whose TEXT NOT NULL column holds the empty default '' (a student with no profile status, a user with no email, an attendance row with no student id).
+  acceptance:
+    - backup-restore roundtrip examples/empty-not-null.sql => backup: entries=20 rows=6 / restore: tables=3 error=none...table attendance source=2 target=0 after=2 filled / table students source=2 target=0 after=2 filled / table users source=2 target=0 after=2 filled / result: complete
+    - backup-restore gotest ./internal/backup TestBackupWipeRestore_EmptyNotNullColumnsRoundTrip => PASS TestBackupWipeRestore_EmptyNotNullColumnsRoundTrip
+    - backup-restore gotest ./internal/backup TestBackupRestore_EmptyTextPrimaryKeyKeepsIdentity => PASS TestBackupRestore_EmptyTextPrimaryKeyKeepsIdentity
+    - backup-restore gotest ./internal/backup TestBackupRestore_RowErrorRollsBackTable => PASS TestBackupRestore_RowErrorRollsBackTable

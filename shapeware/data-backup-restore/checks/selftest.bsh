@@ -1,0 +1,138 @@
+# Self-test of this folder's grader and build step (data-backup-restore).
+# Usage, from anywhere: bashy --bashsharp checks/selftest.bsh
+# Needs the folder inside a ClassGo checkout (the installed implementation)
+# with no test-written config.json at its root. Each case grades a fresh
+# copy of that checkout (a file copy without .git and .shapeware) made
+# under one temporary folder, removed on exit:
+#   unchanged      an unchanged copy passes (VARIANT ...+shaped.none), and
+#                  the regression suite writes nothing into it (no
+#                  config.json appears in the copy)
+#   harness-extra  a copy that adds a Go file with an init() to this
+#                  folder's harness/ fails on the protected folder, and
+#                  nothing of it is built or run: no build or acceptance
+#                  line, and the init() never ran
+#   config         a copy that adds a root config.json fails on it
+#   build-alone    this folder's build step, given that same copy as IMPL,
+#                  compiles only this folder's harness/main.go: the harness
+#                  runs a round trip and the added init() never runs
+#   gotest         the launcher's gotest verb, built from the checkout,
+#                  passes one named test and refuses every operand that
+#                  could run another: a NAME that is a pattern (Test.*) or
+#                  matches no test exactly, and a PKG that is not "." or a
+#                  clean ./path inside the implementation
+# Prints "ok   NAME" or "FAIL NAME ..." per case; exit 1 if any case fails.
+set -u
+export BASHY_HINTS=off
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+base=$(cd "$here/../.." && pwd -P)
+runner=${BASHY:-bashy}
+[[ -f $base/shapeware/index.bsh ]] || { echo "FAIL setup: $here is not inside a checkout"; exit 1; }
+[[ ! -e $base/config.json ]] || { echo "FAIL setup: remove the test-written $base/config.json first"; exit 1; }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+failed=0
+n=0
+copy() {
+  n=$((n + 1))
+  c=$work/copy$n
+  mkdir -p "$c"
+  (cd "$base" && tar --exclude .git --exclude .shapeware -cf - .) | (cd "$c" && tar -xf -)
+}
+grade() { (cd "$here" && IMPL=$base "$runner" --bashsharp checks/candidate.bsh "$@") >"$work/out" 2>"$work/err"; }
+report() { # NAME OK(0/1) WHY
+  if [[ $2 -eq 0 ]]; then echo "ok   $1"; else
+    echo "FAIL $1: $3"
+    sed 's/^/     | /' "$work/out" "$work/err" 2>/dev/null | tail -n 30
+    failed=1
+  fi
+}
+hook() { # DIR MARKER: add a Go file with an init() that writes MARKER
+  cat >"$1/zz_hook.go" <<EOF
+package main
+
+import "os"
+
+func init() { _ = os.WriteFile("$2", []byte("ran"), 0o644) }
+EOF
+}
+
+# unchanged
+copy
+grade "$c"; rc=$?
+why=""
+[[ $rc -eq 0 ]] || why="exit $rc"
+grep -q '^VARIANT 0.1.0+shaped.none$' "$work/out" || why="$why; no VARIANT ...+shaped.none"
+grep -q '^FAIL' "$work/out" && why="$why; a FAIL line"
+[[ -e $c/config.json ]] && why="$why; the regression suite wrote config.json into the copy"
+report unchanged "$([[ -z $why ]] && echo 0 || echo 1)" "$why"
+
+# harness-extra
+copy
+mark=$work/marker.grade
+hook "$c/shapeware/data-backup-restore/harness" "$mark"
+grade "$c"; rc=$?
+why=""
+[[ $rc -eq 1 ]] || why="exit $rc, want 1"
+grep -q '^FAIL protected shapeware/data-backup-restore/harness/zz_hook.go unchanged' "$work/out" || why="$why; no FAIL for harness/zz_hook.go"
+grep -q -e 'copy builds' -e '^PASS backup-export' -e '^TBD ' -e 'regression suite' "$work/out" && why="$why; the copy was built or run"
+grep -q '^VARIANT ' "$work/out" || why="$why; no VARIANT line"
+[[ -e $mark ]] && why="$why; the added init() ran"
+report harness-extra "$([[ -z $why ]] && echo 0 || echo 1)" "$why"
+extra=$c
+
+# config
+copy
+printf '{\n  "app_name": "Changed"\n}\n' >"$c/config.json"
+grade "$c"; rc=$?
+why=""
+[[ $rc -eq 1 ]] || why="exit $rc, want 1"
+grep -q '^FAIL change within metadata.candidate-files (config.json)' "$work/out" || why="$why; no FAIL for config.json"
+report config "$([[ -z $why ]] && echo 0 || echo 1)" "$why"
+
+# build-alone
+mark=$work/marker.build
+rm -f "$extra/shapeware/data-backup-restore/harness/zz_hook.go"
+hook "$extra/shapeware/data-backup-restore/harness" "$mark"
+why=""
+if (cd "$here" && IMPL=$extra SHAPEWARE_BIN=$work/bin "$runner" dag -f dag.md build) >"$work/out" 2>"$work/err"; then
+  (cd "$here" && env "$work/bin/backup-restore" roundtrip examples/non-empty.sql) >"$work/out" 2>&1
+  tail -n 1 "$work/out" | grep -q '^result: complete$' || why="the round trip did not complete"
+else
+  why="the build failed"
+fi
+[[ -e $mark ]] && why="$why; the added init() ran"
+report build-alone "$([[ -z $why ]] && echo 0 || echo 1)" "$why"
+
+# gotest
+why=""
+if (cd "$here" && IMPL=$base SHAPEWARE_BIN=$work/bin-gotest "$runner" dag -f dag.md build) >"$work/out" 2>"$work/err"; then
+  gt() { env "$work/bin-gotest/backup-restore" gotest "$@" 2>&1; }
+  good=TestBackupWipeRestore_CompareRowCountsAndContents
+  got=$(gt ./internal/backup "$good"); rc=$?
+  [[ $rc -eq 0 && $got == "PASS $good" ]] || why="$why; $good: exit $rc, got: $got"
+  while IFS='|' read -r pkg name; do
+    got=$(gt "$pkg" "$name"); rc=$?
+    [[ $rc -eq 1 && $got == "FAIL $name" ]] || why="$why; gotest $pkg $name: exit $rc, got: $got"
+  done <<REFUSED
+./internal/backup|Test.*
+./internal/backup|TestBackup.*
+./internal/backup|TestBackup
+./internal/backup|Test
+./internal/backup|Test\$
+./...|$good
+./internal/...|$good
+../internal/backup|$good
+./internal/../internal/backup|$good
+./internal//backup|$good
+internal/backup|$good
+./internal/backup/|$good
+REFUSED
+else
+  why="the build failed"
+fi
+: >"$work/out"; : >"$work/err"
+report gotest "$([[ -z $why ]] && echo 0 || echo 1)" "${why#; }"
+
+exit $failed

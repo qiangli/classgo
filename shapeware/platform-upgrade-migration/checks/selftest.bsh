@@ -1,0 +1,98 @@
+# Self-test of this surface's own tooling: the harness's fixture loader and
+# the launcher's gotest verb refuse what they must refuse.
+# Usage: bashy --bashsharp checks/selftest.bsh
+# Runs the built `migration` launcher ($SHAPEWARE_BIN, or .shapeware/bin in
+# this folder). Prints PASS|FAIL selftest:<case> lines; exit 1 on any FAIL.
+# checks/acceptance.bsh runs it after the acceptance examples.
+#
+# The hostile fixtures are written here, on the fly, into a scratch folder
+# that is removed on exit; none of them is an example. Each one that tries to
+# write a file names a path inside that scratch folder, and the case checks
+# that the file was not made.
+set -u
+export BASHY_HINTS=off
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+launcher=${SHAPEWARE_BIN:-$here/.shapeware/bin}/migration
+[[ -x $launcher ]] || { echo "FAIL selftest:launcher (no launcher at $launcher: run the build step)"; exit 1; }
+
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/.upgrade-selftest.XXXXXX")
+mkdir -p "$scratch/home" "$scratch/tmp"
+trap 'rm -rf "$scratch"' EXIT
+# mig runs the launcher. Lines a bashy shell may add on a non-zero exit (JSON
+# advice records starting {"schema_version":"bashy-) are not the launcher's
+# output and are dropped.
+mig() {
+  local out rc
+  out=$(HOME="$scratch/home" TMPDIR="$scratch/tmp" "$launcher" "$@" 2>&1)
+  rc=$?
+  printf '%s\n' "$out" | grep -v '^{"schema_version":"bashy-'
+  return $rc
+}
+
+fail=0
+pass() { echo "PASS selftest:$1"; }
+bad() { echo "FAIL selftest:$1 ($2)"; fail=1; }
+
+# refused NAME SQL [FILE]: the fixture SQL is refused (exit 1, the "does not
+# load" error), and FILE, when given, was not written.
+refused() {
+  local name=$1 sql=$2 file=${3:-} got rc
+  printf '%s\n' "$sql" >"$scratch/$name.sql"
+  got=$(mig upgrade "$scratch/$name.sql" 2>&1)
+  rc=$?
+  if [[ $rc -ne 1 || $got != "error: fixture $scratch/$name.sql does not load: "* ]]; then
+    bad "$name" "exit $rc, got: ${got//$'\n'/ / }"
+  elif [[ -n $file && -e $file ]]; then
+    bad "$name" "refused, but $file was written"
+  else
+    pass "$name"
+  fi
+}
+
+refused fixture-attach "CREATE TABLE t (a TEXT);
+ATTACH DATABASE '$scratch/attached.db' AS other;
+CREATE TABLE other.t (a TEXT);
+INSERT INTO other.t VALUES ('x');" "$scratch/attached.db"
+refused fixture-vacuum-into "CREATE TABLE t (a TEXT);
+INSERT INTO t VALUES ('x');
+VACUUM INTO '$scratch/copy.db';" "$scratch/copy.db"
+refused fixture-attach-after-quoted-semicolon "CREATE TABLE t (a TEXT);
+INSERT INTO t VALUES ('x;ATTACH');
+ATTACH '$scratch/a2.db' AS y;
+CREATE TABLE y.t (a TEXT);" "$scratch/a2.db"
+refused fixture-load-extension "CREATE TABLE t (a TEXT);
+INSERT INTO t SELECT load_extension('$scratch/nolib');"
+refused fixture-trigger "CREATE TABLE t (a TEXT);
+CREATE TRIGGER tr AFTER INSERT ON t BEGIN INSERT INTO t VALUES ('again'); END;"
+
+# The control: a fixture of allowed statements only, with a semicolon and a
+# quote inside its strings, loads and is migrated.
+printf '%s\n' "-- a comment; with a semicolon" "CREATE TABLE t (a TEXT);" "INSERT INTO t VALUES ('a;b'), ('it''s');" >"$scratch/allowed.sql"
+got=$(mig upgrade "$scratch/allowed.sql" 2>&1)
+rc=$?
+if [[ $rc -eq 0 && $got == "step 1 MigrateDB: ok"* ]]; then pass fixture-allowed; else bad fixture-allowed "exit $rc, got: ${got%%$'\n'*}"; fi
+
+# gotest NAME-OF-CASE WANT PKG NAME: exactly WANT ("PASS NAME" exit 0, or
+# "FAIL NAME" exit 1).
+gotest_case() {
+  local name=$1 want=$2 got rc want_rc=1
+  shift 2
+  [[ $want == PASS* ]] && want_rc=0
+  got=$(mig gotest "$@" 2>&1)
+  rc=$?
+  if [[ $rc -eq $want_rc && $got == "$want" ]]; then pass "$name"; else bad "$name" "exit $rc, got: ${got//$'\n'/ / }"; fi
+}
+t=TestLegacyInstall_MigrateDBAndMemos_IdempotentAndUntouched
+gotest_case gotest-pinned "PASS $t" ./internal/database "$t"
+gotest_case gotest-pattern-package "FAIL Test.*" ./... 'Test.*'
+gotest_case gotest-pattern-name "FAIL TestLegacyInstall_.*" ./internal/database 'TestLegacyInstall_.*'
+gotest_case gotest-name-alternation "FAIL $t|TestX" ./internal/database "$t|TestX"
+gotest_case gotest-name-prefix-only "FAIL TestLegacyInstall" ./internal/database TestLegacyInstall
+gotest_case gotest-dotdot "FAIL $t" ./internal/../internal/database "$t"
+gotest_case gotest-absolute "FAIL $t" /internal/database "$t"
+gotest_case gotest-empty-segment "FAIL $t" ./internal//database "$t"
+gotest_case gotest-bare-dot-slash "FAIL $t" ./ "$t"
+gotest_case gotest-not-a-test "FAIL BenchmarkX" ./internal/database BenchmarkX
+
+exit $fail

@@ -1,0 +1,4 @@
+# An edit that keeps the date still updates the record in place (KI-3).
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"sick","hours":4,"notes":"flu"}
+admin POST /api/v1/timeoff/save {"id":1,"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"personal","schedule_type":"class","hours":1.5,"notes":"changed"}
+rows

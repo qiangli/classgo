@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"time"
 
 	"classgo/internal/database"
 	"classgo/internal/models"
@@ -31,7 +33,9 @@ func (a *App) HandleTimeOffList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, records)
 }
 
-// HandleTimeOffSave creates or updates a time-off record.
+// HandleTimeOffSave creates or updates a time-off record. An update (id > 0)
+// sets the record's date, type, schedule type, hours and notes, so an edit
+// of the date moves the record; user_id and user_type are kept.
 // POST /api/v1/timeoff/save
 func (a *App) HandleTimeOffSave(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -61,6 +65,10 @@ func (a *App) HandleTimeOffSave(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "type must be holiday, sick, or personal"})
 		return
 	}
+	if !isTimeOffDate(req.Date) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Date must be YYYY-MM-DD"})
+		return
+	}
 
 	createdBy := "admin"
 	if sess := a.GetSession(r); sess != nil {
@@ -72,18 +80,41 @@ func (a *App) HandleTimeOffSave(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.ID > 0 {
-		if err := database.UpdateTimeOff(a.DB, req.ID, req.Type, req.ScheduleType, req.Hours, req.Notes); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Database error"})
+		if err := database.UpdateTimeOff(a.DB, req.ID, req.Date, req.Type, req.ScheduleType, req.Hours, req.Notes); err != nil {
+			writeTimeOffSaveError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": req.ID})
 	} else {
 		id, err := database.CreateTimeOff(a.DB, req.UserID, req.UserType, req.Date, req.Type, req.ScheduleType, req.Hours, req.Notes, createdBy)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Database error"})
+			writeTimeOffSaveError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+	}
+}
+
+// isTimeOffDate reports whether date is a valid calendar date written
+// YYYY-MM-DD: it parses with the layout 2006-01-02 and formats back to the
+// same text, so "2026-02-30", "2026-6-1" and a date with a time are refused.
+func isTimeOffDate(date string) bool {
+	t, err := time.Parse("2006-01-02", date)
+	return err == nil && t.Format("2006-01-02") == date
+}
+
+// writeTimeOffSaveError answers a failed save: 404 when the record to update
+// does not exist, 409 when the save (a create, or an edit of the date or
+// schedule type) would duplicate another record of the same person, user
+// type, date and schedule type, else 500.
+func writeTimeOffSaveError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, database.ErrTimeOffNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Time off not found"})
+	case errors.Is(err, database.ErrTimeOffDuplicate):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "Time off already exists for this date and schedule type"})
+	default:
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Database error"})
 	}
 }
 

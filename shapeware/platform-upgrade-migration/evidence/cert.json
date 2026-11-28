@@ -1,0 +1,288 @@
+{
+  "conform_version": "0.1.1",
+  "contract_sha256": "66cb99f450add29b52f9c71cd2f9e3b7c909022427c8b6eceeb45d3ccff7b00d",
+  "candidate": {
+    "name": "migration",
+    "digest": "sha256:9d8bdeaa7c60ba2655971560b8f8b1ce0fbc3283227547c9ea7b6527b1ad9cc5"
+  },
+  "reference": {
+    "name": "migration",
+    "digest": "sha256:9d8bdeaa7c60ba2655971560b8f8b1ce0fbc3283227547c9ea7b6527b1ad9cc5"
+  },
+  "environment": {
+    "os": "darwin",
+    "arch": "arm64",
+    "go_version": "go1.27.4",
+    "shell": "sh"
+  },
+  "baseline": {
+    "runs": 3,
+    "noisy": [],
+    "reference_runs": [
+      {
+        "U-01": "PASS",
+        "U-02": "PASS",
+        "U-03": "PASS",
+        "U-04": "PASS",
+        "U-05": "PASS",
+        "U-06": "PASS",
+        "U-07": "PASS",
+        "U-08": "PASS",
+        "U-09": "PASS",
+        "U-10": "PASS",
+        "U-11": "PASS",
+        "U-12": "PASS",
+        "U-13": "PASS",
+        "U-14": "PASS",
+        "U-15": "PASS",
+        "U-16": "PASS",
+        "U-17": "PASS",
+        "U-18": "PASS",
+        "U-19": "PASS",
+        "U-20": "PASS",
+        "U-21": "PASS",
+        "U-22": "PASS",
+        "U-23": "PASS",
+        "U-24": "PASS",
+        "U-25": "PASS"
+      },
+      {
+        "U-01": "PASS",
+        "U-02": "PASS",
+        "U-03": "PASS",
+        "U-04": "PASS",
+        "U-05": "PASS",
+        "U-06": "PASS",
+        "U-07": "PASS",
+        "U-08": "PASS",
+        "U-09": "PASS",
+        "U-10": "PASS",
+        "U-11": "PASS",
+        "U-12": "PASS",
+        "U-13": "PASS",
+        "U-14": "PASS",
+        "U-15": "PASS",
+        "U-16": "PASS",
+        "U-17": "PASS",
+        "U-18": "PASS",
+        "U-19": "PASS",
+        "U-20": "PASS",
+        "U-21": "PASS",
+        "U-22": "PASS",
+        "U-23": "PASS",
+        "U-24": "PASS",
+        "U-25": "PASS"
+      },
+      {
+        "U-01": "PASS",
+        "U-02": "PASS",
+        "U-03": "PASS",
+        "U-04": "PASS",
+        "U-05": "PASS",
+        "U-06": "PASS",
+        "U-07": "PASS",
+        "U-08": "PASS",
+        "U-09": "PASS",
+        "U-10": "PASS",
+        "U-11": "PASS",
+        "U-12": "PASS",
+        "U-13": "PASS",
+        "U-14": "PASS",
+        "U-15": "PASS",
+        "U-16": "PASS",
+        "U-17": "PASS",
+        "U-18": "PASS",
+        "U-19": "PASS",
+        "U-20": "PASS",
+        "U-21": "PASS",
+        "U-22": "PASS",
+        "U-23": "PASS",
+        "U-24": "PASS",
+        "U-25": "PASS"
+      }
+    ]
+  },
+  "layers": {
+    "cli": "PASS"
+  },
+  "verdict": "PASS",
+  "results": [
+    {
+      "layer": "cli",
+      "name": "U-01",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-02",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-03",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-04",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-05",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-06",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-07",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-08",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-09",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-10",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-11",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-12",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-13",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-14",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-15",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-16",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-17",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-18",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-19",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-20",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-21",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-22",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-23",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-24",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "U-25",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    }
+  ],
+  "timestamp": "2026-11-28T15:02:48Z",
+  "seal": "fcf51eb317e82c08d6d868ef3b4c2ce5ae6b34bb376eb9012b18cabe52907295"
+}

@@ -11,8 +11,17 @@ interface ServerState {
   baseURL: string;
 }
 
-export function buildServer(): void {
-  execSync('go build -o bin/classgo .', { cwd: PROJECT_ROOT, stdio: 'inherit' });
+// The suite runs its own binary, never bin/classgo, so a test build is not
+// mistaken for a deployable one.
+export const SERVER_BIN = path.join(PROJECT_ROOT, 'bin', 'classgo-e2e');
+
+// buildServer builds the suite's server. With fakeAdmin it is built with
+// -tags e2efake: admin login then accepts only the sandbox password in
+// CLASSGO_E2E_FAKE_ADMIN_PASS for the user running the suite, and never asks
+// the operating system (internal/auth/fake_e2e.go).
+export function buildServer(fakeAdmin = false): void {
+  const tags = fakeAdmin ? '-tags e2efake ' : '';
+  execSync(`go build ${tags}-o bin/classgo-e2e .`, { cwd: PROJECT_ROOT, stdio: 'inherit' });
 }
 
 export function startServer(port: number, dataDir: string): ServerState {
@@ -20,7 +29,7 @@ export function startServer(port: number, dataDir: string): ServerState {
   const dbPath = path.join(tmpDir, 'classgo.db');
 
   const proc: ChildProcess = spawn(
-    path.join(PROJECT_ROOT, 'bin', 'classgo'),
+    SERVER_BIN,
     [
       '-port', String(port), '-data-dir', dataDir, '-db', dbPath,
       // Point backup/export/report dirs at the throwaway temp dir. The default
@@ -99,7 +108,7 @@ export async function restartServer(): Promise<void> {
   const tmpDir = execSync('mktemp -d /tmp/classgo-e2e-XXXXXX').toString().trim();
   const dbPath = path.join(tmpDir, 'classgo.db');
   const proc: ChildProcess = spawn(
-    path.join(PROJECT_ROOT, 'bin', 'classgo'),
+    SERVER_BIN,
     [
       '-port', String(port), '-data-dir', 'data/csv.example', '-db', dbPath,
       // Throwaway backup/export/report dirs — avoid auto-restoring the committed

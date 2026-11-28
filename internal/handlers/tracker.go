@@ -81,6 +81,13 @@ func (a *App) HandleTrackerRespond(w http.ResponseWriter, r *http.Request) {
 		req.StudentID = a.findStudentID(req.StudentName)
 	}
 
+	// Refuse a name that is not on the roster before anything is checked or
+	// written, with the same reply /api/checkin gives an unknown name.
+	if req.StudentID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Student not found. Please check the name and try again."})
+		return
+	}
+
 	// Validate PIN (center-wide and per-student override)
 	_, pinErr := a.ValidatePIN(req.StudentID, req.PIN)
 	if pinErr != "" {

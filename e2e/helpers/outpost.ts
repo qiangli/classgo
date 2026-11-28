@@ -18,6 +18,7 @@ import crypto from 'crypto';
 import { spawn, ChildProcess, execSync } from 'child_process';
 import { writeFileSync, readFileSync, existsSync, rmSync } from 'fs';
 import path from 'path';
+import { SERVER_BIN } from './server.js';
 
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -85,7 +86,7 @@ export async function startCloudStack(classgoPort: number, proxyPort: number): P
 
   const tmpDir = execSync('mktemp -d /tmp/classgo-cloud-e2e-XXXXXX').toString().trim();
   const proc: ChildProcess = spawn(
-    path.join(PROJECT_ROOT, 'bin', 'classgo'),
+    SERVER_BIN,
     [
       '-port', String(classgoPort),
       '-data-dir', path.join(PROJECT_ROOT, 'data', 'csv.example'),
