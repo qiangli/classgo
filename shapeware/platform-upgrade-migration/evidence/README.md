@@ -1,6 +1,6 @@
 # Evidence (Sprint 741, story L-P1: lift the upgrade and migration path)
 
-Gate runs of 2026-11-28 through this folder's lifecycle targets
+Gate runs of 2026-11-28 (rerun after the grader was hardened and the pinned test became a candidate file) through this folder's lifecycle targets
 (`bashy dag -f dag.md <target>`). All data is synthetic: the SQL fixtures of
 `examples/`, loaded into a new temporary SQLite file per run. No real ClassGo
 database, data folder, configuration, session or credential was used, no
@@ -26,8 +26,8 @@ The digest `cert.json` records for the reference is that of the launcher the
 | `check` | `conform spec check`: no finding; `shapeware/index.bsh check`: PASS for `platform-upgrade-migration` and `reports-weekly-summary` | under 1 s |
 | `test` | 12 PASS, 4 TBD (`legacy-items-carried`, `repeat-migrate-noop`), no FAIL | 4 s |
 | `cert` | PASS: 15 of 15 assertions in each of 3 runs, fresh HOME per run, none noisy (`cert.json`) | 12 s |
-| `mutate` | 30 mutants in 4 shards run side by side, strength 8/8, 8/8, 7/7, 7/7: every mutant killed (`mutate.K-of-4.log`) | 44 s |
-| `alone` | the mechanical half only, from a local mirror: source (a clone at the reference commit, which does not contain this folder: the harness was compiled from the copied folder through the Go overlay), build, test all ok (12 PASS, 4 TBD) | 16 s |
+| `mutate` | 30 mutants in 4 shards run side by side, strength 8/8, 7/7, 8/8, 7/7: every mutant killed (`mutate.K-of-4.log`) | 32 s |
+| `alone` | the mechanical half only, from a local mirror: source (a clone at the reference commit, which does not contain this folder: the harness was compiled from the copied folder through the Go overlay), build, test all ok (12 PASS, 4 TBD) | 12 s |
 | repository `make test` | all 8 packages ok, 555 tests passed, none failed | not timed |
 
 ## The known issues, as observed
@@ -53,27 +53,25 @@ The digest `cert.json` records for the reference is that of the launcher the
 
 ## Candidate check
 
-`checks/candidate.bsh` graded four git worktrees of the lift branch (commit
-`41687d3`). The trial fix (in `migrate.go`: run the copy into `task_items`
+`checks/candidate.bsh` graded five git worktrees of the lift branch (commit
+`9522465`). The trial fix (in `migrate.go`: run the copy into `task_items`
 after the schema, drop `requires_signoff` from its inserts, keep `due_date`,
 `is_late` and `responded_by` and recreate `idx_tr_due_date` when it rebuilds
-`tracker_responses`) was written only to test the grader and the tbd lines;
-it is not proposed here and was removed afterwards.
+`tracker_responses`; in `legacy_install_test.go`: expect 2 legacy rows and a
+second `MigrateDB` that succeeds) was written only to test the grader and
+the tbd lines; it is not proposed here and was removed afterwards.
 
 | Work copy | Result |
 |---|---|
-| unchanged | passed: 12 PASS, 4 TBD, regression ok, `VARIANT 0.1.0+shaped.none` |
-| one comment line added to `main.go` (not a candidate file) | failed on `change within metadata.candidate-files` only |
-| the trial fix in `migrate.go` alone | failed: the four tbd lines now PASS, while the five verified lines that pin KI-1 and KI-2 (`legacy-upgrade#2`, `#3`, `interrupted-upgrade#1`, `#2`, `pinned-tests#1`) and the regression (`TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior`) fail; `VARIANT 0.1.0+shaped.85c42c0` |
-| the trial fix plus the pinned test changed to expect 2 legacy rows and a second `MigrateDB` that succeeds | failed on `change within metadata.candidate-files (internal/database/legacy_install_test.go)` and the four pinning lines; the regression passed |
+| unchanged | passed: 12 PASS, 4 TBD, regression ok, `VARIANT 0.1.0+shaped.none` (30 s) |
+| one comment line added to `main.go` (not a candidate file) | failed fast on `change within metadata.candidate-files (main.go)`: nothing built or run (5 s) |
+| an extra Go file in the copy's `harness/` | failed fast on `protected .../harness/extra.go unchanged`: nothing built or run (5 s). Built directly with the `build` step, a copy whose `harness/extra.go` does not compile still built: only this folder's `harness/` reaches the harness |
+| the trial fix and the flipped test, no spec change | failed on the four verified lines that pin KI-1 and KI-2 (`legacy-upgrade#2`, `#3`, `interrupted-upgrade#1`, `#2`); the regression passed in the snapshot; `VARIANT 0.1.0+shaped.6cb3caf` |
+| the same plus the spec change, graded with `--spec-change` | passed: 16 PASS, 0 TBD, regression ok, `SPEC-CHANGE files: CONTRACT.md SKILL.md features.yaml`, assertions U-04 to U-07 changed, `VARIANT 0.1.0+shaped.d52e9fe`. Its spec: the four pinning lines and U-04 to U-07 show 2 legacy rows (and `task_items: 2`, no sample items) and `ok` for every `MigrateDB`, both tbd features `verified`, KI-1 and KI-2 `fixed` with `fixed-by:`. The copy's changed contract also passed `conform cert`, 3 runs, none noisy; `conform spec check` on its folder: no finding |
 
-The third and fourth rows show what the fix story needs. The pinning lines
-change through a spec change with the candidate (`--spec-change`, spec
-§6a), which flips U-04 to U-08 and the verified lines with it. The pinned
-test, however, is outside `metadata.candidate-files`, so no candidate can
-both fix B2 and pass: the owner has to add
-`internal/database/legacy_install_test.go` to the candidate files (open
-question in `SKILL.md`).
+The last row is the intended path for the fix story. The `task_items: 2`
+of that trial spec assumes no sample items on an upgraded install; that is
+the owner's open question in `SKILL.md`, not a decision.
 
 ## Read this before relying on it
 
