@@ -3,11 +3,12 @@ id: 339691f8db67
 kind: doc
 title: Lift app A, the Shell (grows platform-upgrade-migration; sessions, login, Outpost SSO, NoCache/RequireLAN, scheduler monitor), into shapeware
 seq: 34
-status: todo
+status: assigned
 priority: p0
 labels:
     - shapeware
 created: 2026-11-28T18:29:57.530142Z
+assignee: claude-opus5.5
 sprint: 743
 sprint_id: 38c32f41-d85b-587b-9d4b-e2b58a29633f
 sprint_title: 'ClassGo: lift the remaining feature apps into shapeware'

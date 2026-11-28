@@ -3,11 +3,12 @@ id: ecbb60c7a0ed
 kind: doc
 title: Lift app G, Data management (grows data-backup-restore; destructive, superadmin-only), into shapeware
 seq: 23
-status: todo
+status: assigned
 priority: p0
 labels:
     - shapeware
 created: 2026-11-28T06:51:00.059854Z
+assignee: codex-gpt6.2-sol
 sprint: 743
 sprint_id: 38c32f41-d85b-587b-9d4b-e2b58a29633f
 sprint_title: 'ClassGo: lift the remaining feature apps into shapeware'
