@@ -256,8 +256,12 @@
 
         // Generic renderer: show summary cards + data table
         if (data.date || data.date_range) {
-            const range = data.date_range || {from: data.date, to: data.date};
-            html += `<div class="text-xs text-gray-400 mb-4">${range.from}${range.from !== range.to ? ' to ' + range.to : ''}</div>`;
+            // The Go builder sends date_range as {From, To} (reports.DateRange
+            // has no JSON key names); lowercase from/to are still read.
+            const range = data.date_range || {From: data.date, To: data.date};
+            const from = range.From !== undefined ? range.From : range.from;
+            const to = range.To !== undefined ? range.To : range.to;
+            html += `<div class="text-xs text-gray-400 mb-4">${from}${from !== to ? ' to ' + to : ''}</div>`;
         }
 
         // Summary metrics cards
