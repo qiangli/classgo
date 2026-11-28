@@ -378,9 +378,10 @@ func TestAccountAdd_RateLimitLocksOutAfterFailures(t *testing.T) {
 	}
 
 	// Lock the admin "pat" for this address (as five failed admin logins
-	// would); the admin add then answers 429 before any password check.
+	// would, under the admin's stable lockout key "admin:pat"); the admin
+	// add then answers 429 before any password check.
 	for i := 0; i < 5; i++ {
-		app.LoginLimiter.RecordFailure("pat", "192.0.2.1")
+		app.LoginLimiter.RecordFailure("admin:pat", "192.0.2.1")
 	}
 	w = add(`{"type":"admin","username":"pat","password":"anything"}`)
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {

@@ -129,13 +129,14 @@
   status: verified
   critical: true
   effort: 1
-  intent: Five failed admin logins for one account from one address lock it for 15 minutes, whether tried by username or by email alias; other administrators stay open.
+  intent: Five failed admin logins for one account from one address lock it for 15 minutes, whether tried by any form of the username or by email alias; other administrators stay open.
   acceptance:
     - session request POST /admin/api/login '{"username":"PAT","password":"wrong-3"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
     - session request POST /admin/api/login '{"username":"pat","password":"wrong-4"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
     - session request POST /admin/api/login '{"username":"pat","password":"wrong-5"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
     - session request POST /admin/api/login '{"username":"pat.admin@example.test","password":"{PASS}"}' => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
     - session request POST /admin/api/login '{"username":"{OWNER}","password":"{PASS}"}' --jar d => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"ok":true,"redirect":"/admin","role":"admin"}
+    - session gotest ./internal/handlers TestAdminLockoutKeySharedAcrossForms => PASS TestAdminLockoutKeySharedAcrossForms
 - id: require-admin
   status: verified
   critical: true

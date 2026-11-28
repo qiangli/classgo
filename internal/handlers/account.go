@@ -156,14 +156,14 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Username and password required"})
 			return
 		}
-		osUser, adminRole := a.resolveAdmin(req.Username)
+		osUser, adminRole, limiterKey := a.resolveAdminAccount(req.Username)
 		if adminRole == "" {
 			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Not authorized as administrator"})
 			return
 		}
-		// The same lockout as /admin/api/login, keyed on the resolved OS
-		// user, so the two share one budget per account and address.
-		limiterKey := strings.ToLower(osUser)
+		// The same lockout as /admin/api/login, keyed on the matched
+		// account's stable key, so the two share one budget per account
+		// and address whichever form of the name or alias is typed.
 		if a.limitLogin(w, limiterKey, clientIP) {
 			return
 		}

@@ -262,18 +262,47 @@ func normalizeAdminRole(role string) string {
 // session identity should use, so callers get the same login flow whether the
 // user typed their username or their email.
 func (a *App) resolveAdmin(idOrEmail string) (username, role string) {
+	username, role, _ = a.resolveAdminAccount(idOrEmail)
+	return username, role
+}
+
+// resolveAdminAccount is resolveAdmin plus the account's stable lockout key.
+// The key comes from the matched record — the process owner, or the
+// administrators entry matched by email alias or by username — never from the
+// typed form, so every way of naming one account ("John", "COMPUTER\John",
+// "JOHN", its email alias) spends one LoginLimiter budget. It is "admin:" and
+// the record's bare, lower-cased account name; an entry for the process owner
+// shares the owner's key. The OS authentication input (username) is unchanged.
+func (a *App) resolveAdminAccount(idOrEmail string) (username, role, limiterKey string) {
 	id := strings.TrimSpace(idOrEmail)
+	record := ""
 	if strings.Contains(id, "@") {
 		for _, admin := range a.Administrators {
 			if admin.Email != "" && strings.EqualFold(admin.Email, id) {
-				return admin.Username, normalizeAdminRole(admin.Role)
+				username, role, record = admin.Username, normalizeAdminRole(admin.Role), admin.Username
+				break
 			}
 		}
 	}
-	if r := a.getAdminRole(id); r != "" {
-		return id, r
+	if record == "" {
+		role = a.getAdminRole(id)
+		if role == "" {
+			return "", "", ""
+		}
+		username, record = id, a.ProcessUser
+		if !sameUser(id, a.ProcessUser) {
+			for _, admin := range a.Administrators {
+				if sameUser(admin.Username, id) {
+					record = admin.Username
+					break
+				}
+			}
+		}
 	}
-	return "", ""
+	if sameUser(record, a.ProcessUser) {
+		record = a.ProcessUser
+	}
+	return username, role, "admin:" + bareUser(record)
 }
 
 // resolveAdminByEmail maps a verified SSO email to the administrators entry
@@ -384,7 +413,7 @@ func (a *App) HandleAdminLoginAPI(w http.ResponseWriter, r *http.Request) {
 
 	// Resolve the identifier (OS username OR an admin's email alias) to the
 	// canonical OS username + role, then run the unchanged OS-password login.
-	osUser, adminRole := a.resolveAdmin(req.Username)
+	osUser, adminRole, limiterKey := a.resolveAdminAccount(req.Username)
 	if adminRole == "" {
 		log.Printf("Admin login blocked for %q: not in administrators list", req.Username)
 		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Access denied. User not authorized as administrator."})
@@ -393,9 +422,10 @@ func (a *App) HandleAdminLoginAPI(w http.ResponseWriter, r *http.Request) {
 	// Rate-limit before touching the OS authenticator: auth.Authenticate calls
 	// LogonUserW/dscl/PAM, and repeated failures there can trip the OS account's
 	// lockout policy — denying every login (incl. SSH) until it resets. Key on
-	// the resolved OS user so username and email attempts share one budget.
+	// the matched account's stable key (resolveAdminAccount) so every form of
+	// its username and its email alias share one budget, with the switcher's
+	// admin add too.
 	clientIP := ClientIP(r)
-	limiterKey := strings.ToLower(osUser)
 	if a.LoginLimiter != nil {
 		if retryAfter := a.LoginLimiter.Check(limiterKey, clientIP); retryAfter > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
