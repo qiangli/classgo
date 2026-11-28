@@ -47,7 +47,7 @@ printf 'implementation: %s\n' "$impl"
 ```
 
 ### build
-Compile this folder's harness (the Go files of `harness/`, copied to a scratch folder) against the resolved implementation (or the work copy named by `IMPL`) into the bin folder, outside any Go workspace (`GOWORK=off`). A Go overlay places only those files inside the implementation's module, in a package directory with a random name that must not exist there, so nothing is written to the checkout and no file of the checkout compiles into the harness. Compile the database test package once into the bin folder's Go build cache (so the pinned go tests need no network and no first-run compile), and write the `migration` launcher beside the harness.
+Compile this folder's harness (the Go files of `harness/`, copied to a scratch folder) against the resolved implementation (or the work copy named by `IMPL`) into the bin folder, outside any Go workspace (`GOWORK=off`). A Go overlay places only those files inside the implementation's module, in a package directory with a random name that must not exist there, so nothing is written to the checkout and no file of the checkout compiles into the harness. Compile the database test package once into the bin folder's Go build cache (so the pinned go tests need no network and no first-run compile), and write the `migration` launcher beside the harness. The `go version` that ran in the implementation (where `go.mod` may switch the toolchain) is written to `go-version` in the bin folder.
 Effects: read, write, exec
 Band: unmeasured
 
@@ -75,7 +75,9 @@ pkg=zz_shapeware_upgrade_harness_$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
 printf '#!/bin/sh\nLAUNCHER_IMPL=%s LAUNCHER_HARNESS=%s GOCACHE=%s GOMODCACHE=%s GOFLAGS=-mod=readonly GOPROXY=off GOWORK=off exec /bin/sh %s "$@"\n' \
   "$(quote "$impl")" "$(quote "$bin/upgrade-harness")" "$(quote "$bin/gocache")" "$(quote "$modcache")" "$(quote "$PWD/scripts/launcher.sh")" > "$bin/migration"
 chmod +x "$bin/migration"
-printf 'build: ok (%s)\n' "$(go version | cut -d' ' -f3)"
+gv=$(cd "$impl" && go version)
+printf '%s\n' "$gv" > "$bin/go-version"
+printf 'build: ok (%s)\n' "$(printf '%s' "$gv" | cut -d' ' -f3)"
 ```
 
 ### test
@@ -119,7 +121,7 @@ if [ -n "$top" ] && [ -f "$top/shapeware/index.bsh" ]; then (cd "$top" && "$BASH
 ```
 
 ### cert
-Certify the built reference: 3 runs, a fresh HOME per run, no network. `CANDIDATE=<migration launcher>` evaluates another implementation against the reference.
+Certify the built reference: 3 runs, a fresh HOME per run, no network. The build's `go version` is copied to `evidence/go-version.txt`. `CANDIDATE=<migration launcher>` evaluates another implementation against the reference.
 Effects: read, write, exec
 Band: none
 
@@ -127,6 +129,7 @@ Band: none
 set -eu
 ref="$(cd "${SHAPEWARE_BIN:-.shapeware/bin}" && pwd -P)/migration"
 mkdir -p evidence
+cp "$(dirname "$ref")/go-version" evidence/go-version.txt
 ${CONFORM:-"$BASHY" conform} cert --contract CONTRACT.md --reference-cmd "$ref" --candidate-cmd "${CANDIDATE:-$ref}" --bin migration --runs 3 --dir "$(pwd -P)" --fresh-home --timeout 120s --out evidence/cert.json
 ```
 

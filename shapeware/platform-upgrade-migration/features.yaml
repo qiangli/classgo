@@ -18,20 +18,22 @@
   status: verified
   critical: false
   effort: 3
-  intent: An install from before the schema migrations starts on the new binary; its schema is brought up to date, its tracker responses are kept, and a second start changes nothing. The second and third lines pin known issue KI-1 (the legacy tracker items do not reach task_items).
+  intent: An install from before the schema migrations starts on the new binary; its schema is brought up to date, its tracker responses are kept, and a second start changes nothing. The second, third and fifth lines pin known issue KI-1 (the legacy tracker items do not reach task_items).
   acceptance:
     - migration upgrade examples/legacy-no-tracker-items.sql => step 1 MigrateDB: ok / step 2 SeedSampleData: ok / rows tracker_items: 0 / rows student_tracker_items: 0 / rows task_items: 31 / rows task_items (legacy): 0 / rows tracker_responses: 2 / rows users: 0 / column tracker_responses.due_date: present / index idx_tr_due_date: present
     - migration upgrade examples/legacy-tracker-items.sql => step 1 MigrateDB: ok / step 2 SeedSampleData: ok / rows tracker_items: 1 / rows student_tracker_items: 1 / rows task_items: 31 / rows task_items (legacy): 0 / rows tracker_responses: 2 / rows users: 0 / column tracker_responses.due_date: present / index idx_tr_due_date: present
     - migration remigrate examples/legacy-tracker-items.sql => step 1 MigrateDB: ok / step 2 SeedSampleData: ok / step 3 MigrateDB: ok / rows tracker_items: 1 / rows student_tracker_items: 1 / rows task_items: 31 / rows task_items (legacy): 0 / rows tracker_responses: 2 / rows users: 0 / column tracker_responses.due_date: present / index idx_tr_due_date: present
     - migration remigrate examples/legacy-no-tracker-items.sql => step 1 MigrateDB: ok / step 2 SeedSampleData: ok / step 3 MigrateDB: ok / rows tracker_items: 0 / rows student_tracker_items: 0 / rows task_items: 31 / rows task_items (legacy): 0 / rows tracker_responses: 2 / rows users: 0 / column tracker_responses.due_date: present / index idx_tr_due_date: present
+    - migration upgrade examples/legacy-tracker-items.sql --rows => step 1 MigrateDB: ok / step 2 SeedSampleData: ok / rows tracker_items: 1 / rows student_tracker_items: 1 / rows task_items: 31 / rows task_items (legacy): 0 / rows tracker_responses: 2 / rows users: 0 / column tracker_responses.due_date: present / index idx_tr_due_date: present / legacy item: none / response #1: global item 1 Legacy Global Check done due_date null is_late 0 responded_by null / response #2: personal item 1 Legacy Adhoc Homework not_done due_date null is_late 0 responded_by null
 - id: interrupted-upgrade
   status: verified
   critical: false
   effort: 2
-  intent: A legacy install whose first start stopped between MigrateDB and SeedSampleData starts again. Both lines pin known issue KI-2 (every later MigrateDB fails on idx_tr_due_date).
+  intent: A legacy install whose first start stopped between MigrateDB and SeedSampleData starts again. All three lines pin known issue KI-2 (every later MigrateDB fails on idx_tr_due_date, and the late sign-off values of the responses are lost with their columns).
   acceptance:
     - migration upgrade examples/upgraded-once-empty-task-items.sql => step 1 MigrateDB: error: SQL logic error: no such column: due_date (1) / step 2 SeedSampleData: not run / rows tracker_items: 1 / rows student_tracker_items: 1 / rows task_items: 0 / rows task_items (legacy): 0 / rows tracker_responses: 2 / rows users: 0 / column tracker_responses.due_date: absent / index idx_tr_due_date: absent
     - migration remigrate examples/upgraded-once-empty-task-items.sql => step 1 MigrateDB: error: SQL logic error: no such column: due_date (1) / step 2 SeedSampleData: not run / step 3 MigrateDB: error: SQL logic error: no such column: due_date (1) / rows tracker_items: 1 / rows student_tracker_items: 1 / rows task_items: 0 / rows task_items (legacy): 0 / rows tracker_responses: 2 / rows users: 0 / column tracker_responses.due_date: absent / index idx_tr_due_date: absent
+    - migration remigrate examples/upgraded-once-late-signoff.sql --rows => step 1 MigrateDB: error: SQL logic error: no such column: due_date (1) / step 2 SeedSampleData: not run / step 3 MigrateDB: error: SQL logic error: no such column: due_date (1) / rows tracker_items: 1 / rows student_tracker_items: 1 / rows task_items: 0 / rows task_items (legacy): 0 / rows tracker_responses: 3 / rows users: 0 / column tracker_responses.due_date: absent / index idx_tr_due_date: absent / legacy item: none / legacy items after step 3: same as after step 2 / response #1: global item 1 Legacy Global Check done due_date absent is_late absent responded_by absent / response #2: personal item 1 Legacy Adhoc Homework not_done due_date absent is_late absent responded_by absent / response #3: personal item 1 Legacy Adhoc Homework done due_date absent is_late absent responded_by absent
 - id: pinned-tests
   status: verified
   critical: false
@@ -49,21 +51,26 @@
     - migration upgrade examples/missing.sql => ERROR 1 error: cannot read fixture examples/missing.sql
     - migration upgrade examples/not-sql.sql => ERROR 1 error: fixture examples/not-sql.sql does not load
     - migration upgrade => ERROR 2 usage: migration
+    - migration upgrade examples/legacy-tracker-items.sql --all => ERROR 2 usage: migration
 - id: legacy-items-carried
   status: tbd
   critical: false
   effort: 3
   resolves: KI-1
-  intent: When an install from before task_items starts on the new binary, its legacy tracker items (one global, one per student, in the fixture) arrive in task_items, linked to their legacy rows, and the tracker responses are kept; a second start does not copy them again.
+  intent: When an install from before task_items starts on the new binary, its legacy tracker items (one global, one per student, in the fixture) arrive in task_items, each linked to its legacy table and id, the global one for every student (scope 1) and the per-student one assigned to its student (scope 3, S001), and the tracker responses are kept; a second start leaves the same rows, with the same ids, and copies nothing again.
   acceptance:
     - migration upgrade examples/legacy-tracker-items.sql => step 1 MigrateDB: ok / step 2 SeedSampleData: ok / ... / rows task_items (legacy): 2 / rows tracker_responses: 2 / ... / column tracker_responses.due_date: present / index idx_tr_due_date: present
     - migration remigrate examples/legacy-tracker-items.sql => step 1 MigrateDB: ok / step 2 SeedSampleData: ok / step 3 MigrateDB: ok / ... / rows task_items (legacy): 2 / rows tracker_responses: 2 / ... / column tracker_responses.due_date: present / index idx_tr_due_date: present
+    - migration upgrade examples/legacy-tracker-items.sql --rows => step 1 MigrateDB: ok / step 2 SeedSampleData: ok / ... / rows task_items (legacy): 2 / rows tracker_responses: 2 / ... / legacy item: student_tracker_items #1 -> task_items #... scope 3 student S001 name Legacy Adhoc Homework / legacy item: tracker_items #1 -> task_items #... scope 1 student - name Legacy Global Check / response #1: global item ... Legacy Global Check done due_date null is_late 0 responded_by null / response #2: personal item ... Legacy Adhoc Homework not_done due_date null is_late 0 responded_by null
+    - migration remigrate examples/legacy-tracker-items.sql --rows => step 1 MigrateDB: ok / step 2 SeedSampleData: ok / step 3 MigrateDB: ok / ... / rows task_items (legacy): 2 / rows tracker_responses: 2 / ... / legacy item: student_tracker_items #1 -> task_items #... scope 3 student S001 name Legacy Adhoc Homework / legacy item: tracker_items #1 -> task_items #... scope 1 student - name Legacy Global Check / legacy items after step 3: same as after step 2 / response #1: global item ... Legacy Global Check done due_date null is_late 0 responded_by null / response #2: personal item ... Legacy Adhoc Homework not_done due_date null is_late 0 responded_by null
 - id: repeat-migrate-noop
   status: tbd
   critical: false
   effort: 2
   resolves: KI-2
-  intent: Running MigrateDB again on a database it has already migrated is a no-op that succeeds, also when task_items is still empty; an install whose first start was interrupted starts normally the next time, with its legacy items carried over.
+  intent: Running MigrateDB again on a database it has already migrated is a no-op that succeeds, also when task_items is still empty; an install whose first start was interrupted starts normally the next time, with its legacy items carried over, and the late sign-off values of its responses (due date, late flag, who signed off) are kept.
   acceptance:
     - migration upgrade examples/upgraded-once-empty-task-items.sql => step 1 MigrateDB: ok / step 2 SeedSampleData: ok / ... / rows task_items (legacy): 2 / rows tracker_responses: 2 / ... / column tracker_responses.due_date: present / index idx_tr_due_date: present
     - migration remigrate examples/upgraded-once-empty-task-items.sql => step 1 MigrateDB: ok / step 2 SeedSampleData: ok / step 3 MigrateDB: ok / ... / column tracker_responses.due_date: present / index idx_tr_due_date: present
+    - migration upgrade examples/upgraded-once-late-signoff.sql --rows => step 1 MigrateDB: ok / step 2 SeedSampleData: ok / ... / rows task_items (legacy): 2 / rows tracker_responses: 3 / ... / column tracker_responses.due_date: present / index idx_tr_due_date: present / legacy item: student_tracker_items #1 -> task_items #... scope 3 student S001 name Legacy Adhoc Homework / legacy item: tracker_items #1 -> task_items #... scope 1 student - name Legacy Global Check / ... / response #3: personal item ... Legacy Adhoc Homework done due_date 2026-02-15 is_late 1 responded_by T01
+    - migration remigrate examples/upgraded-once-late-signoff.sql --rows => step 1 MigrateDB: ok / step 2 SeedSampleData: ok / step 3 MigrateDB: ok / ... / rows task_items (legacy): 2 / rows tracker_responses: 3 / ... / column tracker_responses.due_date: present / index idx_tr_due_date: present / legacy item: student_tracker_items #1 -> task_items #... scope 3 student S001 name Legacy Adhoc Homework / legacy item: tracker_items #1 -> task_items #... scope 1 student - name Legacy Global Check / legacy items after step 3: same as after step 2 / ... / response #3: personal item ... Legacy Adhoc Homework done due_date 2026-02-15 is_late 1 responded_by T01

@@ -47,7 +47,7 @@ This folder specifies the `platform-upgrade-migration` surface of `https://githu
 
 ## Use
 
-- `migration upgrade FIXTURE`, `remigrate FIXTURE` and `fresh` run the production boot order on a new temporary SQLite file and print a fixed report of step results and row counts; `gotest PKG NAME` runs one of ClassGo's own go tests.
+- `migration upgrade FIXTURE [--rows]`, `remigrate FIXTURE [--rows]` and `fresh` run the production boot order on a new temporary SQLite file and print a fixed report of step results and row counts (with `--rows`, also the legacy-derived task items and the tracker responses, row by row); `gotest PKG NAME` runs one of ClassGo's own go tests. A fixture may only build the database it is loaded into (`CONTRACT.md`, rule 8).
 - The rules, the fixtures and every worked output are in `CONTRACT.md`.
 
 ## What this surface is and is not
@@ -69,7 +69,7 @@ A fix of KI-1 or KI-2 changes pinned behaviour (U-04 to U-08 and the verified li
 
 **Owner question: the sample items.** Should a fixed upgrade of an install that has legacy tracker items also add the 31 sample task items? Today `SeedSampleData` adds them only to an empty `task_items`, so once the legacy items arrive first it adds none. The tbd features leave the total count of `task_items` open (`...`) until the owner decides.
 
-The harness (`harness/main.go`, `package main`) is surface tooling: the `build` step copies it to a scratch folder and compiles it against the implementation's `internal/database` through a Go overlay, so it is never written into the checkout, no file of the checkout compiles into it, and never built into the `classgo` binary. It never opens `~/.classgo`, a repository `config.json`, a real data folder or a credential, and reaches no network.
+The harness (`harness/main.go`, `package main`) is surface tooling: the `build` step copies it to a scratch folder and compiles it against the implementation's `internal/database` through a Go overlay, so it is never written into the checkout, no file of the checkout compiles into it, and never built into the `classgo` binary. It never opens `~/.classgo`, a repository `config.json`, a real data folder or a credential, and reaches no network. It loads a fixture only through an allow-list of statement kinds, on a connection that cannot attach another database, so a fixture cannot write outside its temporary directory; `checks/selftest.bsh`, run by `checks/acceptance.bsh`, checks that with hostile fixtures it writes on the fly, and checks the `gotest` refusals.
 
 ## Known issues
 
@@ -79,7 +79,7 @@ The harness (`harness/main.go`, `package main`) is surface tooling: the `build` 
   forbidden: inserting the legacy rows into `task_items` by hand; deleting the sample items so that the copy step runs (that reaches KI-2)
   expires: 2027-02-28
   todo: 1729d79ab1b5
-- KI-2 [open] feature:interrupted-upgrade when `task_items` is empty and a legacy tracker table has rows, `MigrateDB` fails with `SQL logic error: no such column: due_date (1)` and the program stops; it fails the same way at every later start, so such an install cannot start (U-06, U-07). This is reached by a legacy install whose first start stopped between `MigrateDB` and `SeedSampleData` -> report it; do not start the install again in a loop, and keep a copy of its `classgo.db` before any repair
+- KI-2 [open] feature:interrupted-upgrade when `task_items` is empty and a legacy tracker table has rows, `MigrateDB` fails with `SQL logic error: no such column: due_date (1)` and the program stops; it fails the same way at every later start, so such an install cannot start (U-06, U-07); the due date, late flag and signer of every response are lost with their columns (U-17). This is reached by a legacy install whose first start stopped between `MigrateDB` and `SeedSampleData` -> report it; do not start the install again in a loop, and keep a copy of its `classgo.db` before any repair
   retry: 1
   cause: proven (run 2026-11-28: `addMissingColumns` adds `tracker_responses.due_date`, then the copy step into `task_items` rebuilds `tracker_responses` from a column list without `due_date`, `is_late` and `responded_by`, commits, and the schema's `CREATE INDEX idx_tr_due_date` then fails; the copy itself inserts nothing (KI-1), so `task_items` stays empty and the next start takes the same path)
   forbidden: dropping or recreating `tracker_responses` by hand; editing `task_items` to skip the step
@@ -95,7 +95,7 @@ Measured 2026-11-28 on one machine, the only venue this spec has been run on:
 | OS | macOS 26.5.1, arm64 |
 | bashy | 5.3.0(1)-bashy-dev |
 | Judge | conform, a standalone build of commit `75bc1c2` |
-| Go | 1.26.1; the module cache of the host, read only |
+| Go | at least the `go.mod` requirement (1.26.1); a newer toolchain is fine, an older one is switched by `GOTOOLCHAIN`. The Go that built and ran the certified reference is in `evidence/go-version.txt` (the `go_version` in `cert.json` is the judge's own build, not ClassGo's). The module cache of the host, read only |
 | SQLite | the pure-Go driver ClassGo uses (`modernc.org/sqlite`, from `go.mod`); the `sqlite3` shell only made the third fixture once |
 | Network | none; `source` (and so `alone`) clones the public repository over the network only when this folder stands alone |
 | Absent, and not needed | a real ClassGo database or data folder, `~/.classgo`, `config.json`, a running ClassGo, a listening port, a session or sign-in |
