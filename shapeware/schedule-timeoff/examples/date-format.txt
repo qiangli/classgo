@@ -1,0 +1,10 @@
+# Save refuses a date that is not a real calendar date written YYYY-MM-DD,
+# on a create and on an edit, and writes nothing. Boundary pair: 2028-02-29
+# is a date, 2027-02-29 is not. The other values stay unchecked.
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","user_type":"teacher","date":"2026-02-30","type":"sick"}
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","user_type":"teacher","date":"2026-6-1","type":"sick"}
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","user_type":"teacher","date":"2026-06-01T00:00:00","type":"sick"}
+admin:T009 POST /api/v1/timeoff/save {"user_id":"NOBODY","user_type":"martian","date":"2028-02-29","type":"holiday","hours":-3}
+admin:T009 POST /api/v1/timeoff/save {"id":1,"user_id":"NOBODY","user_type":"martian","date":"2027-02-29","type":"holiday"}
+admin:T009 POST /api/v1/timeoff/save {"id":1,"user_id":"NOBODY","user_type":"martian","date":"2028-3-01","type":"holiday"}
+rows

@@ -1912,6 +1912,34 @@ func TestS1C_TimeOffListSaveDelete(t *testing.T) {
 		})
 	}
 
+	// A date that is not a valid calendar date written YYYY-MM-DD is refused
+	// with 400 on a create and on an edit, and nothing is written (owner
+	// decision 2026-11-28, shapeware/schedule-timeoff timeoff-date-format).
+	before = mustCount(t, app.DB, `SELECT COUNT(*) FROM timeoff`)
+	for _, tc := range []struct{ name, body string }{
+		{"no 30 February", `{"user_id":"T003","user_type":"teacher","date":"2026-02-30","type":"sick"}`},
+		{"unpadded", `{"user_id":"T003","user_type":"teacher","date":"2026-6-1","type":"sick"}`},
+		{"with a time", `{"user_id":"T003","user_type":"teacher","date":"2026-06-01T00:00:00","type":"sick"}`},
+		{"no 29 February in 2027", `{"user_id":"T003","user_type":"teacher","date":"2027-02-29","type":"sick"}`},
+		{"edit to a malformed date", fmt.Sprintf(`{"id":%d,"user_id":"T001","user_type":"teacher","date":"2026-13-01","type":"sick","notes":"bad"}`, id)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := reqWithSession(http.MethodPost, "/api/v1/timeoff/save", tc.body, app, "admin", "", "T009")
+			w := doReq(app.HandleTimeOffSave, req)
+			resp := mustDecode(t, w)
+			if w.Code != http.StatusBadRequest || resp["error"] != "Date must be YYYY-MM-DD" || resp["ok"] != nil {
+				t.Errorf("code=%d resp=%v, want 400 Date must be YYYY-MM-DD", w.Code, resp)
+			}
+		})
+	}
+	if after := mustCount(t, app.DB, `SELECT COUNT(*) FROM timeoff`); after != before {
+		t.Errorf("a refused date must write nothing: %d -> %d rows", before, after)
+	}
+	app.DB.QueryRow(`SELECT date, type, COALESCE(notes,'') FROM timeoff WHERE id = ?`, id).Scan(&date, &typ, &notes)
+	if date != "2026-06-10" || typ != "personal" || notes != "changed" {
+		t.Errorf("row after a refused edit = date %q type %q notes %q, want it unchanged", date, typ, notes)
+	}
+
 	// Update of a nonexistent id: refused with 404 and an error, nothing
 	// written (KI-1 of shapeware/schedule-timeoff, fixed).
 	body = `{"id":999999,"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"sick","reason":"x"}`
@@ -1965,6 +1993,44 @@ func TestS1C_TimeOffListSaveDelete(t *testing.T) {
 	}
 	if origID == 0 || dupID != origID || dupType != "personal" || dupNotes != "" || dupCreatedBy != "admin" {
 		t.Errorf("row after refused duplicate = id %d (was %d) type %q notes %q created_by %q, want it unchanged", dupID, origID, dupType, dupNotes, dupCreatedBy)
+	}
+
+	// Edit of the date onto a taken (user_id, user_type, date, schedule_type):
+	// the T001 record of 2026-06-20 exists, so moving the first record there is
+	// refused with 409 and nothing changes (KI-3 of shapeware/schedule-timeoff,
+	// fixed).
+	body = fmt.Sprintf(`{"id":%d,"user_id":"T001","user_type":"teacher","date":"2026-06-20","type":"sick","hours":7,"notes":"taken"}`, id)
+	req = reqWithSession(http.MethodPost, "/api/v1/timeoff/save", body, app, "admin", "", "T009")
+	w = doReq(app.HandleTimeOffSave, req)
+	resp = mustDecode(t, w)
+	if errMsg, _ := resp["error"].(string); w.Code != http.StatusConflict || errMsg != "Time off already exists for this date and schedule type" || resp["ok"] != nil {
+		t.Errorf("edit onto a taken date: code=%d resp=%v, want 409 with the duplicate message", w.Code, resp)
+	}
+	app.DB.QueryRow(`SELECT date, type, hours, COALESCE(notes,'') FROM timeoff WHERE id = ?`, id).Scan(&date, &typ, &hours, &notes)
+	if date != "2026-06-10" || typ != "personal" || hours != 2 || notes != "changed" {
+		t.Errorf("row after refused edit = date %q typ %q hours %v notes %q, want it unchanged", date, typ, hours, notes)
+	}
+
+	// Edit of the date to a free date: the same record (same id, no row added)
+	// moves to the new date with the fields as sent; user and creator stay
+	// (KI-3 of shapeware/schedule-timeoff, fixed).
+	before = mustCount(t, app.DB, `SELECT COUNT(*) FROM timeoff`)
+	body = fmt.Sprintf(`{"id":%d,"user_id":"T001","user_type":"teacher","date":"2026-06-11","type":"personal","hours":2,"notes":"moved"}`, id)
+	req = reqWithSession(http.MethodPost, "/api/v1/timeoff/save", body, app, "admin", "", "T042")
+	w = doReq(app.HandleTimeOffSave, req)
+	resp = mustDecode(t, w)
+	if w.Code != http.StatusOK || resp["ok"] != true || resp["id"] != float64(id) {
+		t.Fatalf("edit to a free date: code=%d resp=%v, want 200 ok with id %d", w.Code, resp, id)
+	}
+	if after := mustCount(t, app.DB, `SELECT COUNT(*) FROM timeoff`); after != before {
+		t.Errorf("an edit of the date must not add a row: %d -> %d", before, after)
+	}
+	app.DB.QueryRow(`SELECT user_id, user_type, date, notes, COALESCE(created_by,'') FROM timeoff WHERE id = ?`, id).Scan(&userID, &userType, &date, &notes, &createdBy)
+	if userID != "T001" || userType != "teacher" || date != "2026-06-11" || notes != "moved" || createdBy != "T009" {
+		t.Errorf("moved row = user %q type %q date %q notes %q created_by %q, want T001 teacher 2026-06-11 moved T009", userID, userType, date, notes, createdBy)
+	}
+	if n := mustCount(t, app.DB, `SELECT COUNT(*) FROM timeoff WHERE user_id = 'T001' AND date = '2026-06-10'`); n != 0 {
+		t.Errorf("the old date should hold no T001 record after the move, got %d", n)
 	}
 
 	// List: all records, then filtered by user and date range.

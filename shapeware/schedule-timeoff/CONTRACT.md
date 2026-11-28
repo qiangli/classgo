@@ -30,11 +30,11 @@ The alternative, only cited Go tests plus anonymous refusals over HTTP, was not 
 2. **The own list needs a session.** `/api/dashboard/my-timeoff` answers any valid session; with no cookie, or one that names no session, it redirects (`302`) to `/login` (T-08). The handler's own `401` (`{"error":"Not authenticated"}`, pinned by T-15's test, which calls the handler directly) is never reached through the route.
 3. **Methods.** The list and the own list take `GET` only; save and delete take `POST` only. Any other method is `405` `text/plain` `Method not allowed`, checked after the session rule (T-06, T-07).
 4. **Create.** A save whose `id` is missing, `0` or negative creates a record from `user_id`, `user_type`, `date`, `type`, `schedule_type`, `hours` and `notes` and answers `200` `{"id":N,"ok":true}` with the new row id. `created_by` is the caller's entity id, or, when the session has none, its username (T-01). Ids count up from 1 in a fresh database.
-5. **Required and allowed values.** `user_id`, `date` and `type` must be non-empty, else `400` `{"error":"user_id, date, and type are required"}`; `type` must be `holiday`, `sick` or `personal` (exact, lower case), else `400` `{"error":"type must be holiday, sick, or personal"}`. Boundary pair: `sick` is accepted, `vacation` is refused. A body that is not a JSON object of the expected field types (for example `{`, or `"id":"1"`) is `400` `{"error":"Invalid request"}`. Nothing else is checked: an unknown `user_id`, any `user_type`, a `date` that is not a date and negative `hours` are stored as sent (T-06). `schedule_type` is `""` (all), `office`, `tutoring` or `class` in the admin page, but the route stores any text.
-6. **Update by id.** A save with an `id` above 0 sets that record's `type`, `schedule_type`, `hours` and `notes` and answers `200` `{"id":ID,"ok":true}`; its `user_id`, `user_type`, `date` and `created_by` stay as they were, whatever the body says (T-01, T-04). Further:
+5. **Required and allowed values.** `user_id`, `date` and `type` must be non-empty, else `400` `{"error":"user_id, date, and type are required"}`; `type` must be `holiday`, `sick` or `personal` (exact, lower case), else `400` `{"error":"type must be holiday, sick, or personal"}`. Boundary pair: `sick` is accepted, `vacation` is refused. A body that is not a JSON object of the expected field types (for example `{`, or `"id":"1"`) is `400` `{"error":"Invalid request"}`. `date` must be a valid calendar date written `YYYY-MM-DD` (it parses with Go's layout `2006-01-02` and formats back to the same text), else `400` `{"error":"Date must be YYYY-MM-DD"}`, on a create and on an edit, and nothing is written; this is checked after `type`, and an empty `date` is the required-fields refusal above. Boundary pair: `2028-02-29` is accepted, `2027-02-29` is refused, and so are `2026-02-30`, `2026-6-1` and a date followed by a time (T-06, T-19). Nothing else is checked: an unknown `user_id`, any `user_type` and negative `hours` are stored as sent (T-19). `schedule_type` is `""` (all), `office`, `tutoring` or `class` in the admin page, but the route stores any text.
+6. **Update by id.** A save with an `id` above 0 sets that record's `date`, `type`, `schedule_type`, `hours` and `notes` and answers `200` `{"id":ID,"ok":true}`; its id, `user_id`, `user_type` and `created_by` stay as they were, whatever the body says (T-01, T-04, T-16, T-18). Further:
    - an `id` that no record has is refused with `404` `{"error":"Time off not found"}` and writes nothing (KI-1 fixed, T-02);
-   - a new `date` in an edit is ignored without a word (KI-3, T-04);
-   - an update whose new `schedule_type` makes it equal, on `(user_id, user_type, date, schedule_type)`, to another record is refused with `409` `{"error":"Time off already exists for this date and schedule type"}` and writes nothing (T-05; it was `500` `{"error":"Database error"}` before the fix of KI-2).
+   - a new `date` in an edit moves the record to that date (KI-3 fixed, T-04, T-16); before the fix it was ignored without a word, and the rest of the edit landed on the old date;
+   - an update whose new `date` or `schedule_type` makes it equal, on `(user_id, user_type, date, schedule_type)`, to another record is refused with `409` `{"error":"Time off already exists for this date and schedule type"}` and writes nothing (T-05, T-17; a new schedule type was `500` `{"error":"Database error"}` before the fix of KI-2, a new date was ignored before the fix of KI-3). Boundary pair: another person's record on the new date is no collision (T-16), the same person's is (T-17).
 7. **One record per person, user type, date and schedule type.** A create for a key that already has a record is refused with `409` `{"error":"Time off already exists for this date and schedule type"}`; the existing record keeps its id, type, hours, notes and creator, and nothing is written (KI-2 fixed, T-03). Boundary pair: the same person and date with schedule type `office` and with `class` are two records (T-05).
 8. **Delete.** `{"id":N}` deletes that record and answers `200` `{"ok":true}`; an id that no record has answers the same and deletes nothing; a malformed body is `400` `{"error":"Invalid request"}` (T-01, T-06).
 9. **Lists.** The list returns a JSON array of every record (or `[]`), each with `id`, `user_id`, `user_type`, `date`, `type`, `schedule_type`, `hours`, `notes`, `created_by` and `created_at`, ordered by `date` descending, then `user_id`. `user_id`, `user_type`, `from` and `to` filter by equality and by `from <= date <= to` (text comparison); an empty or missing filter is not applied (T-01). The own list applies the caller's session entity id and user type as the two equality filters, plus `from` and `to`: a teacher sees only rows with their id and `user_type` `teacher`, and a caller with no records gets `[]` (T-07). `created_at` is the local time of the insert; the harness prints every such value as `"<datetime>"`.
@@ -64,8 +64,12 @@ The alternative, only cited Go tests plus anonymous refusals over HTTP, was not 
 | `examples/update-missing-id.txt` | a create, then a save with id 999 | T-02 |
 | `examples/duplicate.txt` | two creates for the same person, user type, date and schedule type | T-03 |
 | `examples/edit-date.txt` | a create, then an edit that changes the date | T-04 |
+| `examples/edit-move.txt` | a create, another person's record on a later date, then an edit of the first to that date with every other field changed, by another admin | T-16; `timeoff-edit-moves-date` |
+| `examples/edit-date-taken.txt` | two records of one person on two dates, then an edit of the first onto the second's date | T-17; `timeoff-edit-moves-date` |
+| `examples/edit-same-date.txt` | a create, then an edit that keeps the date and changes every other field, by another admin | T-18; `timeoff-edit-moves-date` |
 | `examples/update-collision.txt` | two records that differ only in schedule type, then an update that would make them equal | T-05 |
-| `examples/validation.txt` | each refusal of save and delete, two wrong methods, a delete of an id that no record has, an unchecked create | T-06 |
+| `examples/validation.txt` | each refusal of save and delete, two wrong methods, a delete of an id that no record has, a create with a date that is not a date | T-06 |
+| `examples/date-format.txt` | three creates with dates that are not `YYYY-MM-DD` calendar dates, a create on 29 February of a leap year with unchecked other values, two edits of it to malformed dates | T-19; `timeoff-date-format` |
 | `examples/my-timeoff.txt` | three records, then the own list of a teacher, with a date filter, of a student, and with the wrong method | T-07 |
 | `examples/access.txt` | each kind of refused caller on each route | T-08 |
 | `examples/other-route.txt` | a valid step, then a step on a route outside this surface | T-11 |
@@ -86,8 +90,9 @@ Errors of the harness itself (a scenario or request it refuses, a database it ca
 ## Open questions (for the owner)
 
 - **Settled by the fix of KI-1 and KI-2 (story B4).** A save with an unknown id is `404` (the status ClassGo already gives a missing record), a duplicate create is `409`, and an update into a duplicate (T-05) is `409` as well, all in the handlers' error shape (`{"error": "<message>"}`, no `ok` key). The fix chose the messages `Time off not found` and `Time off already exists for this date and schedule type`; the admin page shows them as is, so the owner may still rename them (a spec change of T-02, T-03, T-05 and their lines).
-- **An edit of the date (KI-3).** Should an edit move the record to the new date (and then be refused with `409` if that key is taken), or should the date not be editable (the admin page would then disable the field, as it does the teacher)? No failing example until decided.
-- **Unchecked values (rule 5).** Should save refuse a `user_id` that is no teacher, a `date` that is not `YYYY-MM-DD`, negative `hours`, or a `schedule_type` outside the four the page offers? Recorded as today's behaviour, not as known issues.
+- **An edit of the date (KI-3), settled by the owner on 2026-11-28 (story B4c).** An edit moves the record to the new date. If the new `(user_id, user_type, date, schedule_type)` is another record's, the edit answers `409` with the duplicate save's message, `Time off already exists for this date and schedule type`, and changes nothing. Fixed: `timeoff-edit-moves-date` (`resolves: KI-3`) is verified, and T-04, T-16, T-17 and T-14 carry the fixed output. The admin page shows the `409` message as is, so the owner may still rename it (a spec change of T-03, T-05, T-17 and their lines).
+- **The date's form (rule 5), settled by the owner on 2026-11-28 (story B4c).** Create and edit refuse a `date` that is not a valid calendar date written `YYYY-MM-DD` (Go's `time.Parse("2006-01-02", date)` succeeds and formatting the result gives the input back), with `400` `{"error":"Date must be YYYY-MM-DD"}`, and write nothing; an empty `date` keeps the required-fields refusal. Fixed: `timeoff-date-format` is verified, and T-06, T-19 and T-14 carry the fixed output. Before the fix every such date was stored as sent.
+- **Unchecked values (rule 5).** Should save refuse a `user_id` that is no teacher, negative `hours`, or a `schedule_type` outside the four the page offers? Recorded as today's behaviour, not as known issues.
 
 ## Not covered
 
@@ -163,7 +168,7 @@ row 1 user_id="T002" user_type="teacher" date="2026-06-12" type="personal" sched
 exit: 0
 
 ### T-04
-Pins KI-3, today's behaviour: an edit that changes the date answers `ok`, and the record keeps its old date (rule 6).
+KI-3, fixed: an edit that changes the date moves the record to the new date; it keeps its id, person, user type and creator (rule 6).
 ```console
 $ timeoff run examples/edit-date.txt
 > admin:T009 POST /api/v1/timeoff/save
@@ -173,7 +178,7 @@ $ timeoff run examples/edit-date.txt
 200 application/json
 {"id":1,"ok":true}
 rows: 1
-row 1 user_id="T001" user_type="teacher" date="2026-06-10" type="sick" schedule_type="" hours=0 notes="" created_by="T009"
+row 1 user_id="T001" user_type="teacher" date="2026-07-01" type="sick" schedule_type="" hours=0 notes="" created_by="T009"
 ```
 exit: 0
 
@@ -197,7 +202,7 @@ row 2 user_id="T001" user_type="teacher" date="2026-06-10" type="sick" schedule_
 exit: 0
 
 ### T-06
-Each refusal of save and delete, the wrong methods, a delete of an id that no record has, and a create whose values are not checked (rules 3, 5, 8).
+Each refusal of save and delete, the wrong methods, a delete of an id that no record has, and a create whose `date` is `not-a-date`, refused since the date check (it was stored as sent, with its unknown user, user type `martian` and hours `-3`); nothing is written (rules 3, 5, 8).
 ```console
 $ timeoff run examples/validation.txt
 > admin:T009 POST /api/v1/timeoff/save
@@ -231,10 +236,9 @@ Method not allowed
 200 application/json
 {"ok":true}
 > admin:T009 POST /api/v1/timeoff/save
-200 application/json
-{"id":1,"ok":true}
-rows: 1
-row 1 user_id="NOBODY" user_type="martian" date="not-a-date" type="holiday" schedule_type="" hours=-3 notes="" created_by="T009"
+400 application/json
+{"error":"Date must be YYYY-MM-DD"}
+rows: 0
 ```
 exit: 0
 
@@ -343,7 +347,7 @@ usage: timeoff run SCENARIO | request CALLER METHOD PATH [BODY] | gotest PKG NAM
 exit: 2
 
 ### T-14
-ClassGo's own time-off test, flipped with the fix of KI-1 and KI-2: it expects `404` with an error for an update of id 999999 and nothing written, and `409` with an error for a duplicate create, the existing row keeping its id, type, notes and creator.
+ClassGo's own time-off test, flipped with the fix of KI-1 and KI-2 and extended with the fix of KI-3: it expects `404` with an error for an update of id 999999 and nothing written, `409` with an error for a duplicate create, the existing row keeping its id, type, notes and creator, `409` with the duplicate message for an edit onto a taken date, the row unchanged, an edit to a free date moving the same row (same id, no row added, the old date empty, user and creator kept), and `400` `Date must be YYYY-MM-DD` for a create or an edit with a date that is not a `YYYY-MM-DD` calendar date, nothing written.
 ```console
 $ timeoff gotest . TestS1C_TimeOffListSaveDelete
 PASS TestS1C_TimeOffListSaveDelete
@@ -355,5 +359,85 @@ ClassGo's own test of the own list: scoped to the caller's id and user type, dat
 ```console
 $ timeoff gotest . TestS1C_MyTimeOff
 PASS TestS1C_MyTimeOff
+```
+exit: 0
+
+### T-16
+KI-3, fixed: an edit of id 1 to a date on which another person has a record, with every other field changed, by another admin, moves record 1 to that date with the type, schedule type, hours and notes as sent; its id, person, user type and creator stay, and record 2 is untouched (rule 6).
+```console
+$ timeoff run examples/edit-move.txt
+> admin:T009 POST /api/v1/timeoff/save
+200 application/json
+{"id":1,"ok":true}
+> admin:T009 POST /api/v1/timeoff/save
+200 application/json
+{"id":2,"ok":true}
+> admin POST /api/v1/timeoff/save
+200 application/json
+{"id":1,"ok":true}
+rows: 2
+row 1 user_id="T001" user_type="teacher" date="2026-07-01" type="personal" schedule_type="office" hours=2 notes="moved" created_by="T009"
+row 2 user_id="T002" user_type="teacher" date="2026-07-01" type="holiday" schedule_type="" hours=0 notes="" created_by="T009"
+```
+exit: 0
+
+### T-17
+KI-3, fixed: an edit of id 1 onto the date of the same person's record 2 (same user type and schedule type) is refused with 409 and the duplicate save's message; both records are unchanged (rules 6, 7).
+```console
+$ timeoff run examples/edit-date-taken.txt
+> admin:T009 POST /api/v1/timeoff/save
+200 application/json
+{"id":1,"ok":true}
+> admin:T009 POST /api/v1/timeoff/save
+200 application/json
+{"id":2,"ok":true}
+> admin POST /api/v1/timeoff/save
+409 application/json
+{"error":"Time off already exists for this date and schedule type"}
+rows: 2
+row 1 user_id="T001" user_type="teacher" date="2026-06-10" type="sick" schedule_type="" hours=4 notes="flu" created_by="T009"
+row 2 user_id="T001" user_type="teacher" date="2026-07-01" type="holiday" schedule_type="" hours=0 notes="trip" created_by="T009"
+```
+exit: 0
+
+### T-18
+An edit that keeps the date updates the record in place: the type, schedule type, hours and notes as sent; its person, user type, date and creator stay (rule 6).
+```console
+$ timeoff run examples/edit-same-date.txt
+> admin:T009 POST /api/v1/timeoff/save
+200 application/json
+{"id":1,"ok":true}
+> admin POST /api/v1/timeoff/save
+200 application/json
+{"id":1,"ok":true}
+rows: 1
+row 1 user_id="T001" user_type="teacher" date="2026-06-10" type="personal" schedule_type="class" hours=1.5 notes="changed" created_by="T009"
+```
+exit: 0
+
+### T-19
+A date that is not a valid calendar date written `YYYY-MM-DD` is refused with 400 on a create (`2026-02-30`, `2026-6-1`, a date with a time) and on an edit (`2027-02-29`, `2028-3-01`), and nothing is written; `2028-02-29` is accepted, with the other values unchecked (rule 5).
+```console
+$ timeoff run examples/date-format.txt
+> admin:T009 POST /api/v1/timeoff/save
+400 application/json
+{"error":"Date must be YYYY-MM-DD"}
+> admin:T009 POST /api/v1/timeoff/save
+400 application/json
+{"error":"Date must be YYYY-MM-DD"}
+> admin:T009 POST /api/v1/timeoff/save
+400 application/json
+{"error":"Date must be YYYY-MM-DD"}
+> admin:T009 POST /api/v1/timeoff/save
+200 application/json
+{"id":1,"ok":true}
+> admin:T009 POST /api/v1/timeoff/save
+400 application/json
+{"error":"Date must be YYYY-MM-DD"}
+> admin:T009 POST /api/v1/timeoff/save
+400 application/json
+{"error":"Date must be YYYY-MM-DD"}
+rows: 1
+row 1 user_id="NOBODY" user_type="martian" date="2028-02-29" type="holiday" schedule_type="" hours=-3 notes="" created_by="T009"
 ```
 exit: 0
