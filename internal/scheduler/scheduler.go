@@ -58,7 +58,10 @@ func NewHandler(s gocron.Scheduler) *Handler {
 }
 
 // RegisterRoutes registers all scheduler UI routes on the given mux with auth middleware.
-func (h *Handler) RegisterRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
+func (h *Handler) RegisterRoutes(mux interface {
+	Handle(string, http.Handler)
+	HandleFunc(string, func(http.ResponseWriter, *http.Request))
+}, auth func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("/api/v1/scheduler/jobs", auth(h.handleJobs))
 	mux.HandleFunc("/api/v1/scheduler/jobs/", auth(h.handleJobByID))
 	mux.HandleFunc("/api/v1/scheduler/status", auth(h.handleStatus))
