@@ -49,8 +49,21 @@ The digest `cert.json` records for the reference is that of the launcher the
 
 ## Candidate check
 
-`checks/candidate.bsh` graded three git worktrees of the lift branch; see the
-table appended below once run.
+`checks/candidate.bsh` graded four git worktrees of the lift branch (commit
+`52738c3`):
+
+| Work copy | Result |
+|---|---|
+| unchanged | passed: 106 PASS, 2 TBD, `VARIANT 0.1.0+shaped.none` |
+| one comment line added to `internal/handlers/app.go` (not a candidate file) | failed on `change within metadata.candidate-files` only |
+| the check-in greeting changed in `internal/handlers/api.go` | failed on 3 acceptance lines (C-006, C-009, C-029) |
+| a four-line fix of KI-1 in `internal/handlers/tracker.go` (refuse an id-less name with the plain check-in's 400) | passed: 107 PASS, 1 TBD; `respond-unknown-student` now PASS, `VARIANT 0.1.0+shaped.0de6454` |
+
+The last row is the intended path for the fix story: the tbd line turns PASS
+under this grader. `cert` would still fail it on C-028, which pins today's
+behaviour; the fix promotes the feature, sets KI-1 to `fixed` with
+`fixed-by: respond-unknown-student` and updates C-028 in the same change (spec
+§4.2). The work copies were removed afterwards.
 
 ## Read this before relying on it
 
