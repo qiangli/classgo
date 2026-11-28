@@ -1,13 +1,13 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "e1cd137ef3840250a40cd383d675e54faa6664b2405418b30da26c5ff4262d7d",
+  "contract_sha256": "917214405f2400ad12dd52bf66eb966c6831fe3ae6bba70e77b9896e98d761aa",
   "candidate": {
     "name": "timeoff",
-    "digest": "sha256:f93da059a27f8fc7f510304bda69d28aca79e665f0c89b462fbeed824671d4b9"
+    "digest": "sha256:c0a12132915c1bbe8ee7b5e66e07a4f7c14b8a58c94bb3451f9493fe73a30a56"
   },
   "reference": {
     "name": "timeoff",
-    "digest": "sha256:f93da059a27f8fc7f510304bda69d28aca79e665f0c89b462fbeed824671d4b9"
+    "digest": "sha256:c0a12132915c1bbe8ee7b5e66e07a4f7c14b8a58c94bb3451f9493fe73a30a56"
   },
   "environment": {
     "os": "darwin",
@@ -34,7 +34,11 @@
         "T-12": "PASS",
         "T-13": "PASS",
         "T-14": "PASS",
-        "T-15": "PASS"
+        "T-15": "PASS",
+        "T-16": "PASS",
+        "T-17": "PASS",
+        "T-18": "PASS",
+        "T-19": "PASS"
       },
       {
         "T-01": "PASS",
@@ -51,7 +55,11 @@
         "T-12": "PASS",
         "T-13": "PASS",
         "T-14": "PASS",
-        "T-15": "PASS"
+        "T-15": "PASS",
+        "T-16": "PASS",
+        "T-17": "PASS",
+        "T-18": "PASS",
+        "T-19": "PASS"
       },
       {
         "T-01": "PASS",
@@ -68,7 +76,11 @@
         "T-12": "PASS",
         "T-13": "PASS",
         "T-14": "PASS",
-        "T-15": "PASS"
+        "T-15": "PASS",
+        "T-16": "PASS",
+        "T-17": "PASS",
+        "T-18": "PASS",
+        "T-19": "PASS"
       }
     ]
   },
@@ -181,8 +193,36 @@
       "status": "PASS",
       "detail": "ok",
       "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-16",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-17",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-18",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-19",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T11:31:14Z",
-  "seal": "22cb049c93e7e962a408b61510c65a738223fde2bbd838ce19d1e0b1283a1ba1"
+  "timestamp": "2026-11-28T15:47:02Z",
+  "seal": "e62b4d8928d6f4b2a3eb4711d6bf19fe5ca443214338bce93dbf640ac027df89"
 }

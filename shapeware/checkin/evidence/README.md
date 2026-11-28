@@ -1,20 +1,32 @@
-# Evidence (Sprint 741, story L-B: lift the Check-in app)
+# Evidence (Sprint 741: refresh after the owner-approved fix B4, Check-in half)
 
-Gate runs of 2026-11-28 through this folder's lifecycle targets
-(`bashy dag -f dag.md <target>`). All data is synthetic: the committed sample
-`data/csv.example` and this folder's additions in `scripts/seed/` (copied into
-a fresh temp state folder per run), and the task items ClassGo seeds into an
-empty database. No real ClassGo database, data folder, configuration, session
-or credential was used, nothing logged in, and every request went to
-`127.0.0.1`.
+Gate runs of 2026-11-28 on the sprint-741 tree at `6faaea5` (merged into
+`sprint-741-evidence`), through this folder's lifecycle targets
+(`bashy dag -f dag.md <target>`). They certify the contract of version 0.1.1
+as it ships after the owner-approved shaped fix B4 (Check-in half,
+`a375526` and `167e425`, merged by `0c6f5cd`), which closed **KI-1**: the
+sign-off checkout `POST /api/tracker/respond` with no `student_id` and a name
+that resolves to no student answers `400 {"error":"Student not found. Please
+check the name and try again.","ok":false}`, before the PIN check and before
+anything is written, in either PIN mode (C-040); a request with a
+`student_id` is judged by that id, whatever the name (C-125, added by B4).
+The first certification of this folder (124 assertions) described the build
+before the fix; its grader trials are kept below as history.
+
+All data is synthetic: the committed sample `data/csv.example` and this
+folder's additions in `scripts/seed/` (copied into a fresh temp state folder
+per run), and the task items ClassGo seeds into an empty database. No real
+ClassGo database, data folder, configuration, session or credential was
+used, nothing logged in, and every request went to `127.0.0.1`.
 
 ## What was judged
 
 | Item | Identity |
 |---|---|
-| Reference implementation | ClassGo commit `1dd60641b46b27c3f2defeb2208873aee65da0b0`; no file outside `shapeware/` differs from it on the lift branch |
-| Contract | `CONTRACT.md`, 124 assertions; its sha256 is the `contract_sha256` in `cert.json` |
-| Judge | conform 0.1.1, a standalone build of commit `75bc1c2`, built and run with `GOWORK=off`, passed in as `CONFORM` |
+| Reference implementation | ClassGo commit `6faaea5421699df49ae8b524465d2f649c460794` (the sprint-741 tip with every code fix; `SKILL.md` `metadata.reference-commit` and the `source` pin name it). The work tree differs from it only in `shapeware/` |
+| Contract | `CONTRACT.md`, 125 assertions, sha256 `7f14d6b520d34aaa7f04767f3db3236c466c8e0d9c86b5c03599ef89ff4d5eb8` (the `contract_sha256` in `cert.json`) |
+| Judge | conform 0.1.1, a standalone build of conform `main` at `75bc1c2`, built and run with `GOWORK=off` outside the repository, passed in as `CONFORM` |
+| Go | `go1.26.1 darwin/arm64` |
 
 The digest `cert.json` records for the reference is that of the launcher the
 `build` step writes, which names local paths; it identifies this run only.
@@ -23,20 +35,31 @@ The digest `cert.json` records for the reference is that of the launcher the
 
 | Target | Result | Wall |
 |---|---|---|
-| `check` | `conform spec check`: no finding; `shapeware/index.bsh check`: PASS for `checkin` and `reports-weekly-summary` | under 1 s |
-| `test` | 118 PASS and 6 TBD from the acceptance lines (the TBD are the lines of `respond-unknown-student`, `respond-class-item`, `one-open-checkin`, `shared-first-name` that state the fixed behaviour), then 9 PASS from `checks/gotest-refusals.bsh`; no FAIL | not timed |
-| `cert` | PASS: 124 of 124 assertions in each of 3 runs, fresh HOME and TMPDIR per run, none noisy (`cert.json`) | 68 s |
-| `mutate` | 256 mutants in 4 shards run side by side, strength 64/64 in each: every mutant killed (`mutate.K-of-4.log`); no app left running afterwards | 1756 s |
-| `alone` | the mechanical half only, from a local mirror: source (a clone at the reference commit), build, test all ok (127 PASS, 6 TBD) | not timed |
-| repository `make test` | all 8 packages ok, 555 tests passed, none failed; the route golden `e2e/golden/route-matrix.json` is unchanged | not timed |
+| `check` | `conform spec check`: no finding; `shapeware/index.bsh check`: PASS for all five surfaces | under 1 s |
+| `test` | 119 PASS and 5 TBD from the acceptance lines (the TBD are the lines of `respond-class-item`, `one-open-checkin` and `shared-first-name` that state the fixed behaviour of KI-5, KI-2 and KI-6; the KI-1 line `respond-unknown-student` now PASS), then 9 PASS from `checks/gotest-refusals.bsh`; no FAIL | 27 s |
+| `cert` | PASS: 125 of 125 assertions in each of 3 runs, fresh HOME and TMPDIR per run, none noisy (`cert.json`) | 74 s |
+| `mutate` | 258 mutants in 4 shards run side by side, strength 65/65, 65/65, 64/64 and 64/64: every mutant killed (`mutate.K-of-4.log`); no app left running afterwards | 1585 s |
+| `alone` | the mechanical half only: source (a clone of a local mirror, `REPO=<local checkout>`, at the pinned `6faaea5`), build, test all ok (128 PASS, 5 TBD) | 34 s |
 
-## The known issues, as observed
+The candidate-grader trials and the repository `make test` were not
+repeated in this refresh. `test` and `cert` were also run once on the tree
+before the merge of `6faaea5` (`08250b7`), with the same results; the merge
+changed `internal/handlers/timeoff.go`, `internal/database/timeoff.go` and
+`s1c_cross_app_test.go`, which this surface's build compiles, so `mutate`
+was run on the merged tree only.
 
-- **KI-1** (todo `2e4900ff3135`): with PIN mode `off`,
-  `POST /api/tracker/respond` with `{"student_name":"Ghost Student","responses":[]}`
-  answers `200 {"error":"No active check-in found","ok":false}` (C-040), while
-  the plain check-in refuses the same name with 400 `Student not found...`
-  (C-010). Nothing is written.
+## The known issues
+
+- **KI-1, fixed by B4** (todo `2e4900ff3135`). As first observed: with PIN
+  mode `off`, `POST /api/tracker/respond` with
+  `{"student_name":"Ghost Student","responses":[]}` answered
+  `200 {"error":"No active check-in found","ok":false}`, while the plain
+  check-in refused the same name with 400 `Student not found...` (C-010).
+  Now the same request answers that 400 (C-040), and with Alice Wang's
+  `student_id` the unknown name gets her pending-task refusal (C-125).
+
+The rest are open as observed in the first certification:
+
 - **KI-2**: a student checked in as `Bob Wang` who checks in again as
   `bob wang` gets `Welcome, bob wang!` and a second open attendance row
   (C-048). A separate run showed the same for the first name alone, and that
@@ -56,10 +79,10 @@ The digest `cert.json` records for the reference is that of the launcher the
   Nguyen has the same first name. In a separate run with both checked in,
   that checkout closed Ivy Patel's row and left Ivy Nguyen's open.
 
-Each issue except KI-3 and KI-4 has a `tbd` feature with `resolves:` whose
+KI-2, KI-5 and KI-6 each have a `tbd` feature with `resolves:` whose
 acceptance lines state the fixed behaviour; they print TBD today.
 
-## Candidate check
+## Candidate check (history, before B4)
 
 `checks/candidate.bsh` is the reviewed reusable grader (bashy `13e33577`)
 with this surface's additions on top: it fails fast (every comparison first;
@@ -108,7 +131,7 @@ processes unrelated to this surface. The rerun passed (127 PASS, 6 TBD).
   random port for the length of each run (KI-4); it served synthetic data
   only. A run on a test host, and one on Linux, are owed.
 - **`alone` did not clone from the network.** The copy's `source` step cloned
-  a local mirror (`REPO=<local checkout>`) at the reference commit. The
+  a local mirror (`REPO=<local checkout>`) at the reference commit `6faaea5`. The
   stand-alone proof, where an agent given only this folder reaches a passing
   Check, is tbd.
 - **No rebuild drill has run.** Every model band in `dag.md` is `unmeasured`

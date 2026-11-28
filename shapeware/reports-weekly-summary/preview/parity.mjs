@@ -1,7 +1,19 @@
 // parity: the lift check. It runs the page script of templates/reports.html
 // as it was before the lift (git revision BASE) and as it is now in IMPL
-// (with the shared module loaded), on the same synthetic report objects, and
-// requires the markup put into #report-content to be byte-identical.
+// (with the shared module loaded), on the same synthetic report objects.
+//
+// The markup put into #report-content must be byte-identical, except the
+// leading date line <div class="text-xs text-gray-400 mb-4">...</div>, whose
+// text the owner-approved fix of KI-3 (sprint 741, B3) changed on purpose:
+// before the fix it read `undefined` for every builder payload. So the
+// leading date line is stripped on both sides and the rest compared byte for
+// byte; then the date text of the current page is checked on its own. For a
+// payload carrying date_range it must read From, or From to To when they
+// differ (the lowercase from/to when From/To are absent, rule 2 of the
+// contract). A renderer that draws no date line on either side (the parent
+// reports' renderer resets the markup; whether they should show one is an
+// open owner question) is compared as a whole. For a payload without
+// date_range, the date line (or its absence) must be the same on both sides.
 //
 // The claim it backs is scoped: identical markup for every payload the Go
 // builder emits. The samples are the builder's own golden payloads (when IMPL
@@ -12,8 +24,10 @@
 //
 // usage: node parity.mjs IMPL BASE
 //
-// Prints one "same|DIFF <report type> <sample>" line per sample and a total;
-// exits 1 on any difference. Reads only; runs `git show` in IMPL.
+// Prints one "same|DIFF|FAIL <report type> <sample>" line per sample and a
+// total: DIFF is markup other than the date line that differs, FAIL a date
+// line that does not show the payload's dates. Exits 1 on any DIFF or FAIL.
+// Reads only; runs `git show` in IMPL.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -157,13 +171,43 @@ const before = execFileSync('git', ['-C', impl, 'show', `${base}:${TEMPLATE}`], 
 const after = fs.readFileSync(path.join(impl, TEMPLATE), 'utf8');
 const moduleSource = fs.readFileSync(path.join(impl, MODULE), 'utf8');
 
+// splitDate removes the leading date line, when there is one, and returns
+// its text and the rest of the markup.
+const DATE_OPEN = '<div class="text-xs text-gray-400 mb-4">';
+function splitDate(markup) {
+    if (!markup.startsWith(DATE_OPEN)) return { date: null, rest: markup };
+    const end = markup.indexOf('</div>', DATE_OPEN.length);
+    if (end < 0) return { date: null, rest: markup };
+    return { date: markup.slice(DATE_OPEN.length, end), rest: markup.slice(end + '</div>'.length) };
+}
+
+// expectedDate is the date text a payload carrying date_range must show.
+function expectedDate(range) {
+    const from = range.From !== undefined ? range.From : range.from;
+    const to = range.To !== undefined ? range.To : range.to;
+    return `${from}${from !== to ? ' to ' + to : ''}`;
+}
+
 let diffs = 0;
+let fails = 0;
 for (const [type, label, dataText] of samples) {
     const a = renderWith(before, null, type, dataText);
     const b = renderWith(after, moduleSource, type, dataText);
-    const same = a === b && a !== '';
-    if (!same) diffs++;
-    process.stdout.write(`${same ? 'same' : 'DIFF'} ${type} ${label}\n`);
+    const sa = splitDate(a);
+    const sb = splitDate(b);
+    const data = JSON.parse(dataText);
+    let status = 'same';
+    if (a === '' || b === '' || sa.rest !== sb.rest) {
+        status = 'DIFF';
+    } else if (data && data.date_range && !(sa.date === null && sb.date === null)) {
+        if (sb.date !== expectedDate(data.date_range)) status = 'FAIL';
+    } else if (sa.date !== sb.date) {
+        status = 'FAIL';
+    }
+    if (status === 'DIFF') diffs++;
+    if (status === 'FAIL') fails++;
+    process.stdout.write(`${status} ${type} ${label}\n`);
 }
-process.stdout.write(`parity: ${samples.length - diffs}/${samples.length} identical to ${base.slice(0, 12)}\n`);
-process.exit(diffs ? 1 : 0);
+const ok = samples.length - diffs - fails;
+process.stdout.write(`parity: ${ok}/${samples.length} identical to ${base.slice(0, 12)} apart from the date line, which shows the payload's dates (${diffs} DIFF, ${fails} FAIL)\n`);
+process.exit(diffs || fails ? 1 : 0);

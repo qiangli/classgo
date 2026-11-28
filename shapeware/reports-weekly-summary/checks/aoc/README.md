@@ -68,6 +68,14 @@ Headless captures of the shared page (as A) are taken before approval, of
 C's preview, after approval and after undo, with the rendered report text and
 the served revision of each.
 
+**Written against the baseline before B3.** The scenario's review step (4)
+and `sandbox.py` expect the builder-shaped fixture's date line to read
+`undefined`, as it did before the owner-approved fix B3 (sprint 741) closed
+KI-3. The view now shows the dates (`From`, or `From to To`), so on today's
+tree the baseline already carries the wish; the evidence in
+`evidence/aoc/` is from the earlier baseline, and the scenario needs a new
+wish before it is run again.
+
 ## Run it on a claimed gate lane
 
 Never on a development machine. Hold the lane with `bashy claim` for the whole

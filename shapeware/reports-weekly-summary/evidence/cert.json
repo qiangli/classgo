@@ -1,13 +1,13 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "9a789de21944c6a19ba656c4981846f2004a13060e7c26da043977e981ed5879",
+  "contract_sha256": "9f1b1c3b091f627978576427ca8b6b7b470ba34f28c8f583e2747b281676f96e",
   "candidate": {
     "name": "weekly-summary",
-    "digest": "sha256:4186ff1af581d0be6c7c6534ef273f777a9f82d35909b5280b2fff229eb310a7"
+    "digest": "sha256:04f916e20f21b6815f93253608e31b86da95f37c1562f8aeaf60d1f5a71bb0d0"
   },
   "reference": {
     "name": "weekly-summary",
-    "digest": "sha256:4186ff1af581d0be6c7c6534ef273f777a9f82d35909b5280b2fff229eb310a7"
+    "digest": "sha256:04f916e20f21b6815f93253608e31b86da95f37c1562f8aeaf60d1f5a71bb0d0"
   },
   "environment": {
     "os": "darwin",
@@ -383,6 +383,6 @@
       "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T00:32:11Z",
-  "seal": "34a34df6816769c9a7f7fa12bc384698b38cf726bf251ffbd0b132ffc80c6b84"
+  "timestamp": "2026-11-28T15:50:59Z",
+  "seal": "5aec017e01175d8793967687289f417401966d3b6159d44dc10c4571a2722e02"
 }

@@ -26,4 +26,4 @@ same teacher-biweekly-summary builder golden internal/reports/testdata/teacher-b
 same teacher-monthly-summary builder golden internal/reports/testdata/teacher-monthly-summary.golden.json
 same teacher-timesheet builder golden internal/reports/testdata/teacher-timesheet.golden.json
 same teacher-weekly-hours builder golden internal/reports/testdata/teacher-weekly-hours.golden.json
-parity: 28/28 identical to d9b73f559a58
+parity: 28/28 identical to d9b73f559a58 apart from the date line, which shows the payload's dates (0 DIFF, 0 FAIL)
