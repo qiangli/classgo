@@ -48,7 +48,7 @@ printf 'implementation: %s\n' "$impl"
 ```
 
 ### build
-Compile ClassGo from the resolved implementation (or the work copy named by `IMPL`) into the bin folder, compile its root test package once into the bin folder's Go build cache (so the pinned go tests need no network and no first-run compile), and write the `checkin` launcher beside the binary.
+Compile ClassGo from the resolved implementation (or the work copy named by `IMPL`) into the bin folder, compile its root test package once (outside any Go workspace, `GOWORK=off`) into the bin folder's Go build cache (so the pinned go tests need no network and no first-run compile), and write the `checkin` launcher beside the binary.
 Effects: read, write, exec
 Band: unmeasured
 
@@ -59,10 +59,11 @@ bin=${SHAPEWARE_BIN:-$PWD/.shapeware/bin}
 mkdir -p "$bin"
 bin=$(cd "$bin" && pwd -P)
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+export GOWORK=off
 modcache=$(cd "$impl" && go env GOMODCACHE)
 (cd "$impl" && go build -o "$bin/classgo-checkin" .)
 (cd "$impl" && GOCACHE="$bin/gocache" GOFLAGS=-mod=readonly GOPROXY=off GOMODCACHE="$modcache" go test -count=1 -run '^$' . >/dev/null)
-printf '#!/bin/sh\nLAUNCHER_IMPL=%s LAUNCHER_APP=%s GOCACHE=%s GOMODCACHE=%s GOFLAGS=-mod=readonly GOPROXY=off exec sh %s "$@"\n' \
+printf '#!/bin/sh\nLAUNCHER_IMPL=%s LAUNCHER_APP=%s GOCACHE=%s GOMODCACHE=%s GOFLAGS=-mod=readonly GOPROXY=off GOWORK=off exec sh %s "$@"\n' \
   "$(quote "$impl")" "$(quote "$bin/classgo-checkin")" "$(quote "$bin/gocache")" "$(quote "$modcache")" "$(quote "$PWD/scripts/launcher.sh")" > "$bin/checkin"
 chmod +x "$bin/checkin"
 printf 'build: ok (%s)\n' "$(go version | cut -d' ' -f3)"

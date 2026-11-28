@@ -115,4 +115,4 @@ Not required of other implementations; this is how this build is operated.
 
 - The `build` step compiles the app into the bin folder as `classgo-checkin`, compiles the root test package once into a Go build cache in the same folder, and writes the launcher `checkin` there, a wrapper of `scripts/launcher.sh` that names the implementation, the binary and the Go caches.
 - The launcher keeps one state folder, `$HOME/.checkin-shapeware`, or `CHECKIN_STATE` when set: `home/` (the app's HOME), `run/` (its working directory, holding the only `config.json` it reads: app name, PIN mode, no administrators), `data/csv/` (a copy of `data/csv.example`, made once), `classgo.db`, `backups/`, `exports/`, `reports/`, `log`, and the process id, port and mode files. `stop` is scoped to that folder, so to this user. A watchdog stops the app when the process id file goes away and after 30 minutes.
-- `gotest` runs with `GOPROXY=off` and `GOFLAGS=-mod=readonly`, so it never downloads a module.
+- `gotest` runs with `GOPROXY=off`, `GOFLAGS=-mod=readonly` and `GOWORK=off`, so it never downloads a module and no `go.work` above the implementation changes what is tested.
