@@ -1,3 +1,4 @@
+same student-weekly-summary examples/lowercase-range.json
 same student-weekly-summary examples/no-data.json
 same student-weekly-summary examples/single-day.json
 same student-weekly-summary examples/sparse.json
@@ -11,4 +12,18 @@ same parent-weekly-summary children
 same admin-audit-weekly flags
 same teacher-biweekly-summary empty period
 same admin-daily-attendance no data
-parity: 13/13 identical to d9b73f559a58
+same admin-audit-compliance builder golden internal/reports/testdata/admin-audit-compliance.golden.json
+same admin-daily-attendance builder golden internal/reports/testdata/admin-daily-attendance.golden.json
+same admin-engagement-scorecard builder golden internal/reports/testdata/admin-engagement-scorecard.golden.json
+same admin-monthly-dashboard builder golden internal/reports/testdata/admin-monthly-dashboard.golden.json
+same admin-staff-timesheet builder golden internal/reports/testdata/admin-staff-timesheet.golden.json
+same admin-teacher-workload builder golden internal/reports/testdata/admin-teacher-workload.golden.json
+same admin-weekly-performance builder golden internal/reports/testdata/admin-weekly-performance.golden.json
+same parent-child-activity builder golden internal/reports/testdata/parent-child-activity.golden.json
+same student-monthly-progress builder golden internal/reports/testdata/student-monthly-progress.golden.json
+same student-weekly-summary builder golden internal/reports/testdata/student-weekly-summary.golden.json
+same teacher-biweekly-summary builder golden internal/reports/testdata/teacher-biweekly-summary.golden.json
+same teacher-monthly-summary builder golden internal/reports/testdata/teacher-monthly-summary.golden.json
+same teacher-timesheet builder golden internal/reports/testdata/teacher-timesheet.golden.json
+same teacher-weekly-hours builder golden internal/reports/testdata/teacher-weekly-hours.golden.json
+parity: 28/28 identical to d9b73f559a58

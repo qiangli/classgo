@@ -11,8 +11,9 @@ Every step is exact and non-interactive. Run one from this folder with
 `bashy dag -f dag.md <step>`; without bashy, read the step's code block.
 `$BASHY` is the running bashy, set by `bashy dag`.
 
-Needs bashy, Git and Node.js. Only `source` may reach beyond loopback, and
-only when this folder stands alone. Nothing here starts ClassGo, opens its
+Needs bashy, Git, Node.js and jq. Only `source` (and `alone`, which runs it)
+may reach beyond loopback, and only when this folder stands alone: it then
+clones the public repository. Nothing here starts ClassGo, opens its
 database, or uses a credential. The judge is `bashy conform`; set
 `CONFORM=/path/to/conform` to use a standalone build of the same judge.
 
@@ -128,7 +129,7 @@ ${CONFORM:-"$BASHY" conform} cert --contract CONTRACT.md --reference-cmd "$ref" 
 ```
 
 ### mutate
-Mutation-test the contract against the built reference: 34 assertions, 79 mutants at one contract run each (a few minutes), a fresh HOME per run, loopback only.
+Mutation-test the contract against the built reference: 35 assertions, 81 mutants at one contract run each (a few minutes), a fresh HOME per run, loopback only.
 Effects: read, write, exec, net
 Band: none
 
@@ -139,7 +140,7 @@ ${CONFORM:-"$BASHY" conform} mutate CONTRACT.md --path "$(pwd -P)/.shapeware/bin
 ```
 
 ### parity
-The lift check: the report page as it was before the lift (`BASE`) and as it is now put byte-identical markup into the page for synthetic samples of every report shape. Needs the implementation's git history.
+The lift check: the report page as it was before the lift (`BASE`) and as it is now put byte-identical markup into the page for every payload the Go builder emits. It is checked on the builder's golden payloads (`internal/reports/testdata`, when the implementation has them), on builder-shaped synthetic samples of the other reports, and on this folder's fixtures. Needs the implementation's git history.
 Effects: read, exec
 Band: none
 

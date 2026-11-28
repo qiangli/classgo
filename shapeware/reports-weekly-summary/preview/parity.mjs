@@ -3,6 +3,13 @@
 // (with the shared module loaded), on the same synthetic report objects, and
 // requires the markup put into #report-content to be byte-identical.
 //
+// The claim it backs is scoped: identical markup for every payload the Go
+// builder emits. The samples are the builder's own golden payloads (when IMPL
+// has them), builder-shaped objects for the other reports, and this folder's
+// fixtures. An object the builder never sends for the student weekly summary
+// (say, one with an extra list) is outside the claim: the page before the
+// lift drew every key it knew, the module draws its seven cards.
+//
 // usage: node parity.mjs IMPL BASE
 //
 // Prints one "same|DIFF <report type> <sample>" line per sample and a total;
@@ -66,7 +73,8 @@ function renderWith(template, moduleSource, type, dataText) {
     return String(sandbox.document.getElementById('report-content').innerHTML);
 }
 
-const range = { from: '2026-11-16', to: '2026-11-22' };
+// The builder sends date_range with the keys From and To.
+const range = { From: '2026-11-16', To: '2026-11-22' };
 
 // Synthetic samples: the student weekly summary fixtures of this folder, and
 // one object per shape the generic renderer handles for the other reports.
@@ -96,7 +104,7 @@ const others = [
         new_students: [{ student_id: 'S004', student_name: 'Dev Example', first_seen: '2026-11-17' }],
     }],
     ['admin-monthly-dashboard', 'profile gaps and weekly breakdown', {
-        date_range: { from: '2026-11-01', to: '2026-11-30' }, completion_rate: 81.42, avg_score: 3.5, at_risk_count: 2,
+        date_range: { From: '2026-11-01', To: '2026-11-30' }, completion_rate: 81.42, avg_score: 3.5, at_risk_count: 2,
         profile_gaps: { missing_grade: 1, missing_parent: 2, missing_dob: 0, parents_no_email: 1, total_students: 14 },
         weekly_breakdown: [{ week: '2026-11-02', checkins: 35, unique: 12 }],
     }],
@@ -105,7 +113,7 @@ const others = [
         unique_students: 11, classes: [{ class_id: 'C01', name: 'Math Lab', room_id: 'R1', hours: 6.25, students: 6 }],
     }],
     ['student-monthly-progress', 'category breakdown and trend', {
-        date_range: { from: '2026-11-01', to: '2026-11-30' }, student_id: 'S001', student_name: 'Alice Example',
+        date_range: { From: '2026-11-01', To: '2026-11-30' }, student_id: 'S001', student_name: 'Alice Example',
         days_attended: 9, total_hours: 21.75, completion_pct: 72.5, engagement_level: 'Good',
         category_breakdown: [{ category: 'Homework', total: 8, done: 6, completion_pct: 75 }],
         weekly_trend: [{ week: '2026-11-02', completion_pct: 66.66666666666667 }],
@@ -133,6 +141,17 @@ const others = [
     ['admin-daily-attendance', 'no data', {}],
 ];
 for (const [type, label, value] of others) samples.push([type, label, JSON.stringify(value)]);
+
+// The builder's golden payloads, one per report type, when IMPL carries them.
+const GOLDEN = 'internal/reports/testdata';
+const goldenDir = path.join(impl, GOLDEN);
+if (fs.existsSync(goldenDir)) {
+    for (const name of fs.readdirSync(goldenDir).filter((f) => f.endsWith('.golden.json')).sort()) {
+        const type = name.slice(0, -'.golden.json'.length);
+        if (type === 'catalog') continue;
+        samples.push([type, `builder golden ${GOLDEN}/${name}`, fs.readFileSync(path.join(goldenDir, name), 'utf8')]);
+    }
+}
 
 const before = execFileSync('git', ['-C', impl, 'show', `${base}:${TEMPLATE}`], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
 const after = fs.readFileSync(path.join(impl, TEMPLATE), 'utf8');

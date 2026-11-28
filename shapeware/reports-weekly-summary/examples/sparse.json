@@ -1,7 +1,10 @@
 {
-  "date_range": {"from": "2026-11-23", "to": "2026-11-29"},
+  "date_range": {
+    "From": "2026-11-23",
+    "To": "2026-11-29"
+  },
   "student_id": "S003",
-  "student_name": "Cara Example",
+  "student_name": "Student Three",
   "days_attended": 0,
   "total_hours": 0,
   "tasks_completed": 0,
