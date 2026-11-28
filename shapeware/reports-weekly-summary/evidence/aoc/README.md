@@ -1,7 +1,7 @@
 # Weekly summary approval and undo
 
 Two fresh offline Linux containers ran the S3 preview with synthetic fixtures.
-ClassGo sprint tip `33b2927` supplied the surface. Harness revision `ca91294`
+ClassGo sprint tip `b275730` supplied the surface. Harness revision `c718bd6`
 used Bashy `345f01d0e1742f9fce8c7bc9ba63d95331409231`.
 
 | Run | Result (assertions) | Shared before approval and after undo | Verified preview and shared after approval | Refused stale candidate |

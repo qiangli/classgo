@@ -1,6 +1,6 @@
 # Sprint 733 pre-partition baseline
 
-The public baseline is `37e7264b2692b8dc2e76812b47f12ed7044bf656`, the S0-approved revision. The test checkout started at `d9b73f559a58bfac93ed5c7dc7cf25424e894bcb`, which has the same Git tree as the approved revision. The browser route matrix was the only test added for this run.
+The public baseline is `d9b73f559a58bfac93ed5c7dc7cf25424e894bcb`, the S0-approved revision. The browser route matrix was the only test added for this run.
 
 | Component | Version / venue |
 | --- | --- |
@@ -87,7 +87,7 @@ Playwright reported the same skip reason for all 638 skips, `Admin credentials n
 
 ## Credentialed browser comparison (manager, 2026-11-27)
 
-The sprint manager ran the full Playwright suite with admin test credentials, on the pre-sprint base (`main` at `56b8cd0`) and on the integrated sprint tip (`43205ce` code, merged S1–S4). Both runs used the same isolated venue: a fresh `HOME`, the synthetic fixture, the port 9090 claim, and the pinned Chromium headless shell. The credentials were never written to the repository.
+The sprint manager ran the full Playwright suite with admin test credentials, on the pre-sprint base (`main` at `56b8cd0`) and on the integrated sprint tip (`3ab9649` code, merged S1–S4). Both runs used the same isolated venue: a fresh `HOME`, the synthetic fixture, the port 9090 claim, and the pinned Chromium headless shell. The credentials were never written to the repository.
 
 | Revision | Tests | Passed | Failed |
 |---|---:|---:|---:|
