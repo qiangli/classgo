@@ -126,6 +126,7 @@
     - session request POST /admin/api/login '{"username":"pat","password":"{PASS}"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
     - session request POST /admin/api/login '{"username":"pat.admin@example.test","password":"{PASS}"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
     - session gotest ./internal/handlers TestResolveAdmin => PASS TestResolveAdmin
+    - session gotest ./internal/handlers TestAdminWindowsPrincipal => PASS TestAdminWindowsPrincipal
 - id: admin-lockout
   status: verified
   critical: true

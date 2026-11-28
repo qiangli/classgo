@@ -17,6 +17,7 @@ import (
 // resolved to their configured role.
 func TestGetAdminRole_WindowsNames(t *testing.T) {
 	app := &App{
+		principalOS: "windows",
 		ProcessUser: `DESKTOP-ABC\John`,
 		Administrators: []models.Administrator{
 			{Username: `OFFICE\Pat`, Role: "admin"},
@@ -31,10 +32,11 @@ func TestGetAdminRole_WindowsNames(t *testing.T) {
 		{"process owner exact", `DESKTOP-ABC\John`, "superadmin"},
 		{"process owner bare", "John", "superadmin"},
 		{"process owner wrong case", "john", "superadmin"},
-		{"process owner other domain", `OTHER\John`, "superadmin"},
+		{"process owner other domain", `OTHER\John`, ""},
 		{"admin exact", `OFFICE\Pat`, "admin"},
 		{"admin bare", "Pat", "admin"},
-		{"admin upn", "pat@office.example", "admin"},
+		{"admin other domain", `OTHER\Pat`, ""},
+		{"admin unconfigured upn", "pat@office.example", ""},
 		{"unknown user", "Mallory", ""},
 		{"empty", "", ""},
 	}
@@ -53,6 +55,7 @@ func TestGetAdminRole_WindowsNames(t *testing.T) {
 // canonical OS username + role used by the (unchanged) login flow.
 func TestResolveAdmin(t *testing.T) {
 	app := &App{
+		principalOS: "linux",
 		ProcessUser: `2IVY\Lern`,
 		Administrators: []models.Administrator{
 			{Username: "alice", Email: "alice@example.org", Role: "admin"},
@@ -158,6 +161,7 @@ func TestResolveAdminByEmail(t *testing.T) {
 // the entry's username for an email alias).
 func TestAdminLockoutKeySharedAcrossForms(t *testing.T) {
 	app := &App{
+		principalOS: "linux",
 		ProcessUser: `DESKTOP-ABC\John`,
 		Administrators: []models.Administrator{
 			{Username: `OFFICE\Pat`, Email: "pat.admin@example.org", Role: "admin"},
@@ -224,6 +228,76 @@ func TestAdminLockoutKeySharedAcrossForms(t *testing.T) {
 		addBody := `{"type":"admin","username":` + strconv.Quote(f) + `,"password":"x"}`
 		if w := post(app.HandleAccountAdd, "/api/account/add", addBody, token); w.Code != http.StatusTooManyRequests {
 			t.Errorf("admin add as %q while locked: status %d, want 429", f, w.Code)
+		}
+	}
+}
+
+// TestAdminWindowsPrincipal: on Windows the admin login authorizes and
+// authenticates one canonical principal. A qualified name matches only the
+// same configured DOMAIN\user (any letter case); the bare shorthand resolves
+// to the configured principal, which is what the OS is asked to check; a
+// same-named account of another domain, or an unconfigured UPN, is no
+// administrator and is refused with 403 before any password check. The
+// forms of one principal share one lockout key. On macOS and Linux the
+// rules are unchanged.
+func TestAdminWindowsPrincipal(t *testing.T) {
+	app := &App{
+		principalOS: "windows",
+		ProcessUser: `DESKTOP-ABC\John`,
+		Administrators: []models.Administrator{
+			{Username: `OFFICE\Pat`, Email: "pat.admin@example.org", Role: "admin"},
+			{Username: "alice", Role: "admin"},
+		},
+		Sessions:     auth.NewSessionStore(),
+		LoginLimiter: NewLoginLimiter(),
+	}
+	cases := []struct{ typed, wantUser, wantRole string }{
+		{`OFFICE\Pat`, `OFFICE\Pat`, "admin"},
+		{`office\PAT`, `OFFICE\Pat`, "admin"},
+		{"Pat", `OFFICE\Pat`, "admin"},
+		{"PAT", `OFFICE\Pat`, "admin"},
+		{"pat.admin@example.org", `OFFICE\Pat`, "admin"},
+		{`OTHER\Pat`, "", ""},
+		{"pat@office.example", "", ""},
+		{`.\Pat`, "", ""},
+		{"John", `DESKTOP-ABC\John`, "superadmin"},
+		{`desktop-abc\JOHN`, `DESKTOP-ABC\John`, "superadmin"},
+		{`OTHER\John`, "", ""},
+		{"alice", "alice", "admin"},
+		{`EVIL\alice`, "", ""},
+		{"", "", ""},
+	}
+	for _, c := range cases {
+		u, r, k := app.resolveAdminAccount(c.typed)
+		if u != c.wantUser || r != c.wantRole {
+			t.Errorf("resolveAdminAccount(%q) = (%q, %q), want (%q, %q)", c.typed, u, r, c.wantUser, c.wantRole)
+		}
+		if (k == "") != (c.wantRole == "") {
+			t.Errorf("resolveAdminAccount(%q) key %q with role %q", c.typed, k, r)
+		}
+	}
+	_, _, key := app.resolveAdminAccount(`OFFICE\Pat`)
+	for _, f := range []string{"pat", `office\pat`, "pat.admin@example.org"} {
+		if _, _, k := app.resolveAdminAccount(f); k != key {
+			t.Errorf("key for %q = %q, want %q", f, k, key)
+		}
+	}
+
+	for _, f := range []string{`OTHER\Pat`, `OTHER\John`} {
+		body := `{"username":` + strconv.Quote(f) + `,"password":"x"}`
+		req := httptest.NewRequest(http.MethodPost, "/admin/api/login", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		app.HandleAdminLoginAPI(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("admin login as %q: status %d, want 403 before any password check", f, w.Code)
+		}
+	}
+
+	unix := &App{principalOS: "darwin", ProcessUser: "john", Administrators: []models.Administrator{{Username: "pat", Role: "admin"}}}
+	for typed, want := range map[string]string{"PAT": "PAT", "pat": "pat", "John": "John"} {
+		if u, _, _ := unix.resolveAdminAccount(typed); u != want {
+			t.Errorf("macOS: OS input for %q = %q, want the typed name %q", typed, u, want)
 		}
 	}
 }

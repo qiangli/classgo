@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +38,7 @@ type App struct {
 	LoginLimiter   *LoginLimiter
 	Administrators []models.Administrator // from config.json
 	ProcessUser    string                 // OS user who started this process (always superadmin)
+	principalOS    string                 // overrides runtime.GOOS for the admin name rules (tests)
 	Outpost        models.OutpostConfig   // SSO + bottom-up provisioning when classgo runs behind outpost
 	ConfigPath     string                 // absolute path of the config.json that was loaded; saveConfig writes back here
 
@@ -234,15 +236,59 @@ func (a *App) RequireLAN(next http.HandlerFunc) http.HandlerFunc {
 // The process owner is always "superadmin". Other users are looked up
 // in the Administrators config list. Returns "" if the user is not authorized.
 func (a *App) getAdminRole(username string) string {
-	if sameUser(username, a.ProcessUser) {
-		return "superadmin"
+	_, role := a.findAdminRecord(username)
+	return role
+}
+
+// findAdminRecord returns the configured account a typed login name names —
+// the process owner first, then the administrators entries in order — and
+// its role, or ("", "") when it names none. Names are compared with
+// matchAdminName under this host's rules.
+func (a *App) findAdminRecord(typed string) (record, role string) {
+	windows := a.windowsNames()
+	if matchAdminName(typed, a.ProcessUser, windows) {
+		return a.ProcessUser, "superadmin"
 	}
 	for _, admin := range a.Administrators {
-		if sameUser(admin.Username, username) {
-			return normalizeAdminRole(admin.Role)
+		if matchAdminName(typed, admin.Username, windows) {
+			return admin.Username, normalizeAdminRole(admin.Role)
 		}
 	}
-	return ""
+	return "", ""
+}
+
+// windowsNames reports whether admin account names follow the Windows
+// principal rules (matchAdminName). principalOS overrides the host OS in
+// tests.
+func (a *App) windowsNames() bool {
+	goos := a.principalOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	return goos == "windows"
+}
+
+// matchAdminName reports whether the typed login name names the configured
+// account record. On Windows a name is a principal, DOMAIN\user (or a UPN):
+// a qualified typed name matches only the same qualified record (letter case
+// aside), and the bare shorthand "user" matches a record whose account part
+// is "user", so it resolves to that record's principal, which is what the OS
+// then authenticates. "OTHER\user" never matches "OFFICE\user". Elsewhere
+// (macOS, Linux) names carry no domain and sameUser's case-insensitive
+// compare applies, unchanged.
+func matchAdminName(typed, record string, windows bool) bool {
+	if !windows {
+		return sameUser(typed, record)
+	}
+	t := strings.ToLower(strings.TrimSpace(typed))
+	r := strings.ToLower(strings.TrimSpace(record))
+	if t == "" || r == "" {
+		return false
+	}
+	if strings.ContainsAny(t, `\@`) {
+		return t == r
+	}
+	return bareUser(r) == t
 }
 
 // normalizeAdminRole canonicalizes a configured role, defaulting an
@@ -272,7 +318,9 @@ func (a *App) resolveAdmin(idOrEmail string) (username, role string) {
 // typed form, so every way of naming one account ("John", "COMPUTER\John",
 // "JOHN", its email alias) spends one LoginLimiter budget. It is "admin:" and
 // the record's bare, lower-cased account name; an entry for the process owner
-// shares the owner's key. The OS authentication input (username) is unchanged.
+// shares the owner's key. On Windows the returned username, the OS
+// authentication input, is the matched record's principal, so the account
+// authorized is the account authenticated; elsewhere it is the typed name.
 func (a *App) resolveAdminAccount(idOrEmail string) (username, role, limiterKey string) {
 	id := strings.TrimSpace(idOrEmail)
 	record := ""
@@ -285,18 +333,13 @@ func (a *App) resolveAdminAccount(idOrEmail string) (username, role, limiterKey 
 		}
 	}
 	if record == "" {
-		role = a.getAdminRole(id)
+		record, role = a.findAdminRecord(id)
 		if role == "" {
 			return "", "", ""
 		}
-		username, record = id, a.ProcessUser
-		if !sameUser(id, a.ProcessUser) {
-			for _, admin := range a.Administrators {
-				if sameUser(admin.Username, id) {
-					record = admin.Username
-					break
-				}
-			}
+		username = id
+		if a.windowsNames() {
+			username = record
 		}
 	}
 	if sameUser(record, a.ProcessUser) {
