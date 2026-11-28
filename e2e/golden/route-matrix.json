@@ -761,10 +761,10 @@
       "contentType": "application/json"
     },
     "forwarded": {
-      "status": 200,
+      "status": 404,
       "location": null,
       "cacheControl": "no-cache, no-store, must-revalidate",
-      "contentType": "application/json"
+      "contentType": "text/plain; charset=utf-8"
     }
   },
   {
@@ -793,7 +793,7 @@
       "contentType": "text/plain; charset=utf-8"
     },
     "forwarded": {
-      "status": 405,
+      "status": 404,
       "location": null,
       "cacheControl": "no-cache, no-store, must-revalidate",
       "contentType": "text/plain; charset=utf-8"

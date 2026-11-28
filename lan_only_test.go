@@ -47,6 +47,8 @@ func TestLANOnlyRoutesBlockedOverCloud(t *testing.T) {
 		"/api/teacher/status",
 		"/api/pin/check",
 		"/api/student/pin/setup",
+		"/api/tracker/due",
+		"/api/tracker/respond",
 	}
 
 	// 1. Over the cloud tunnel (signed), every LAN-only route is 404.

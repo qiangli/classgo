@@ -177,9 +177,10 @@ path list in outpost's config:
   tunnel request carries it; it's stripped on LAN-direct hits).
 - `RequireLAN(next)` (`internal/handlers/app.go`) wraps a route and 404s
   cloud-tunnel callers, sitting alongside `RequireAuth`/`RequireAdmin`. In
-  `main.go` it wraps `/kiosk`, `/api/checkin`, `/api/checkout`, `/api/status`,
-  `/api/teacher/{checkin,checkout,status}`, `/api/pin/check`, and
-  `/api/student/pin/setup`.
+  `internal/handlers/routes_checkin.go` it wraps `/kiosk`, `/api/checkin`,
+  `/api/checkout`, `/api/status`, `/api/teacher/{checkin,checkout,status}`,
+  `/api/tracker/{due,respond}` (checkout sign-off is part of checkout),
+  `/api/pin/check`, and `/api/student/pin/setup`.
 
 The check is **fail-safe**: a LAN attacker forging `X-Forwarded-Prefix` only
 makes itself look *more* like cloud, which can only restrict it further — never

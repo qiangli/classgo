@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -98,6 +99,35 @@ func (a *App) HandleTrackerRespond(w http.ResponseWriter, r *http.Request) {
 		}
 		if resp.ItemType != "global" && resp.ItemType != "personal" {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid item type"})
+			return
+		}
+	}
+
+	// Checkout through respond must answer every pending sign-off task, the
+	// same rule /api/checkout enforces; an empty or partial list is refused.
+	if req.StudentID != "" {
+		pending, err := database.PendingSignoffItems(a.DB, req.StudentID)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Database error"})
+			return
+		}
+		answered := make(map[string]bool, len(req.Responses))
+		for _, resp := range req.Responses {
+			answered[resp.ItemType+":"+strconv.Itoa(resp.ItemID)] = true
+		}
+		var missing []models.DueItem
+		for _, it := range pending {
+			if !answered[it.ItemType+":"+strconv.Itoa(it.ItemID)] {
+				missing = append(missing, it)
+			}
+		}
+		if len(missing) > 0 {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":            false,
+				"pending_tasks": true,
+				"items":         missing,
+				"error":         "Please complete required tasks before checking out",
+			})
 			return
 		}
 	}
