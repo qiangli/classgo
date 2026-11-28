@@ -2,30 +2,68 @@ package database
 
 import (
 	"database/sql"
+	"errors"
 
 	"classgo/internal/models"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
-// CreateTimeOff inserts a new time-off record. Returns the new row ID.
+// ErrTimeOffNotFound is returned by UpdateTimeOff when no record has the id.
+var ErrTimeOffNotFound = errors.New("time-off record not found")
+
+// ErrTimeOffDuplicate is returned when a create or an update would give two
+// records the same (user_id, user_type, date, schedule_type).
+var ErrTimeOffDuplicate = errors.New("time-off record already exists")
+
+// isUniqueViolation reports whether err is SQLite's UNIQUE constraint error.
+func isUniqueViolation(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE
+}
+
+// CreateTimeOff inserts a new time-off record. Returns the new row ID, or
+// ErrTimeOffDuplicate when a record with the same (user_id, user_type, date,
+// schedule_type) exists; the existing record is left as it was.
 func CreateTimeOff(db *sql.DB, userID, userType, date, typ, scheduleType string, hours float64, notes, createdBy string) (int64, error) {
 	res, err := db.Exec(
-		`INSERT OR REPLACE INTO timeoff (user_id, user_type, date, type, schedule_type, hours, notes, created_by)
+		`INSERT INTO timeoff (user_id, user_type, date, type, schedule_type, hours, notes, created_by)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		userID, userType, date, typ, scheduleType, hours, notes, createdBy,
 	)
 	if err != nil {
+		if isUniqueViolation(err) {
+			return 0, ErrTimeOffDuplicate
+		}
 		return 0, err
 	}
 	return res.LastInsertId()
 }
 
-// UpdateTimeOff updates an existing time-off record by ID.
+// UpdateTimeOff updates an existing time-off record by ID. It returns
+// ErrTimeOffNotFound when no record has the id, and ErrTimeOffDuplicate when
+// the new schedule type would collide with another record; nothing is
+// written in either case.
 func UpdateTimeOff(db *sql.DB, id int, typ, scheduleType string, hours float64, notes string) error {
-	_, err := db.Exec(
+	res, err := db.Exec(
 		`UPDATE timeoff SET type = ?, schedule_type = ?, hours = ?, notes = ? WHERE id = ?`,
 		typ, scheduleType, hours, notes, id,
 	)
-	return err
+	if err != nil {
+		if isUniqueViolation(err) {
+			return ErrTimeOffDuplicate
+		}
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrTimeOffNotFound
+	}
+	return nil
 }
 
 // DeleteTimeOff hard-deletes a time-off record by ID.

@@ -5,7 +5,7 @@ compatibility: bashy (pure-Go Bash 5.3 + Bash#), Git and Go with ClassGo's modul
 metadata:
   type: shapeware
   shapeware: "0.1"
-  version: "0.1.0"
+  version: "0.1.1"
   implementation: "https://github.com/qiangli/classgo.git"
   reference-commit: "1dd60641b46b27c3f2defeb2208873aee65da0b0"
   candidate-files: "internal/handlers/timeoff.go internal/database/timeoff.go s1c_cross_app_test.go"
@@ -74,18 +74,20 @@ The harness (`harness/main.go`, `package main`) is surface tooling: the `build` 
 
 ## Known issues
 
-- KI-1 [open] feature:timeoff-admin-crud a save with an `id` that no time-off record has answers `200` `{"id":ID,"ok":true}` and writes nothing, so the admin page says "Time off saved" for a record that does not exist (for example one deleted in another tab) (T-02, T-14) -> report it; after a save, check that the record is in the list; never retry the save in a loop
+- KI-1 [fixed] feature:timeoff-admin-crud a save with an `id` that no time-off record had answered `200` `{"id":ID,"ok":true}` and wrote nothing, so the admin page said "Time off saved" for a record that did not exist (for example one deleted in another tab) (T-02, T-14) -> fixed: such a save answers `404` `{"error":"Time off not found"}` and writes nothing, and the admin page shows that message and keeps its dialog open (T-02); if it appears, reload the list: the record was deleted
   retry: 1
-  cause: proven (run 2026-11-28 on a synthetic database: `UpdateTimeOff` runs an `UPDATE ... WHERE id = ?` and returns no error when it matches no row, and the handler answers ok without checking the rows affected)
-  forbidden: inserting the record into `timeoff` by hand; resending the save without an id to "recreate" it (that reaches KI-2 if the key is taken)
+  cause: proven (run 2026-11-28 on a synthetic database: `UpdateTimeOff` ran an `UPDATE ... WHERE id = ?` and returned no error when it matched no row, and the handler answered ok without checking the rows affected. The fix makes `UpdateTimeOff` return `ErrTimeOffNotFound` when no row is affected, and the handler answers it with 404)
+  forbidden: inserting the record into `timeoff` by hand; resending the save without an id to "recreate" it
   expires: 2027-02-28
   todo: 2e4900ff3135
-- KI-2 [open] feature:timeoff-admin-crud a second create (a save without an id) for the same `(user_id, user_type, date, schedule_type)` silently replaces the existing record: the old row is deleted, a new row with a new id holds only the new request's type, hours, notes and creator, and the reply is `200` `{"id":NEW,"ok":true}` (T-03, T-14) -> report it; before adding time off, check the list for a record of the same teacher, date and schedule type, and edit that record instead
+  fixed-by: timeoff-save-reports-missing-id
+- KI-2 [fixed] feature:timeoff-admin-crud a second create (a save without an id) for the same `(user_id, user_type, date, schedule_type)` silently replaced the existing record: the old row was deleted, a new row with a new id held only the new request's type, hours, notes and creator, and the reply was `200` `{"id":NEW,"ok":true}` (T-03, T-14) -> fixed: such a create answers `409` `{"error":"Time off already exists for this date and schedule type"}` and the existing record keeps its id, type, hours, notes and creator (T-03); an update that would make two records equal gets the same `409` (T-05, formerly `500`). To change the existing record, edit it instead
   retry: 1
-  cause: proven (run 2026-11-28 on a synthetic database: `CreateTimeOff` inserts with `INSERT OR REPLACE`, and the table's `UNIQUE(user_id, user_type, date, schedule_type)` makes SQLite delete the old row and insert a new one)
+  cause: proven (run 2026-11-28 on a synthetic database: `CreateTimeOff` inserted with `INSERT OR REPLACE`, and the table's `UNIQUE(user_id, user_type, date, schedule_type)` made SQLite delete the old row and insert a new one. The fix inserts with a plain `INSERT`; `CreateTimeOff` and `UpdateTimeOff` return `ErrTimeOffDuplicate` on SQLite's UNIQUE constraint error, and the handler answers it with 409)
   forbidden: deleting and re-adding records to work around it; editing `timeoff` by hand
   expires: 2027-02-28
   todo: 2e4900ff3135
+  fixed-by: timeoff-refuses-duplicate
 - KI-3 [open] feature:timeoff-admin-crud an edit (a save with an id) that changes the date answers `200` `{"id":ID,"ok":true}`, but the record keeps its old date; the admin page's edit dialog offers the date field, so the administrator sees "Time off saved" and the old date in the list (T-04) -> report it; to move time off to another date, delete the record and add a new one
   retry: 1
   cause: proven (run 2026-11-28 on a synthetic database: `UpdateTimeOff` sets only `type`, `schedule_type`, `hours` and `notes`; the handler reads the body's `date` and does not use it on an update)

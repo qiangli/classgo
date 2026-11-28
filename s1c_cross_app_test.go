@@ -1912,14 +1912,14 @@ func TestS1C_TimeOffListSaveDelete(t *testing.T) {
 		})
 	}
 
-	// Update of a nonexistent id: silently ok=true, nothing written (the UPDATE
-	// matches 0 rows). Pinned as-is.
+	// Update of a nonexistent id: refused with 404 and an error, nothing
+	// written (KI-1 of shapeware/schedule-timeoff, fixed).
 	body = `{"id":999999,"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"sick","reason":"x"}`
 	req = reqWithSession(http.MethodPost, "/api/v1/timeoff/save", body, app, "admin", "", "T009")
 	w = doReq(app.HandleTimeOffSave, req)
 	resp = mustDecode(t, w)
-	if w.Code != http.StatusOK || resp["ok"] != true {
-		t.Errorf("update of a nonexistent id: code=%d resp=%v", w.Code, resp)
+	if errMsg, _ := resp["error"].(string); w.Code != http.StatusNotFound || errMsg == "" || resp["ok"] != nil {
+		t.Errorf("update of a nonexistent id: code=%d resp=%v, want 404 with an error", w.Code, resp)
 	}
 	if n := mustCount(t, app.DB, `SELECT COUNT(*) FROM timeoff WHERE id = 999999`); n != 0 {
 		t.Errorf("no row should be created by an update, got %d", n)
@@ -1943,25 +1943,28 @@ func TestS1C_TimeOffListSaveDelete(t *testing.T) {
 		t.Errorf("created_by = %q, want username fallback %q", createdByUser, "frontdesk")
 	}
 
-	// Duplicate (user_id, user_type, date, schedule_type): the INSERT OR REPLACE
-	// in CreateTimeOff silently replaces the existing row (new id), rather than
-	// rejecting a duplicate. Pinned as-is; looks lossy but is current behavior.
+	// Duplicate (user_id, user_type, date, schedule_type): refused with 409 and
+	// an error; the existing row keeps its id, type, notes and creator (KI-2 of
+	// shapeware/schedule-timeoff, fixed).
+	var origID int64
+	app.DB.QueryRow(`SELECT id FROM timeoff WHERE user_id = 'T002' AND date = '2026-06-12'`).Scan(&origID)
 	dupBody := `{"user_id":"T002","user_type":"teacher","date":"2026-06-12","type":"sick","notes":"replaced"}`
 	req = reqWithSession(http.MethodPost, "/api/v1/timeoff/save", dupBody, app, "admin", "", "T009")
 	w = doReq(app.HandleTimeOffSave, req)
 	resp = mustDecode(t, w)
-	if w.Code != http.StatusOK || resp["ok"] != true {
-		t.Fatalf("duplicate timeoff save: code=%d resp=%v", w.Code, resp)
+	if errMsg, _ := resp["error"].(string); w.Code != http.StatusConflict || errMsg == "" || resp["ok"] != nil {
+		t.Fatalf("duplicate timeoff save: code=%d resp=%v, want 409 with an error", w.Code, resp)
 	}
 	var dupRows int
-	var dupNotes string
+	var dupID int64
+	var dupType, dupNotes, dupCreatedBy string
 	app.DB.QueryRow(
-		`SELECT COUNT(*), COALESCE(MAX(notes),'') FROM timeoff WHERE user_id = 'T002' AND date = '2026-06-12'`).Scan(&dupRows, &dupNotes)
+		`SELECT COUNT(*), COALESCE(MAX(id),0), COALESCE(MAX(type),''), COALESCE(MAX(notes),''), COALESCE(MAX(created_by),'') FROM timeoff WHERE user_id = 'T002' AND date = '2026-06-12'`).Scan(&dupRows, &dupID, &dupType, &dupNotes, &dupCreatedBy)
 	if dupRows != 1 {
-		t.Errorf("expected the duplicate to collapse to 1 row, got %d", dupRows)
+		t.Errorf("expected the existing row only, got %d rows", dupRows)
 	}
-	if dupNotes != "replaced" {
-		t.Errorf("notes after duplicate save = %q, want %q", dupNotes, "replaced")
+	if origID == 0 || dupID != origID || dupType != "personal" || dupNotes != "" || dupCreatedBy != "admin" {
+		t.Errorf("row after refused duplicate = id %d (was %d) type %q notes %q created_by %q, want it unchanged", dupID, origID, dupType, dupNotes, dupCreatedBy)
 	}
 
 	// List: all records, then filtered by user and date range.
@@ -1975,7 +1978,7 @@ func TestS1C_TimeOffListSaveDelete(t *testing.T) {
 		t.Fatalf("decode list: %v", err)
 	}
 	if len(all) != 3 {
-		t.Fatalf("expected 3 timeoff rows (duplicate replaced one), got %v", all)
+		t.Fatalf("expected 3 timeoff rows (duplicate refused), got %v", all)
 	}
 
 	req = reqWithSession(http.MethodGet, "/api/v1/timeoff?user_id=T001&user_type=teacher&from=2026-06-01&to=2026-06-15", "", app, "admin", "", "T009")

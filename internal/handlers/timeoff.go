@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"classgo/internal/database"
@@ -73,17 +74,31 @@ func (a *App) HandleTimeOffSave(w http.ResponseWriter, r *http.Request) {
 
 	if req.ID > 0 {
 		if err := database.UpdateTimeOff(a.DB, req.ID, req.Type, req.ScheduleType, req.Hours, req.Notes); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Database error"})
+			writeTimeOffSaveError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": req.ID})
 	} else {
 		id, err := database.CreateTimeOff(a.DB, req.UserID, req.UserType, req.Date, req.Type, req.ScheduleType, req.Hours, req.Notes, createdBy)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Database error"})
+			writeTimeOffSaveError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+	}
+}
+
+// writeTimeOffSaveError answers a failed save: 404 when the record to update
+// does not exist, 409 when the save would duplicate another record of the
+// same person, user type, date and schedule type, else 500.
+func writeTimeOffSaveError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, database.ErrTimeOffNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Time off not found"})
+	case errors.Is(err, database.ErrTimeOffDuplicate):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "Time off already exists for this date and schedule type"})
+	default:
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Database error"})
 	}
 }
 
