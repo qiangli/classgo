@@ -177,5 +177,11 @@ KILLED cli D-095/exit
 KILLED cli D-097/exit
 KILLED cli D-099/exit
 KILLED cli D-101/exit
-shard 0/4 of 713 mutants
-strength 179/179
+KILLED cli D-103/key/filename
+KILLED cli D-103/key/rooms
+KILLED cli D-103/key/upload_id
+KILLED cli D-103/key/type
+KILLED cli D-104/key/cache
+KILLED cli D-104/exit
+shard 0/4 of 739 mutants
+strength 185/185

@@ -1121,3 +1121,43 @@ $ cg-data status --json
 {"running":false}
 ```
 exit: 0
+
+### D-102
+
+Restart the isolated app for the import follow-up.
+
+```console
+$ cg-data serve
+http://localhost:.../
+```
+exit: 0
+
+### D-103
+
+An uppercase CSV extension is accepted and the preview preserves the filename.
+
+```console
+$ cg-data upload admin examples/rooms-uppercase.CSV file --json
+{"body":{"filename":"rooms-uppercase.CSV","format":"data","summary":{"parents":0,"rooms":1,"schedules":0,"students":0,"teachers":0},"upload_id":"<UPLOAD>"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+```
+exit: 0
+
+### D-104
+
+Forwarded anonymous callers receive 401 JSON from both import routes.
+
+```console
+$ cg-data gates forwarded imports --json
+{"/api/v1/import/execute":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/import/upload":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+```
+exit: 0
+
+### D-105
+
+Stop the isolated app after the import follow-up.
+
+```console
+$ cg-data stop
+stopped
+```
+exit: 0

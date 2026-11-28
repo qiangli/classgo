@@ -176,5 +176,11 @@ KILLED cli D-095/key/teachers
 KILLED cli D-097/output
 KILLED cli D-099/output
 KILLED cli D-101/key/running
-shard 3/4 of 713 mutants
-strength 178/178
+KILLED cli D-103/key/body
+KILLED cli D-103/key/parents
+KILLED cli D-103/key/teachers
+KILLED cli D-103/key/status
+KILLED cli D-104/key/error
+KILLED cli D-104/key/type
+shard 3/4 of 739 mutants
+strength 184/184
