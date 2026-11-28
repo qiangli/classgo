@@ -324,9 +324,14 @@ if (cd "$grader" && IMPL=$copy SHAPEWARE_BIN=$tmp/bin "$runner" dag -f dag.md bu
   if (( ${#regression[@]} )); then
     # In a scratch copy of the work tree (no .git, no .shapeware), so the
     # tests never write into the work copy itself.
-    mkdir -p "$tmp/regress"
-    (cd "$copy" && find . \( -name .git -o -name .shapeware \) -prune -o -print | cpio -pdm --quiet "$tmp/regress") 2>/dev/null
-    if (cd "$tmp/regress" && GOWORK=off GOFLAGS=-mod=readonly GOPROXY=off GOCACHE="$tmp/bin/gocache" "${regression[@]}") >"$tmp/regression.log" 2>&1; then
+    regress_ok=1
+    cp -Rp "$copy/." "$tmp/regress" 2>"$tmp/regress.cp.log" || regress_ok=0
+    rm -rf "$tmp/regress/.git"
+    find "$tmp/regress" -name .shapeware -type d -prune -exec rm -rf {} + 2>/dev/null
+    [[ -f $tmp/regress/go.mod ]] || regress_ok=0
+    if (( ! regress_ok )); then
+      bad "regression passes (${regression[*]})" "(the scratch copy of the work tree could not be made)"
+    elif (cd "$tmp/regress" && GOWORK=off GOFLAGS=-mod=readonly GOPROXY=off GOCACHE="$tmp/bin/gocache" "${regression[@]}") >"$tmp/regression.log" 2>&1; then
       ok "regression passes (${regression[*]})"
     else
       tail -n 30 "$tmp/regression.log" >&2
