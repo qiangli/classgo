@@ -81,7 +81,7 @@
     - checkin gotest . TestS1C_TrackerRespond_ChecksOutAndRecordsResponses => PASS TestS1C_TrackerRespond_ChecksOutAndRecordsResponses
     - checkin gotest . TestTrackerRespond_RequiresEveryPendingSignoff => PASS TestTrackerRespond_RequiresEveryPendingSignoff
 - id: respond-unknown-student
-  status: tbd
+  status: verified
   critical: false
   effort: 1
   resolves: KI-1

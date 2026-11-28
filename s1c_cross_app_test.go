@@ -516,33 +516,57 @@ func TestS1C_TrackerRespond_NameResolution(t *testing.T) {
 	}
 }
 
-// TestS1C_TrackerRespond_UnknownStudentName pins a current-behavior gap: unlike
-// /api/checkin, this endpoint has no "Student not found" guard, so with the PIN
-// mode off an unknown student name passes the name resolution and the PIN check
-// and only fails at the checkout step. Pinned as-is; not fixed here.
+// TestS1C_TrackerRespond_UnknownStudentName pins that the sign-off checkout
+// refuses a name that is not on the roster before anything is written, with
+// the status and message /api/checkin gives for the same name, in PIN mode off
+// and center alike (the refusal comes before the PIN check, as at check-in).
+// A roster student with no open check-in still gets the no-check-in reply.
 func TestS1C_TrackerRespond_UnknownStudentName(t *testing.T) {
 	app, cleanup := setupS1CTest(t)
 	defer cleanup()
 	app.PinMode = "off"
 	app.SetRequirePIN(false)
 
-	w := postJSON(app.HandleTrackerRespond, respondBody("Ghost Student", "", "", `[]`))
-	resp := decodeResp(t, w)
-	if w.Code != http.StatusOK {
-		t.Errorf("code = %d, want 200 (no student-existence guard on this route)", w.Code)
+	const notFound = "Student not found. Please check the name and try again."
+	itemID := createSignoffItem(t, app, "S001", "Ghost Check")
+	ghost := fmt.Sprintf(`[{"item_type":"personal","item_id":%d,"item_name":"Ghost Check","status":"done"}]`, itemID)
+
+	for _, mode := range []string{"off", "center"} {
+		app.PinMode = mode
+		app.SetRequirePIN(mode == "center")
+		for _, responses := range []string{`[]`, ghost} {
+			w := postJSON(app.HandleTrackerRespond, respondBody("Ghost Student", "", "", responses))
+			resp := decodeResp(t, w)
+			if w.Code != http.StatusBadRequest {
+				t.Errorf("mode %s, responses %s: code = %d, want 400", mode, responses, w.Code)
+			}
+			if resp["ok"] != false || resp["error"] != notFound || len(resp) != 2 {
+				t.Errorf("mode %s, responses %s: resp=%v, want only ok:false and %q", mode, responses, resp, notFound)
+			}
+		}
 	}
-	if resp["ok"] != false || resp["error"] != "No active check-in found" {
-		t.Errorf("unknown student: resp=%v, want the no-active-check-in error", resp)
+	if n := mustCount(t, app.DB, `SELECT COUNT(*) FROM tracker_responses`); n != 0 {
+		t.Errorf("unknown student wrote %d tracker_responses rows, want 0", n)
+	}
+	if n := mustCount(t, app.DB, `SELECT COUNT(*) FROM attendance`); n != 0 {
+		t.Errorf("unknown student wrote %d attendance rows, want 0", n)
 	}
 
-	// Compare with /api/checkin, which does reject unknown students.
-	w = postJSON(app.HandleCheckIn, `{"student_name":"Ghost Student","device_type":"mobile"}`)
-	resp = decodeResp(t, w)
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("checkin unknown student: code=%d, want 400", w.Code)
+	// The same status and message as /api/checkin for the same name.
+	app.PinMode = "off"
+	app.SetRequirePIN(false)
+	w := postJSON(app.HandleCheckIn, `{"student_name":"Ghost Student","device_type":"mobile"}`)
+	resp := decodeResp(t, w)
+	if w.Code != http.StatusBadRequest || resp["error"] != notFound {
+		t.Errorf("checkin unknown student: code=%d resp=%v, want 400 %q", w.Code, resp, notFound)
 	}
-	if errStr, _ := resp["error"].(string); !strings.Contains(errStr, "Student not found") {
-		t.Errorf("checkin unknown student error = %q", errStr)
+
+	// A roster student with nothing pending and no open check-in is not
+	// refused as unknown: the checkout step finds no check-in.
+	w = postJSON(app.HandleTrackerRespond, respondBody("Bob", "", "", `[]`))
+	resp = decodeResp(t, w)
+	if w.Code != http.StatusOK || resp["ok"] != false || resp["error"] != "No active check-in found" {
+		t.Errorf("known student, no check-in: code=%d resp=%v, want 200 No active check-in found", w.Code, resp)
 	}
 }
 

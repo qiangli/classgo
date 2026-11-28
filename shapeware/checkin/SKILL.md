@@ -66,12 +66,13 @@ The launcher never logs in, never reads a real ClassGo database, `~/.classgo`, a
 
 ## Known issues
 
-- KI-1 [open] feature:respond-checkout the sign-off checkout (`/api/tracker/respond`) does not check that the student is on the roster: with PIN mode `off`, a name that is not on it answers 200 `{"error":"No active check-in found","ok":false}` instead of the 400 `Student not found. Please check the name and try again.` the plain check-in gives (C-040 against C-010); with PIN mode `center` it asks for the PIN first -> treat that reply as "no open check-in or unknown name", and check the name with `/api/status` or the roster
+- KI-1 [fixed] feature:respond-checkout the sign-off checkout (`/api/tracker/respond`) did not check that the student is on the roster: with PIN mode `off`, a name that is not on it answered 200 `{"error":"No active check-in found","ok":false}` instead of the 400 `Student not found. Please check the name and try again.` the plain check-in gives (C-010); with PIN mode `center` it asked for the PIN first -> none with a fixed build: a name that resolves to no student is refused with that 400 and the same message, before the PIN check and before anything is written, in either PIN mode (C-040); a roster student with no open check-in still gets `No active check-in found`
   retry: 1
-  cause: proven (the name resolves to no student id; the handler goes on, and the checkout closes nothing without an id; run 2026-11-28 on the synthetic sample)
+  cause: proven (the name resolved to no student id; the handler went on, and the checkout closed nothing without an id; run 2026-11-28 on the synthetic sample. The fix refuses an empty resolved student id right after name resolution, as `/api/checkin` does)
   forbidden: adding a roster row or a check-in to make the reply look right
   expires: 2027-02-28
   todo: 2e4900ff3135
+  fixed-by: respond-unknown-student
 - KI-2 [open] feature:student-checkin the "already checked in" check compares the exact name string: a student checked in as `Bob Wang` who checks in again as `bob wang`, or by first name alone, gets `Welcome, bob wang!` and a second open attendance row for the same student id (C-048); a later checkout closes both -> report it; tell the front desk to use the name as the roster spells it, or the student id
   retry: 1
   cause: proven (names resolve to a student id ignoring case and by first name, but the open-check-in lookup and the status compare the name string; run 2026-11-28)
