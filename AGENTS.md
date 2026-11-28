@@ -110,7 +110,12 @@ or `superadmin`.
   email (`auth.Identity.SSOPrincipal`); an identity from a LAN login or the
   switcher is never reused by a signed request, whatever its username, so
   admin authority over the tunnel always comes from a configured email
-  (`TestOutpostSSO_ReuseBoundToSSOPrincipal`).
+  (`TestOutpostSSO_ReuseBoundToSSOPrincipal`). A signed request that
+  continues as anonymous (the logout marker is present, or the signed
+  principal is empty) has every `classgo_session` cookie removed before the
+  routes see it (`stripSessionCookie`), so no other session, such as a LAN
+  admin's, gives it authority; logout and the login form keep working
+  (`TestSignedAnonymousRequestCarriesNoSession`).
 - **Superadmin is LAN-only on every path.** An SSO request is never elevated
   to superadmin: a `superadmin` email with no roster entity is rejected (403);
   one that *is* a roster entity logs in as a plain user. `IsSuperAdmin` is set
@@ -155,7 +160,19 @@ or `superadmin`.
   for themselves) or creates their own unassigned template, and updates only
   a personal item they created. The update's scope, liveness and owner are
   in its WHERE (`UpdateStudentTrackerItem`), so a center item is never
-  written there (`TestStudentTrackerItemsScope`).
+  written there (`TestStudentTrackerItemsScope`). The save's id is 0 (a new
+  item) or a positive id (an update); any other id is refused with 400
+  before any write. A new item goes through the one insert branch, which
+  checks the student and assigns the owner from the session
+  (`InsertStudentTrackerItem`; `SaveTaskItem` refuses a negative id,
+  `TestStudentTrackerItemsRejectsNonPositiveID`). `/api/tracker/complete`
+  (complete and undo) needs a login and a live item assigned to a student
+  (404 for a missing or deleted item, 400 for an item with no student): an
+  admin acts for any such item, anyone else only for a student they may act
+  for. The UPDATE's WHERE holds the item's id, scope, student and liveness,
+  and the undo removes only that item's dashboard responses for that student
+  and item type (`CompleteTarget`/`UncompleteTarget`,
+  `TestTrackerCompleteScope`).
 - **First-time setup is create-only.** The `setup` action of `/api/login`
   gives a first password through `users.SetInitialPassword` (creates the row
   or fills an empty hash, never changes an existing password). For an account
@@ -165,7 +182,13 @@ or `superadmin`.
   same lockout reservation as setup and login before it changes the roster
   or issues a session (keyed on the entity its name or email names, else the
   email; refusals count, a success is recorded on the reservation,
-  `TestSignupGoesThroughLockout`).
+  `TestSignupGoesThroughLockout`). Holding the reservation, signup reads
+  the name and email binding again and takes the reservation of the
+  account they now name if it changed. A roster email belongs to one
+  entity: a signup under another name, or a name not on the roster, is
+  refused, and creating the student or backfilling an empty email claims
+  the email in one write that happens only while no live entity has it
+  (`createStudent`, `setEntityEmail`; `TestSignupBindsAnEmailOnce`).
 - **Login lockout.** `/api/login` (login, setup and signup), `/admin/api/login` and the user and admin
   adds of `/api/account/add` share `LoginLimiter` (five failures per account
   and client address lock it for 15 minutes). Keys are per account, never
@@ -179,7 +202,15 @@ or `superadmin`.
   (any case, the email alias, and on Windows the configured `DOMAIN\name`
   and the bare `name`) shares one budget at the admin login and the admin
   add, and two Windows principals with the same account part never share
-  one (`TestAdminLockoutKeyWindowsPrincipal`). Checking the lock and
+  one (`TestAdminLockoutKeyWindowsPrincipal`). The Windows key is the
+  canonical principal (`windowsPrincipalKey`): a bare `user`, `.\user` and
+  `COMPUTER\user` (this machine's name, `COMPUTERNAME`) are the one local
+  account the OS authenticates, so records naming it in those forms share
+  one budget (`TestAdminLockoutKeyWindowsLocalAliases`). The key is
+  canonicalized rather than duplicate aliases refused at config load, so
+  the process owner (which `os/user` gives as `COMPUTER\user`) and a
+  configured bare name share one budget without refusing a config that
+  starts today. Checking the lock and
   recording the outcome are one step: `LoginLimiter.Begin` (via
   `App.beginLogin`) serializes attempts per account and address at every
   entry point, so concurrent requests cannot all pass the check before a
@@ -251,7 +282,9 @@ cloudbox, the `outpost` block in `config.json` enables two orthogonal features
   the email's local part; the unsigned `Remote-Name` and `Remote-Groups`
   are never read (the log records the signed `X-Periscope-Role`).
   ClassGo authorizes the verified email using its local roster or the
-  configured administrator emails. Anonymous callers see the login form.
+  configured administrator emails. Anonymous callers (an empty signed
+  identity, or the logout marker) see the login form and carry no session:
+  any session cookie on such a request is dropped.
   Unknown emails receive a 403. Cloud sessions can have admin access
   through ClassGo's administrator list. Superadmin access is LAN-only.
 - **Bottom-up provisioning** (`admin_url`, `provisioning_token`) — classgo
