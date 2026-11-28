@@ -176,26 +176,40 @@ func (a *App) RequireAdminAPI(next http.HandlerFunc) http.HandlerFunc {
 // local network cannot be used through the tunnel either.
 func (a *App) RequireSuperAdminAPI(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if IsCloudRequest(r) {
-			http.NotFound(w, r)
-			return
-		}
-		token := auth.GetSessionToken(r)
-		if token == "" {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Authentication required"})
-			return
-		}
-		sess, ok := a.Sessions.Get(token)
-		if !ok {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Session expired"})
-			return
-		}
-		if sess.Role != "admin" || !sess.IsSuperAdmin {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Superadmin access required"})
+		if a.SuperAdminSession(w, r) == nil {
 			return
 		}
 		next(w, r)
 	}
+}
+
+// SuperAdminSession is the one superadmin check, for RequireSuperAdminAPI and
+// for a handler that allows a superadmin-only action on a route open to other
+// callers (the delete action of /api/v1/data). It returns the caller's session
+// when the request comes from the local network and the active identity is a
+// superadmin admin. Otherwise it writes the answer and returns nil: 404 for
+// every cloud-tunnel request, whatever its session (superadmin is LAN-only);
+// 401 without a valid session; 403 for any other identity.
+func (a *App) SuperAdminSession(w http.ResponseWriter, r *http.Request) *auth.Session {
+	if IsCloudRequest(r) {
+		http.NotFound(w, r)
+		return nil
+	}
+	token := auth.GetSessionToken(r)
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Authentication required"})
+		return nil
+	}
+	sess, ok := a.Sessions.Get(token)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Session expired"})
+		return nil
+	}
+	if sess.Role != "admin" || !sess.IsSuperAdmin {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Superadmin access required"})
+		return nil
+	}
+	return &sess
 }
 
 // RequireLAN restricts a route to the local network, rejecting cloud-tunnel

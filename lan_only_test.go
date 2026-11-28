@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"classgo/internal/auth"
+	"classgo/internal/handlers"
 	"classgo/internal/models"
 	"classgo/internal/scheduler"
 
@@ -244,5 +245,73 @@ func TestSchedulerWebSocketSameOrigin(t *testing.T) {
 				t.Errorf("status %d, want %d (err %v)", resp.StatusCode, tc.want, err)
 			}
 		})
+	}
+}
+
+// superadminHandler registers the routes behind the SSO middleware and returns
+// a request helper that sends the given session cookie, from the LAN or (cloud)
+// through the tunnel.
+func superadminHandler(t *testing.T, app *handlers.App) func(method, path, body, token string, cloud bool) *httptest.ResponseRecorder {
+	t.Helper()
+	mux := http.NewServeMux()
+	if err := app.RegisterRoutes(mux, staticFS); err != nil {
+		t.Fatal(err)
+	}
+	handler := app.OutpostSSO(mux)
+	return func(method, path, body, token string, cloud bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(&http.Cookie{Name: "classgo_session", Value: token})
+		if cloud {
+			req.Header.Set("X-Forwarded-Prefix", "/h/test/app/lern")
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+}
+
+// TestDataDeleteIsLANOnly: the delete action of /api/v1/data is a superadmin
+// action and so LAN-only: a cloud-tunnel request gets 404 whatever its session
+// and deletes nothing; on the LAN a superadmin deletes and a plain admin gets
+// 403. Saving stays open to a plain admin, through the cloud tunnel too.
+func TestDataDeleteIsLANOnly(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	do := superadminHandler(t, app)
+
+	super := app.Sessions.Create("owner", "admin", "", "")
+	app.Sessions.SetSuperAdmin(super)
+	admin := app.Sessions.Create("pat", "admin", "", "")
+
+	deleted := func(id string) bool {
+		var d int
+		if err := app.DB.QueryRow("SELECT COALESCE(deleted,0) FROM students WHERE id = ?", id).Scan(&d); err != nil {
+			t.Fatal(err)
+		}
+		return d == 1
+	}
+	del := `{"action":"delete","type":"students","id":"S001"}`
+
+	if w := do(http.MethodPost, "/api/v1/data", del, super, true); w.Code != http.StatusNotFound {
+		t.Errorf("cloud delete with a superadmin session: status %d, want 404", w.Code)
+	}
+	if deleted("S001") {
+		t.Fatal("cloud delete with a superadmin session deleted S001")
+	}
+	if w := do(http.MethodPost, "/api/v1/data", del, admin, false); w.Code != http.StatusForbidden {
+		t.Errorf("LAN delete with a plain admin session: status %d, want 403", w.Code)
+	}
+	if w := do(http.MethodPost, "/api/v1/data", del, super, false); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Errorf("LAN delete with a superadmin session: status %d body %s, want 200 ok", w.Code, w.Body.String())
+	}
+	if !deleted("S001") {
+		t.Error("LAN delete with a superadmin session left S001 active")
+	}
+
+	save := `{"action":"save","type":"students","original_id":"","data":{"id":"S777","first_name":"Cloud","last_name":"Saved"}}`
+	if w := do(http.MethodPost, "/api/v1/data", save, admin, true); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Errorf("cloud save with a plain admin session: status %d body %s, want 200 ok", w.Code, w.Body.String())
 	}
 }
