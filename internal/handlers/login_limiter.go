@@ -45,6 +45,7 @@ type LoginLimiter struct {
 	ipFails     map[string][]time.Time // key = ip
 	emailLocked map[string]time.Time
 	ipLocked    map[string]time.Time
+	inFlight    map[string]*attemptLock // key = email + "\x00" + ip
 
 	PerEmailMax    int
 	PerEmailWindow time.Duration
@@ -65,6 +66,7 @@ func NewLoginLimiter() *LoginLimiter {
 		ipFails:        make(map[string][]time.Time),
 		emailLocked:    make(map[string]time.Time),
 		ipLocked:       make(map[string]time.Time),
+		inFlight:       make(map[string]*attemptLock),
 		PerEmailMax:    5,
 		PerEmailWindow: 10 * time.Minute,
 		PerIPMax:       50,
@@ -77,6 +79,88 @@ func NewLoginLimiter() *LoginLimiter {
 		}
 	}()
 	return l
+}
+
+// attemptLock serializes the attempts on one (account, address) pair; refs
+// counts the attempts holding or waiting for it.
+type attemptLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// LoginAttempt is one credential check reserved with Begin. Until it ends,
+// no other attempt on the same (account, address) pair runs, so a burst of
+// concurrent requests cannot all pass the lockout check before the first
+// failure is recorded: each waits for the one before it to record its
+// outcome. Record the outcome with Fail or Succeed, and always call End
+// (deferred). All methods are nil-safe (no limiter configured).
+type LoginAttempt struct {
+	l         *LoginLimiter
+	email, ip string
+	lock      *attemptLock
+	recorded  bool
+	ended     bool
+}
+
+// Begin reserves an attempt for (email, ip): it waits for any earlier
+// attempt on the same pair to end, then checks the lockout. A positive
+// duration means locked: the attempt is already ended and nil is returned.
+func (l *LoginLimiter) Begin(email, ip string) (*LoginAttempt, time.Duration) {
+	if l == nil {
+		return nil, 0
+	}
+	key := emailIPKey(email, ip)
+	l.mu.Lock()
+	lk := l.inFlight[key]
+	if lk == nil {
+		lk = &attemptLock{}
+		l.inFlight[key] = lk
+	}
+	lk.refs++
+	l.mu.Unlock()
+
+	lk.mu.Lock()
+	att := &LoginAttempt{l: l, email: email, ip: ip, lock: lk}
+	if retry := l.Check(email, ip); retry > 0 {
+		att.End()
+		return nil, retry
+	}
+	return att, 0
+}
+
+// Fail records a failed credential check for the attempt (once).
+func (a *LoginAttempt) Fail() {
+	if a == nil || a.recorded || a.ended {
+		return
+	}
+	a.recorded = true
+	a.l.RecordFailure(a.email, a.ip)
+}
+
+// Succeed records a good credential for the attempt (once).
+func (a *LoginAttempt) Succeed() {
+	if a == nil || a.recorded || a.ended {
+		return
+	}
+	a.recorded = true
+	a.l.RecordSuccess(a.email, a.ip)
+}
+
+// End releases the attempt's reservation; the next waiting attempt on the
+// same pair then checks the lockout with this one's outcome recorded.
+func (a *LoginAttempt) End() {
+	if a == nil || a.ended {
+		return
+	}
+	a.ended = true
+	key := emailIPKey(a.email, a.ip)
+	a.l.mu.Lock()
+	a.lock.refs--
+	if a.lock.refs == 0 {
+		delete(a.l.inFlight, key)
+	}
+	a.l.mu.Unlock()
+	a.lock.mu.Unlock()
 }
 
 // Check returns the remaining lockout duration when the caller is

@@ -38,7 +38,7 @@ teacher attendance row and the import-log marker come from
 | /admin/export/csv?type=… | Admin page gate | One named entity CSV with an undated filename. Unknown or missing types return 400. |
 | /admin/export/csv/zip | Admin page gate | Dated archive of the five entity CSVs. ZIP member order can vary. |
 | /api/v1/import/upload | Admin API gate | POST multipart file. Upload classifies, validates and previews in memory. |
-| /api/v1/import/execute | Admin API gate | POST JSON with upload_id and optional decisions. Execute consumes the staged upload. |
+| /api/v1/import/execute | Superadmin API gate | POST JSON with upload_id and optional decisions. Execute consumes the staged upload. |
 | /api/v1/restore | Superadmin API gate | POST JSON type and id. Clears the soft-delete flag and both metadata fields on one row. |
 | /api/v1/purge/preview | Superadmin API gate | GET with type and optional id. Single-row and whole-tab summaries count incoming references. |
 | /api/v1/purge | Superadmin API gate | POST JSON type, id and mode. Hard-deletes one soft-deleted row when the chosen mode permits it. |
@@ -50,6 +50,12 @@ teacher attendance row and the import-log marker come from
   LAN-only: every cloud-tunnel request gets 404 text, whatever its session.
   The signed superadmin alias with no roster record is refused by Outpost
   SSO itself with 403 HTML.
+- Import is two phases with two gates: upload and preview stay open to
+  every admin, on the LAN and through the cloud tunnel; executing a staged
+  upload is a superadmin action, so the cloud gets 404 whatever the session
+  and only the owner's LAN session executes. A plain admin on the LAN gets
+  403 (cited from the Go test TestImportExecuteIsSuperAdminOnly; the
+  launcher has no LAN plain-admin actor).
 - Exports read SQLite, omitting soft-deleted entities. Students and parents
   have additional columns in XLSX. The Attendance sheet uses student
   attendance, whereas the /admin/export CSV includes staff attendance.
@@ -296,11 +302,11 @@ exit: 0
 
 ### D-019
 
-A signed student cannot upload or execute.
+A signed student cannot upload (403) or execute (404: execution is LAN-only).
 
 ```console
 $ cg-data gates student imports --json
-{"/api/v1/import/execute":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"/api/v1/import/upload":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}}
+{"/api/v1/import/execute":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/import/upload":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}}
 ```
 exit: 0
 
@@ -319,8 +325,18 @@ exit: 0
 GET cannot execute.
 
 ```console
-$ cg-data request admin GET /api/v1/import/execute --json
+$ cg-data request owner GET /api/v1/import/execute --json
 {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+```
+exit: 0
+
+### D-106
+
+A signed cloud admin can upload but cannot execute: the superadmin gate answers 404 to every cloud-tunnel request.
+
+```console
+$ cg-data request admin POST /api/v1/import/execute '{"upload_id":"missing"}' --json
+{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"}
 ```
 exit: 0
 
@@ -409,7 +425,7 @@ exit: 0
 Execution requires an upload ID.
 
 ```console
-$ cg-data request admin POST /api/v1/import/execute '{}' --json
+$ cg-data request owner POST /api/v1/import/execute '{}' --json
 {"body":{"error":"upload_id is required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
 ```
 exit: 0
@@ -419,7 +435,7 @@ exit: 0
 An unknown upload ID must be uploaded again.
 
 ```console
-$ cg-data request admin POST /api/v1/import/execute '{"upload_id":"missing"}' --json
+$ cg-data request owner POST /api/v1/import/execute '{"upload_id":"missing"}' --json
 {"body":{"error":"Upload expired or not found. Please upload the file again."},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
 ```
 exit: 0
@@ -989,7 +1005,7 @@ exit: 0
 Execute inserts the new entry, merges the conflict on request, and leaves the matching row alone.
 
 ```console
-$ cg-data execute admin '{"2":"merge"}' --json
+$ cg-data execute owner '{"2":"merge"}' --json
 {"body":{"format":"namelist","message":"Imported: 1 inserted, 1 merged, 0 skipped, 0 parents created, 0 parents updated","ok":true,"result":{"parents_created":0,"parents_updated":0,"students_inserted":1,"students_merged":1,"students_skipped":0}},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
 ```
 exit: 0
@@ -1009,7 +1025,7 @@ exit: 0
 The consumed upload cannot execute twice.
 
 ```console
-$ cg-data execute admin '{}' --json
+$ cg-data execute owner '{}' --json
 {"body":{"error":"Upload expired or not found. Please upload the file again."},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
 ```
 exit: 0
@@ -1039,7 +1055,7 @@ exit: 0
 Execute loads the two uploaded rooms.
 
 ```console
-$ cg-data execute admin '{}' --json
+$ cg-data execute owner '{}' --json
 {"body":{"format":"data","message":"Imported 0 students, 0 parents, 0 teachers, 2 rooms, 0 schedules","ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
 ```
 exit: 0
@@ -1146,11 +1162,11 @@ exit: 0
 
 ### D-104
 
-Forwarded anonymous callers receive 401 JSON from both import routes.
+Forwarded anonymous callers receive 401 JSON from upload and 404 from the LAN-only execute.
 
 ```console
 $ cg-data gates forwarded imports --json
-{"/api/v1/import/execute":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/import/upload":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+{"/api/v1/import/execute":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/import/upload":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
 ```
 exit: 0
 

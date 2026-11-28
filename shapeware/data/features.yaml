@@ -43,10 +43,12 @@
   status: verified
   critical: true
   effort: 2
-  intent: Require admin access for both import phases.
+  intent: Require admin access to upload and preview, LAN and cloud; executing an import is LAN-only superadmin (404 over the cloud).
   acceptance:
     - >-
       cg-data gates anonymous imports --json => {"/api/v1/import/execute":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/import/upload":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+    - >-
+      cg-data request admin POST /api/v1/import/execute '{"upload_id":"missing"}' --json => {"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"}
 - id: import-errors
   status: verified
   critical: true

@@ -164,15 +164,17 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 		// The same lockout as /admin/api/login, keyed on the matched
 		// account's stable key, so the two share one budget per account
 		// and address whichever form of the name or alias is typed.
-		if a.limitLogin(w, limiterKey, clientIP) {
+		att, locked := a.beginLogin(w, limiterKey, clientIP)
+		if locked {
 			return
 		}
+		defer att.End()
 		if err := auth.Authenticate(osUser, req.Password); err != nil {
-			a.recordLoginFailure(limiterKey, clientIP)
+			att.Fail()
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
-		a.recordLoginSuccess(limiterKey, clientIP)
+		att.Succeed()
 		id := auth.Identity{
 			Username:     osUser,
 			Role:         "admin",
@@ -198,21 +200,23 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 		// account's budget is shared whether it is reached by email
 		// there or by id here; unknown ids count as failures too.
 		limiterKey := userLimiterKey(a.canonicalAccountID(req.EntityID), req.EntityID)
-		if a.limitLogin(w, limiterKey, clientIP) {
+		att, locked := a.beginLogin(w, limiterKey, clientIP)
+		if locked {
 			return
 		}
+		defer att.End()
 		user, err := users.Get(a.DB, username)
 		if err != nil || user == nil {
-			a.recordLoginFailure(limiterKey, clientIP)
+			att.Fail()
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		if err := users.VerifyPassword(user, req.Password); err != nil {
-			a.recordLoginFailure(limiterKey, clientIP)
+			att.Fail()
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
-		a.recordLoginSuccess(limiterKey, clientIP)
+		att.Succeed()
 		userType := a.detectUserType(req.EntityID)
 		displayName := user.Nickname
 		if displayName == "" {
@@ -239,32 +243,21 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// limitLogin applies the LoginLimiter lockout to a credential check keyed on
-// key and clientIP. When the pair is locked it writes 429 with Retry-After and
-// returns true; the caller must then stop.
-func (a *App) limitLogin(w http.ResponseWriter, key, clientIP string) bool {
+// beginLogin reserves a credential check on key and clientIP with the
+// LoginLimiter (LoginLimiter.Begin): attempts on one (account, address) pair
+// run one at a time, each seeing the outcome of the one before. When the pair
+// is locked it writes 429 with Retry-After and returns locked; the caller must
+// then stop. Otherwise the caller records the outcome on the attempt (Fail or
+// Succeed) and defers its End.
+func (a *App) beginLogin(w http.ResponseWriter, key, clientIP string) (att *LoginAttempt, locked bool) {
 	if a.LoginLimiter == nil {
-		return false
+		return nil, false
 	}
-	retryAfter := a.LoginLimiter.Check(key, clientIP)
+	att, retryAfter := a.LoginLimiter.Begin(key, clientIP)
 	if retryAfter <= 0 {
-		return false
+		return att, false
 	}
 	w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
 	writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
-	return true
-}
-
-// recordLoginFailure counts a failed credential check against the lockout.
-func (a *App) recordLoginFailure(key, clientIP string) {
-	if a.LoginLimiter != nil {
-		a.LoginLimiter.RecordFailure(key, clientIP)
-	}
-}
-
-// recordLoginSuccess clears the key's failure count after a good credential.
-func (a *App) recordLoginSuccess(key, clientIP string) {
-	if a.LoginLimiter != nil {
-		a.LoginLimiter.RecordSuccess(key, clientIP)
-	}
+	return nil, true
 }

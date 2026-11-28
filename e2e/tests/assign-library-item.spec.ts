@@ -28,8 +28,8 @@ test.describe('Assign library item', () => {
   test('admin can assign library item to students', async ({ adminPage }) => {
     const cookie = await getAdminCookie(adminPage);
 
-    // Create a library item (global tracker item)
-    const createRes = await fetch(`${BASE_URL}/api/v1/tracker/items`, {
+    // Create a library item: a personal template with no student yet
+    const createRes = await fetch(`${BASE_URL}/api/tracker/student-items`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
@@ -62,8 +62,38 @@ test.describe('Assign library item', () => {
     });
     const tasks = await tasksRes.json();
     expect(Array.isArray(tasks)).toBe(true);
+  });
 
-    // Cleanup
+  test('a center-wide item is not a library item', async ({ adminPage }) => {
+    const cookie = await getAdminCookie(adminPage);
+
+    const createRes = await fetch(`${BASE_URL}/api/v1/tracker/items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({
+        name: `Center Item ${Date.now()}`,
+        priority: 'medium',
+        recurrence: 'none',
+        requires_signoff: false,
+        active: true,
+      }),
+    });
+    const item = await createRes.json();
+    expect(item.ok).toBe(true);
+
+    const assignRes = await fetch(`${BASE_URL}/api/dashboard/assign-library-item`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ item_id: item.id, student_ids: ['S001'] }),
+    });
+    expect(assignRes.status).toBe(404);
+
+    // The center item is still listed
+    const listRes = await fetch(`${BASE_URL}/api/v1/tracker/items`, { headers: { Cookie: cookie } });
+    const items = await listRes.json();
+    expect(items.some((i: any) => i.id === item.id)).toBe(true);
+
+    // Cleanup (superadmin route, LAN)
     await fetch(`${BASE_URL}/api/v1/tracker/items/delete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },

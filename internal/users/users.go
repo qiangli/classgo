@@ -82,6 +82,41 @@ func Ensure(db *sql.DB, username, nickname, email, password string) (*User, erro
 	return &User{Username: username, PasswordHash: string(hash), Nickname: nickname, Email: email}, nil
 }
 
+// SetInitialPassword gives `username` its first password: it creates the
+// row, or sets the password of an existing row that has none. It never
+// changes a row that already has a password; the condition is part of the
+// write itself, so two concurrent calls cannot both succeed. It reports
+// whether the password was set.
+func SetInitialPassword(db *sql.DB, username, nickname, email, password string) (bool, error) {
+	username = strings.ToLower(strings.TrimSpace(username))
+	if username == "" {
+		return false, errors.New("users: username is required")
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return false, fmt.Errorf("users: hash password: %w", err)
+	}
+	res, err := db.Exec(
+		`INSERT INTO users (username, password_hash, nickname, email)
+		 VALUES (?, ?, ?, ?)
+		 ON CONFLICT(username) DO UPDATE SET
+		   password_hash = excluded.password_hash,
+		   nickname = CASE WHEN users.nickname = '' THEN excluded.nickname ELSE users.nickname END,
+		   email = CASE WHEN users.email = '' THEN excluded.email ELSE users.email END,
+		   updated_at = datetime('now','localtime')
+		 WHERE users.password_hash = ''`,
+		username, string(hash), nickname, email,
+	)
+	if err != nil {
+		return false, fmt.Errorf("users: set initial password: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // ResetPassword overwrites the password hash for an existing user. Returns
 // ErrNotFound if the username has no row.
 func ResetPassword(db *sql.DB, username, newPassword string) error {

@@ -250,6 +250,14 @@ func TestSchedulerWebSocketSameOrigin(t *testing.T) {
 		{"malformed: user info", []string{"http://u@" + host}, "", "", http.StatusForbidden},
 		{"malformed: empty port", []string{"http://127.0.0.1:"}, "", "", http.StatusForbidden},
 		{"malformed: bad port", []string{"http://127.0.0.1:99999"}, "", "", http.StatusForbidden},
+		{"IPv6 literal in brackets", []string{"http://[::1]:8080"}, "[::1]:8080", "", http.StatusSwitchingProtocols},
+		{"IPv6 literal, default port", []string{"http://[2001:db8::1]"}, "[2001:db8::1]", "", http.StatusSwitchingProtocols},
+		{"brackets around a name", []string{"http://[classgo.test]"}, "[classgo.test]", "", http.StatusForbidden},
+		{"brackets around a name, with port", []string{"http://[classgo.test]:8080"}, "[classgo.test]:8080", "", http.StatusForbidden},
+		{"brackets around IPv4", []string{"http://[127.0.0.1]:" + port}, "[127.0.0.1]:" + port, "", http.StatusForbidden},
+		{"brackets around IPv4-mapped IPv6", []string{"http://[::ffff:127.0.0.1]"}, "[::ffff:127.0.0.1]", "", http.StatusForbidden},
+		{"unclosed bracket", []string{"http://[::1"}, "[::1", "", http.StatusForbidden},
+		{"empty brackets", []string{"http://[]:8080"}, "[]:8080", "", http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := http.Header{}
@@ -398,5 +406,211 @@ func TestTrackerItemDeleteIsLANOnly(t *testing.T) {
 	}
 	if w := do(http.MethodGet, "/admin", "", super, true); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "const IS_SUPER_ADMIN = false") {
 		t.Errorf("cloud admin page for a superadmin session: status %d, want 200 without the superadmin controls", w.Code)
+	}
+}
+
+// TestDataSaveKeepsDeletionState: an ordinary save through /api/v1/data owns
+// the record's fields, never its deletion state. Saving a deleted record of
+// any of the five types, with or without "deleted":false in the data, keeps
+// it deleted with its deleted_at and deleted_by; "deleted":true on a live
+// record does not delete it. Deletion state changes only through the
+// superadmin delete action and restore.
+func TestDataSaveKeepsDeletionState(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	do := superadminHandler(t, app)
+	admin := app.Sessions.Create("pat", "admin", "", "")
+
+	seed := []string{
+		`INSERT OR IGNORE INTO parents (id, first_name, last_name) VALUES ('P900', 'Pa', 'Rent')`,
+		`INSERT OR IGNORE INTO teachers (id, first_name, last_name) VALUES ('T900', 'Te', 'Acher')`,
+		`INSERT OR IGNORE INTO rooms (id, name) VALUES ('R900', 'Room')`,
+		`INSERT OR IGNORE INTO schedules (id, day_of_week, start_time, end_time) VALUES ('SC900', 'Monday', '10:00', '11:00')`,
+		`INSERT OR IGNORE INTO students (id, first_name, last_name) VALUES ('S900', 'Live', 'One')`,
+	}
+	for _, q := range seed {
+		if _, err := app.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct{ table, id, data string }{
+		{"students", "S001", `"first_name":"Alice","last_name":"Edited"`},
+		{"parents", "P900", `"first_name":"Pa","last_name":"Edited"`},
+		{"teachers", "T900", `"first_name":"Te","last_name":"Edited"`},
+		{"rooms", "R900", `"name":"Edited Room"`},
+		{"schedules", "SC900", `"day_of_week":"Tuesday","start_time":"10:00","end_time":"11:00"`},
+	}
+	state := func(table, id string) (int, string, string) {
+		var d int
+		var at, by string
+		if err := app.DB.QueryRow("SELECT deleted, COALESCE(deleted_at,''), COALESCE(deleted_by,'') FROM "+table+" WHERE id = ?", id).Scan(&d, &at, &by); err != nil {
+			t.Fatal(err)
+		}
+		return d, at, by
+	}
+	for _, c := range cases {
+		if _, err := app.DB.Exec("UPDATE "+c.table+" SET deleted = 1, deleted_at = '2026-01-02 03:04:05', deleted_by = 'owner' WHERE id = ?", c.id); err != nil {
+			t.Fatal(err)
+		}
+		for _, extra := range []string{"", `,"deleted":false`} {
+			body := fmt.Sprintf(`{"action":"save","type":%q,"original_id":%q,"data":{"id":%q,%s%s}}`, c.table, c.id, c.id, c.data, extra)
+			if w := do(http.MethodPost, "/api/v1/data", body, admin, false); w.Code != http.StatusOK {
+				t.Fatalf("%s save: status %d body %s", c.table, w.Code, w.Body.String())
+			}
+			if d, at, by := state(c.table, c.id); d != 1 || at != "2026-01-02 03:04:05" || by != "owner" {
+				t.Errorf("%s save%s of a deleted record: deleted=%d at=%q by=%q, want 1, the original time and owner", c.table, extra, d, at, by)
+			}
+		}
+	}
+
+	body := `{"action":"save","type":"students","original_id":"S900","data":{"id":"S900","first_name":"Live","last_name":"One","deleted":true}}`
+	if w := do(http.MethodPost, "/api/v1/data", body, admin, true); w.Code != http.StatusOK {
+		t.Fatalf("cloud save: status %d body %s", w.Code, w.Body.String())
+	}
+	if d, at, by := state("students", "S900"); d != 0 || at != "" || by != "" {
+		t.Errorf("save with deleted:true deleted a live record: deleted=%d at=%q by=%q", d, at, by)
+	}
+	var last string
+	app.DB.QueryRow("SELECT last_name FROM students WHERE id = 'S001'").Scan(&last)
+	if last != "Edited" {
+		t.Errorf("save did not update the record's fields: last_name=%q", last)
+	}
+}
+
+// TestTrackerDeleteScope: deleting a personal tracker item needs a login and
+// writes only the caller's own scope; library assignment reads and retires
+// only an unassigned personal template; a center-scoped item is never
+// deleted, copied or retired outside the superadmin route.
+func TestTrackerDeleteScope(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	do := superadminHandler(t, app)
+
+	student := app.Sessions.Create("s001", "user", "student", "S001")
+	teacher := app.Sessions.Create("t001", "user", "teacher", "T001")
+	other := app.Sessions.Create("t002", "user", "teacher", "T002")
+	admin := app.Sessions.Create("pat", "admin", "", "")
+
+	center, err := database.SaveTrackerItem(app.DB, models.TrackerItem{
+		Name: "Center Task", Priority: "medium", Recurrence: "daily", Type: models.TaskTypeTodo, Active: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	personal := func(studentID, createdBy string) int64 {
+		id, err := database.SaveStudentTrackerItem(app.DB, models.StudentTrackerItem{
+			StudentID: studentID, Name: "Item", Priority: "low", Recurrence: "none",
+			CreatedBy: createdBy, OwnerType: "teacher", Type: models.TaskTypeTask, Active: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	isDeleted := func(id int64) bool {
+		var d int
+		if err := app.DB.QueryRow("SELECT deleted FROM task_items WHERE id = ?", id).Scan(&d); err != nil {
+			t.Fatal(err)
+		}
+		return d == 1
+	}
+	del := func(id int64, tok string) int {
+		return do(http.MethodPost, "/api/tracker/student-items/delete", fmt.Sprintf(`{"id":%d}`, id), tok, false).Code
+	}
+
+	mine := personal("S001", "T001")
+	if c := del(mine, ""); c != http.StatusUnauthorized || isDeleted(mine) {
+		t.Errorf("anonymous personal delete: status %d deleted %v, want 401 and kept", c, isDeleted(mine))
+	}
+	if c := del(mine, student); c != http.StatusForbidden || isDeleted(mine) {
+		t.Errorf("student deleting a teacher's item: status %d, want 403 and kept", c)
+	}
+	if c := del(mine, other); c != http.StatusForbidden || isDeleted(mine) {
+		t.Errorf("another teacher deleting the item: status %d, want 403 and kept", c)
+	}
+	for _, tok := range []string{"", student, teacher, admin} {
+		if c := del(center, tok); c == http.StatusOK || isDeleted(center) {
+			t.Errorf("center item through the personal delete route: status %d deleted %v", c, isDeleted(center))
+		}
+	}
+	if c := del(mine, teacher); c != http.StatusOK || !isDeleted(mine) {
+		t.Errorf("owner delete: status %d, want 200 and deleted", c)
+	}
+	own := personal("S001", "S001")
+	if c := del(own, student); c != http.StatusOK || !isDeleted(own) {
+		t.Errorf("student deleting their own item: status %d, want 200 and deleted", c)
+	}
+	anyItem := personal("S002", "T002")
+	if c := del(anyItem, admin); c != http.StatusOK || !isDeleted(anyItem) {
+		t.Errorf("admin deleting a personal item: status %d, want 200 and deleted", c)
+	}
+
+	assign := func(id int64, tok string) int {
+		return do(http.MethodPost, "/api/dashboard/assign-library-item", fmt.Sprintf(`{"item_id":%d,"student_ids":["S002"]}`, id), tok, false).Code
+	}
+	count := func() int {
+		var n int
+		app.DB.QueryRow("SELECT COUNT(*) FROM task_items WHERE student_id = 'S002' AND name = 'Center Task' AND deleted = 0").Scan(&n)
+		return n
+	}
+	for _, tok := range []string{teacher, admin} {
+		if c := assign(center, tok); c != http.StatusNotFound || isDeleted(center) || count() != 0 {
+			t.Errorf("assigning a center item as a library item: status %d deleted %v copies %d, want 404, kept, none", c, isDeleted(center), count())
+		}
+	}
+	lib := personal("", "T001")
+	if c := assign(lib, other); c != http.StatusForbidden || isDeleted(lib) {
+		t.Errorf("another teacher assigning the template: status %d, want 403 and kept", c)
+	}
+	if c := assign(lib, teacher); c != http.StatusOK || !isDeleted(lib) {
+		t.Errorf("owner assigning the template: status %d deleted %v, want 200 and retired", c, isDeleted(lib))
+	}
+	assigned := personal("S001", "T001")
+	if c := assign(assigned, teacher); c != http.StatusOK || isDeleted(assigned) {
+		t.Errorf("copying an assigned item: status %d deleted %v, want 200 and kept", c, isDeleted(assigned))
+	}
+	if !isDeleted(mine) || isDeleted(center) {
+		t.Error("final state: the center item must stay live")
+	}
+}
+
+// TestImportExecuteIsSuperAdminOnly: executing a staged import is a
+// superadmin action through the shared check: 404 over the cloud tunnel
+// whatever the session, 401 without a session, 403 for a plain admin on the
+// LAN. Uploading and previewing stays open to every admin, cloud included.
+func TestImportExecuteIsSuperAdminOnly(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	do := superadminHandler(t, app)
+
+	super := app.Sessions.Create("owner", "admin", "", "")
+	app.Sessions.SetSuperAdmin(super)
+	admin := app.Sessions.Create("pat", "admin", "", "")
+	body := `{"upload_id":"missing"}`
+
+	for _, tok := range []string{super, admin, ""} {
+		if w := do(http.MethodPost, "/api/v1/import/execute", body, tok, true); w.Code != http.StatusNotFound {
+			t.Errorf("cloud execute: status %d, want 404", w.Code)
+		}
+	}
+	if w := do(http.MethodPost, "/api/v1/import/execute", body, "", false); w.Code != http.StatusUnauthorized {
+		t.Errorf("LAN execute without a session: status %d, want 401", w.Code)
+	}
+	if w := do(http.MethodPost, "/api/v1/import/execute", body, admin, false); w.Code != http.StatusForbidden {
+		t.Errorf("LAN execute by a plain admin: status %d, want 403", w.Code)
+	}
+	// The superadmin reaches the handler, which reports the unknown upload.
+	if w := do(http.MethodPost, "/api/v1/import/execute", body, super, false); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "upload the file again") {
+		t.Errorf("LAN execute by the superadmin: status %d body %s, want 400 from the handler", w.Code, w.Body.String())
+	}
+	// Upload stays an admin route on the LAN and over the cloud: a plain
+	// admin reaches the handler (400 for a request without a file).
+	for _, cloud := range []bool{false, true} {
+		if w := do(http.MethodPost, "/api/v1/import/upload", "", admin, cloud); w.Code != http.StatusBadRequest {
+			t.Errorf("upload by a plain admin (cloud %v): status %d body %s, want 400 from the handler", cloud, w.Code, w.Body.String())
+		}
 	}
 }

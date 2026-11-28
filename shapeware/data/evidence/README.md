@@ -7,8 +7,8 @@ judge used a fresh HOME and TMPDIR per run.
 | Check | Measured result |
 |---|---|
 | bashy conform spec check | Exit 0, no output |
-| DAG source, build and test | 105 PASS, 0 FAIL, 0 TBD |
-| Certification, cert.json | 3/3 reference runs with 105 PASS per run, candidate verdict PASS, 0 noisy assertions |
+| DAG source, build and test | 106 PASS, 0 FAIL, 0 TBD |
+| Certification, cert.json | 3/3 reference runs with 106 PASS per run, candidate verdict PASS, 0 noisy assertions |
 | Mutation, four parallel shards | 739/739 killed |
 | go test -count=1 ./internal/... . | Exit 0, 10 packages passed, 2 had no test files |
 | Route golden | LAN status and headers matched all 10 Data routes |

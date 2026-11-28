@@ -114,3 +114,55 @@ func TestLogoutOverCloud(t *testing.T) {
 		}
 	}
 }
+
+// TestLogoutMarkerChecksRemoteUser: the SSO middleware checks that a present
+// Remote-User is exactly the signed identity before it honours the logout
+// marker. With the marker and a consistent request it falls through
+// unauthenticated (logout holds); with the marker and a differing, empty or
+// repeated Remote-User it refuses with 403 like any other inconsistent
+// request.
+func TestLogoutMarkerChecksRemoteUser(t *testing.T) {
+	const secret = "test-sso-secret"
+	const email = "alice@example.com"
+	const prefix = "/h/test/app/lern"
+
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	app.Outpost = models.OutpostConfig{SSOSecret: secret}
+	if _, err := app.DB.Exec("UPDATE students SET email = ? WHERE id = ?", email, "S001"); err != nil {
+		t.Fatal(err)
+	}
+	reached := false
+	handler := app.OutpostSSO(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	marker := &http.Cookie{Name: auth.LogoutCookie, Value: "1"}
+
+	run := func(remote []string) (int, bool, bool) {
+		reached = false
+		req := httptest.NewRequest(http.MethodGet, "/home", nil)
+		signCloudReq(req, secret, email, prefix)
+		if remote != nil {
+			req.Header["Remote-User"] = remote
+		}
+		req.AddCookie(marker)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w.Code, reached, hasCookie(w.Result(), auth.SessionCookie)
+	}
+
+	if code, ok, minted := run(nil); code != http.StatusOK || !ok || minted {
+		t.Errorf("logout marker, consistent request: status %d reached %v minted %v, want 200, reached, no session", code, ok, minted)
+	}
+	for name, remote := range map[string][]string{
+		"differing": {"mallory@example.com"},
+		"empty":     {""},
+		"repeated":  {email, email},
+	} {
+		if code, ok, minted := run(remote); code != http.StatusForbidden || ok || minted {
+			t.Errorf("logout marker, %s Remote-User: status %d reached %v minted %v, want 403, not reached, no session", name, code, ok, minted)
+		}
+	}
+}

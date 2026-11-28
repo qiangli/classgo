@@ -28,7 +28,6 @@ const (
 	headerForwardedPrefix = "X-Forwarded-Prefix"
 	headerRemoteUser      = "Remote-User"
 	headerRemoteEmail     = "Remote-Email"
-	headerRemoteGroups    = "Remote-Groups"
 	headerPeriscopeUser   = "X-Periscope-User"
 	headerPeriscopeRole   = "X-Periscope-Role"
 	headerOutpostSig      = "X-Outpost-Identity-Sig"
@@ -119,16 +118,18 @@ func verifyOutpostSignature(r *http.Request, secret string) bool {
 //  3. If a valid session cookie already exists with a matching email,
 //     the middleware is a no-op — avoids minting a new session on
 //     every request.
-//  4. Otherwise, looks up the email in students/parents/teachers and
-//     mints a "user" session with the detected user_type. When
-//     Remote-Groups is "admin", mints an "admin" session instead
-//     (outpost has already vetted the caller via its OS-password gate
-//     or AuthURL allowlist, so we trust its admin verdict). SuperAdmin
-//     is never granted via SSO — that stays OS-process-owner only.
-//  5. On unknown email (no matching student/parent/teacher AND not
-//     Remote-Groups=admin), the middleware is a no-op. Existing classgo
-//     auth still applies. This is the "ask your administrator to add
-//     you first" path; cloudbox's bottom-up provisioning is the cure.
+//  4. Otherwise, authorizes the signed email (X-Periscope-User) against
+//     classgo's own records: a student/parent/teacher with that email
+//     gets a "user" session with the detected user_type; an email
+//     configured on an `admin` entry of the administrators list
+//     (resolveAdminByEmail, never a username match) gets an "admin"
+//     session. Proxy-stamped group or role headers grant nothing.
+//     SuperAdmin is never granted via SSO: it is LAN-only, from the
+//     OS-password login.
+//  5. A signed email that is neither in the roster nor a configured
+//     admin email gets a 403 page ("ask your administrator to add you
+//     first"; cloudbox's bottom-up provisioning is the cure). A signed
+//     request with no email falls through to classgo's own login form.
 //
 // Implementation note: the freshly-minted session cookie is set on the
 // response AND injected into the inbound request (via AddCookie) so
@@ -158,6 +159,19 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// The identity is the signed X-Periscope-User only. Outpost strips
+		// every inbound identity header and stamps Remote-User equal to
+		// X-Periscope-User, so a Remote-User that is present must be exactly
+		// one value equal to it (in any letter case); an empty, repeated or
+		// differing Remote-User did not come from Outpost: refuse. This runs
+		// before the logout marker is honoured, so the marker never lets an
+		// inconsistent request through.
+		email := strings.ToLower(strings.TrimSpace(r.Header.Get(headerPeriscopeUser)))
+		if !remoteUserMatches(r.Header, email) {
+			log.Printf("outpost SSO: refused — Remote-User is not exactly the signed X-Periscope-User")
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
 		// Honor an in-progress logout. HandleLogout sets a short-lived marker
 		// cookie because, on the cloud tunnel, the trusted headers are present
 		// on every request — without this we'd re-mint a session immediately
@@ -168,21 +182,9 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		// The identity is the signed X-Periscope-User only. Outpost strips
-		// every inbound identity header and stamps Remote-User equal to
-		// X-Periscope-User, so a Remote-User that is present must be exactly
-		// one value equal to it (in any letter case); an empty, repeated or
-		// differing Remote-User did not come from Outpost: refuse.
-		email := strings.ToLower(strings.TrimSpace(r.Header.Get(headerPeriscopeUser)))
-		if !remoteUserMatches(r.Header, email) {
-			log.Printf("outpost SSO: refused — Remote-User is not exactly the signed X-Periscope-User")
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		groups := strings.ToLower(strings.TrimSpace(r.Header.Get(headerRemoteGroups)))
-		if groups == "" {
-			groups = strings.ToLower(strings.TrimSpace(r.Header.Get(headerPeriscopeRole)))
-		}
+		// The signed role, logged for diagnostics only; it never grants a
+		// role (authorization is classgo's roster and administrators list).
+		signedRole := strings.ToLower(strings.TrimSpace(r.Header.Get(headerPeriscopeRole)))
 
 		// Already-authenticated short-circuit. If the caller has a valid
 		// session whose active identity matches the SSO-vouched email,
@@ -228,11 +230,11 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		//     local login would. Admin is granted ONLY when the email
 		//     is a configured email in classgo's own administrators
 		//     list (resolveAdminByEmail, never a username match) —
-		//     classgo is the authority for who is an admin. The
-		//     cloudbox-stamped Remote-Groups=admin is deliberately NOT
-		//     trusted: cloudbox's HostShare model stamps "admin" on
-		//     every sharee, so trusting it would make every shared
-		//     user an app-admin.
+		//     classgo is the authority for who is an admin. No
+		//     proxy-stamped group or role header is read for this:
+		//     cloudbox's HostShare model stamps "admin" on every
+		//     sharee, so trusting it would make every shared user an
+		//     app-admin.
 		if email == "" {
 			next.ServeHTTP(w, r)
 			return
@@ -264,9 +266,9 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		if displayName == "" {
 			displayName = localPart(email)
 		}
-		// Admin role comes solely from classgo's administrators list. The
-		// cloudbox-stamped Remote-Groups (captured in `groups`) is logged for
-		// visibility but never grants admin — see the comment above.
+		// Admin role comes solely from classgo's administrators list; the
+		// signed role is logged for visibility but never grants admin — see
+		// the comment above.
 		role := "user"
 		if adminRole == "admin" {
 			role = "admin"
@@ -286,8 +288,8 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		}
 
 		token := a.addOrCreateSession(r, w, id)
-		log.Printf("outpost SSO: %s (role=%s, type=%s, entity=%s, stamped_groups=%q)",
-			id.Username, id.Role, id.UserType, id.EntityID, groups)
+		log.Printf("outpost SSO: %s (role=%s, type=%s, entity=%s, signed_role=%q)",
+			id.Username, id.Role, id.UserType, id.EntityID, signedRole)
 		// Inject the cookie into the inbound request so downstream
 		// RequireAuth/RequireAdmin handlers see the session on this
 		// same request — without this, the freshly-minted session only

@@ -5,12 +5,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"classgo/internal/auth"
 	"classgo/internal/database"
 	"classgo/internal/handlers"
 	"classgo/internal/models"
+	"classgo/internal/users"
 )
 
 // setupSignupTest creates a test app with the local users store for signup/login tests.
@@ -751,5 +753,129 @@ func TestUserLockoutSharedAcrossLoginAndAccountAdd(t *testing.T) {
 	signupJSON(app, `{"action":"signup","first_name":"Ivy","last_name":"Park","email":"ivy@example.com","password":"ivypass1"}`)
 	if w := signupJSON(app, `{"action":"login","email":"ivy@example.com","password":"ivypass1"}`); w.Code != http.StatusOK {
 		t.Errorf("a known account untouched by the unresolved failures: expected 200, got %d", w.Code)
+	}
+}
+
+// TestSetup_ExistingPasswordIsNotAuthentication: setup gives a first password
+// only. For an account that already has one, setup is refused like a wrong
+// password (401, no session, password unchanged), whatever password is sent,
+// and the refusal counts toward the lockout without clearing earlier
+// failures.
+func TestSetup_ExistingPasswordIsNotAuthentication(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+
+	if w := signupJSON(app, `{"action":"setup","email":"henry@example.com","password":"first-pass"}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Fatalf("first setup: status %d body %s", w.Code, w.Body.String())
+	}
+	for _, pw := range []string{"attacker-pass", "first-pass"} {
+		w := signupJSON(app, `{"action":"setup","email":"henry@example.com","password":"`+pw+`"}`)
+		if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "Invalid credentials") {
+			t.Errorf("setup of an account with a password (%s): status %d body %s, want 401 Invalid credentials", pw, w.Code, w.Body.String())
+		}
+		if c := w.Header().Get("Set-Cookie"); strings.Contains(c, "classgo_session=") && !strings.Contains(c, "Max-Age=0") {
+			t.Errorf("setup of an account with a password set a session cookie: %s", c)
+		}
+	}
+	if w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"first-pass"}`); w.Code != http.StatusOK {
+		t.Fatalf("login with the first password: status %d (password changed?)", w.Code)
+	}
+	if w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"attacker-pass"}`); w.Code != http.StatusUnauthorized {
+		t.Fatalf("login with the setup-sent password: status %d, want 401", w.Code)
+	}
+
+	// Lockout: three wrong logins, then two setups make five failures.
+	for i := 0; i < 3; i++ {
+		signupJSON(app, `{"action":"login","email":"henry@example.com","password":"wrong"}`)
+	}
+	for i := 0; i < 2; i++ {
+		signupJSON(app, `{"action":"setup","email":"henry@example.com","password":"first-pass"}`)
+	}
+	if w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"first-pass"}`); w.Code != http.StatusTooManyRequests {
+		t.Errorf("after 3 failed logins and 2 refused setups: status %d, want 429", w.Code)
+	}
+}
+
+// TestSetInitialPassword_CreateOnly: the first call creates the row; a row
+// without a password gets one; a row with a password is never changed.
+func TestSetInitialPassword_CreateOnly(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	db := app.DB
+	ok, err := users.SetInitialPassword(db, "S001", "Alice", "a@example.test", "first")
+	if err != nil || !ok {
+		t.Fatalf("create: ok=%v err=%v", ok, err)
+	}
+	ok, err = users.SetInitialPassword(db, "s001", "Mallory", "m@example.test", "second")
+	if err != nil || ok {
+		t.Fatalf("second call: ok=%v err=%v, want false", ok, err)
+	}
+	u, err := users.Get(db, "s001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if users.VerifyPassword(u, "first") != nil || u.Nickname != "Alice" {
+		t.Errorf("row changed by the second call: nickname %q", u.Nickname)
+	}
+	if _, err := db.Exec(`INSERT INTO users (username, password_hash) VALUES ('t001', '')`); err != nil {
+		t.Fatal(err)
+	}
+	ok, err = users.SetInitialPassword(db, "t001", "Tess", "t@example.test", "pw")
+	if err != nil || !ok {
+		t.Fatalf("row without a password: ok=%v err=%v", ok, err)
+	}
+	u, _ = users.Get(db, "t001")
+	if users.VerifyPassword(u, "pw") != nil {
+		t.Error("password not set on a row that had none")
+	}
+}
+
+// TestLoginLockoutHoldsUnderConcurrency: the lockout check and the recording
+// of a failure are one step per (account, address). A burst of concurrent
+// wrong-password attempts on one account from one address, through the user
+// login and the switcher's user add together, gets exactly five credential
+// checks (401); every other attempt is refused with 429, and afterwards the
+// right password is locked out too.
+func TestLoginLockoutHoldsUnderConcurrency(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+	signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"mypassword"}`)
+	token := app.Sessions.Create("p010", "user", "parent", "P010")
+
+	const n = 24
+	codes := make(chan int, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			var req *http.Request
+			if i%2 == 0 {
+				req = httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(`{"action":"login","email":"henry@example.com","password":"wrongpass"}`))
+			} else {
+				req = httptest.NewRequest(http.MethodPost, "/api/account/add", strings.NewReader(`{"type":"user","entity_id":"S011","password":"wrongpass"}`))
+				req.AddCookie(&http.Cookie{Name: "classgo_session", Value: token})
+			}
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			if i%2 == 0 {
+				app.HandleLoginAPI(w, req)
+			} else {
+				app.HandleAccountAdd(w, req)
+			}
+			codes <- w.Code
+		}(i)
+	}
+	wg.Wait()
+	close(codes)
+	got := map[int]int{}
+	for c := range codes {
+		got[c]++
+	}
+	if got[http.StatusUnauthorized] != 5 || got[http.StatusTooManyRequests] != n-5 {
+		t.Errorf("concurrent wrong passwords: %v, want 5 × 401 and %d × 429", got, n-5)
+	}
+	if w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"mypassword"}`); w.Code != http.StatusTooManyRequests {
+		t.Errorf("right password after the burst: status %d, want 429", w.Code)
 	}
 }
