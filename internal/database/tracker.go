@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -137,8 +138,16 @@ func ListStudentTrackerItemsByCreator(db *sql.DB, createdBy, ownerType string) (
 
 // --- Save / Delete ---
 
-// SaveTaskItem inserts or updates a task item.
+// ErrInvalidItemID is returned for an item id that is neither 0 (a new
+// item) nor the positive id of an existing one.
+var ErrInvalidItemID = errors.New("invalid item id")
+
+// SaveTaskItem inserts (id 0) or updates (positive id) a task item; any other
+// id is refused with ErrInvalidItemID and nothing is written.
 func SaveTaskItem(db *sql.DB, item models.TaskItem) (int64, error) {
+	if item.ID < 0 {
+		return 0, ErrInvalidItemID
+	}
 	if item.Type == "" {
 		item.Type = models.TaskTypeTask
 	}
@@ -180,6 +189,16 @@ func SaveTrackerItem(db *sql.DB, item models.TaskItem) (int64, error) {
 func SaveStudentTrackerItem(db *sql.DB, item models.TaskItem) (int64, error) {
 	item.Scope = models.ScopePersonal
 	return SaveTaskItem(db, item)
+}
+
+// InsertStudentTrackerItem inserts a new personal-scoped item. The item must
+// be new (id 0): any other id is refused with ErrInvalidItemID, so this never
+// updates an existing row.
+func InsertStudentTrackerItem(db *sql.DB, item models.TaskItem) (int64, error) {
+	if item.ID != 0 {
+		return 0, ErrInvalidItemID
+	}
+	return SaveStudentTrackerItem(db, item)
 }
 
 // UpdateStudentTrackerItem updates the live personal-scoped item item.ID.

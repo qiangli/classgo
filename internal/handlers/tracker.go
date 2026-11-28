@@ -415,8 +415,11 @@ func (a *App) HandleStudentTrackerItems(w http.ResponseWriter, r *http.Request) 
 				item.Type = models.TaskTypeTask
 			}
 		}
-		if item.ID == 0 {
-			item.Active = true // default for new items
+		// The id is 0 for a new item or the positive id of an existing one;
+		// anything else is refused before any write.
+		if item.ID < 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid id"})
+			return
 		}
 		// Enforce ownership and access for everyone but an admin.
 		ownerID := ""
@@ -432,16 +435,6 @@ func (a *App) HandleStudentTrackerItems(w http.ResponseWriter, r *http.Request) 
 			}
 			if sess.UserType == "student" || sess.UserType == "parent" {
 				item.Type = models.TaskTypeTask
-			}
-			if item.ID == 0 {
-				// A new item is for a student the caller may act for, or
-				// the caller's own unassigned library template.
-				if item.StudentID != "" && !a.canAccessStudent(sess, item.StudentID) {
-					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Access denied"})
-					return
-				}
-				item.CreatedBy = sess.EntityID
-				item.OwnerType = sess.UserType
 			}
 		}
 		if item.ID > 0 {
@@ -463,13 +456,21 @@ func (a *App) HandleStudentTrackerItems(w http.ResponseWriter, r *http.Request) 
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": item.ID})
 			return
 		}
-		if item.CreatedBy == "" {
-			item.CreatedBy = "admin"
+		// The one insert branch: a new item (id 0). Its owner is assigned
+		// here, never taken from the request, and anyone but an admin
+		// creates only for a student they may act for, or their own
+		// unassigned library template.
+		item.Active = true
+		if sess.Role == "admin" {
+			item.CreatedBy, item.OwnerType = "admin", "admin"
+		} else {
+			if item.StudentID != "" && !a.canAccessStudent(sess, item.StudentID) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "Access denied"})
+				return
+			}
+			item.CreatedBy, item.OwnerType = sess.EntityID, sess.UserType
 		}
-		if item.OwnerType == "" {
-			item.OwnerType = "admin"
-		}
-		id, err := database.SaveStudentTrackerItem(a.DB, item)
+		id, err := database.InsertStudentTrackerItem(a.DB, item)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Database error"})
 			return

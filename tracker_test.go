@@ -1607,3 +1607,55 @@ func TestStudentTrackerItemsScope(t *testing.T) {
 		t.Errorf("admin editing a personal item: status %d, want 200", c)
 	}
 }
+
+// TestStudentTrackerItemsRejectsNonPositiveID: the personal tracker items
+// save takes id 0 for a new item or the positive id of an existing one. Any
+// other id is refused with 400 before any write, for every caller, so a new
+// item always goes through the one authorized insert (the caller's student
+// access and a server-assigned owner).
+func TestStudentTrackerItemsRejectsNonPositiveID(t *testing.T) {
+	app, cleanup := setupTrackerTest(t)
+	defer cleanup()
+	count := func() int {
+		var n int
+		app.DB.QueryRow("SELECT COUNT(*) FROM task_items").Scan(&n)
+		return n
+	}
+	before := count()
+	for _, tc := range []struct{ role, userType, entity, body string }{
+		{"user", "parent", "P001", `{"id":-1,"student_id":"S003","name":"Not mine","created_by":"T001","owner_type":"teacher"}`},
+		{"user", "teacher", "T001", `{"id":-7,"student_id":"S004","name":"Not mine"}`},
+		{"user", "student", "S001", `{"id":-2,"name":"Neg"}`},
+		{"admin", "", "", `{"id":-3,"student_id":"S001","name":"Neg"}`},
+	} {
+		req := reqWithSession("POST", "/api/tracker/student-items", tc.body, app, tc.role, tc.userType, tc.entity)
+		if w := doReq(app.HandleStudentTrackerItems, req); w.Code != http.StatusBadRequest {
+			t.Errorf("%s %s %s: status %d, want 400", tc.role, tc.userType, tc.body, w.Code)
+		}
+	}
+	if count() != before {
+		t.Errorf("refused saves wrote %d rows", count()-before)
+	}
+	if _, err := database.InsertStudentTrackerItem(app.DB, models.TaskItem{ID: -1, Name: "x"}); err == nil {
+		t.Error("InsertStudentTrackerItem accepted a negative id")
+	}
+	if _, err := database.SaveTaskItem(app.DB, models.TaskItem{ID: -1, Name: "x"}); err == nil {
+		t.Error("SaveTaskItem accepted a negative id")
+	}
+	if count() != before {
+		t.Errorf("database refusals wrote %d rows", count()-before)
+	}
+
+	// A new item (id 0) from a parent for their own child gets a
+	// server-assigned owner, whatever the request names.
+	req := reqWithSession("POST", "/api/tracker/student-items", `{"student_id":"S001","name":"Mine","created_by":"T001","owner_type":"teacher"}`, app, "user", "parent", "P001")
+	w := doReq(app.HandleStudentTrackerItems, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("parent create for own child: status %d %s", w.Code, w.Body.String())
+	}
+	var by, ot string
+	app.DB.QueryRow("SELECT created_by, owner_type FROM task_items WHERE name = 'Mine'").Scan(&by, &ot)
+	if by != "P001" || ot != "parent" {
+		t.Errorf("owner = %q/%q, want P001/parent", by, ot)
+	}
+}
