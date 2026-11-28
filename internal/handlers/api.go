@@ -431,9 +431,10 @@ func (a *App) HandleDataCRUD(w http.ResponseWriter, r *http.Request) {
 
 	switch req.Action {
 	case "delete":
-		sess := a.GetSession(r)
-		if sess == nil || !sess.IsSuperAdmin {
-			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Superadmin access required"})
+		// Deleting is a superadmin action and so LAN-only (404 over the
+		// cloud tunnel); saving stays open to every admin.
+		sess := a.SuperAdminSession(w, r)
+		if sess == nil {
 			return
 		}
 		if req.ID == "" {

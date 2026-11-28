@@ -1,12 +1,15 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"classgo/internal/auth"
+	"classgo/internal/database"
+	"classgo/internal/handlers"
 	"classgo/internal/models"
 	"classgo/internal/scheduler"
 
@@ -192,9 +195,12 @@ func TestUserSearchRequiresAdmin(t *testing.T) {
 }
 
 // TestSchedulerWebSocketSameOrigin: the scheduler monitor's WebSocket
-// upgrades a superadmin's handshake only from a page of this server (Origin
-// host equal to the request Host) or from a client that sends no Origin; a
-// handshake from another origin is refused before the upgrade.
+// upgrades a superadmin's handshake only from a page of this server (exactly
+// one valid http(s) Origin whose scheme, host and effective port equal the
+// request's; the scheme is https over TLS or by the X-Forwarded-Proto of a
+// loopback peer) or from a client that sends no Origin; any other origin, and
+// a present but empty, malformed or repeated Origin, is refused before the
+// upgrade.
 func TestSchedulerWebSocketSameOrigin(t *testing.T) {
 	app, cleanup := setupTest(t)
 	defer cleanup()
@@ -216,22 +222,46 @@ func TestSchedulerWebSocketSameOrigin(t *testing.T) {
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/scheduler/ws"
 	host := strings.TrimPrefix(srv.URL, "http://")
 
+	_, port, _ := strings.Cut(host, ":")
 	for _, tc := range []struct {
-		name, origin string
-		want         int
+		name    string
+		origins []string // nil: no Origin header
+		host    string   // the request's Host, when not the server's
+		proto   string   // X-Forwarded-Proto, sent by the loopback peer
+		want    int
 	}{
-		{"same origin", "http://" + host, http.StatusSwitchingProtocols},
-		{"same origin, other letter case", "HTTP://" + strings.ToUpper(host), http.StatusSwitchingProtocols},
-		{"no origin", "", http.StatusSwitchingProtocols},
-		{"other origin", "http://other.example", http.StatusForbidden},
-		{"same host name, other port", "http://127.0.0.1:1", http.StatusForbidden},
-		{"null origin", "null", http.StatusForbidden},
+		{"same origin", []string{"http://" + host}, "", "", http.StatusSwitchingProtocols},
+		{"same origin, other letter case", []string{"HTTP://" + strings.ToUpper(host)}, "", "", http.StatusSwitchingProtocols},
+		{"no origin", nil, "", "", http.StatusSwitchingProtocols},
+		{"other origin", []string{"http://other.example"}, "", "", http.StatusForbidden},
+		{"same host name, other port", []string{"http://127.0.0.1:1"}, "", "", http.StatusForbidden},
+		{"null origin", []string{"null"}, "", "", http.StatusForbidden},
+		{"scheme mismatch", []string{"https://" + host}, "", "", http.StatusForbidden},
+		{"scheme from the trusted forwarded proto", []string{"https://" + host}, "", "https", http.StatusSwitchingProtocols},
+		{"forwarded proto https, http origin", []string{"http://" + host}, "", "https", http.StatusForbidden},
+		{"default port written out", []string{"http://classgo.test:80"}, "classgo.test", "", http.StatusSwitchingProtocols},
+		{"default port of the other scheme", []string{"http://classgo.test:443"}, "classgo.test", "", http.StatusForbidden},
+		{"port mismatch", []string{"http://127.0.0.1:" + port + "0"}, "", "", http.StatusForbidden},
+		{"present but empty", []string{""}, "", "", http.StatusForbidden},
+		{"repeated", []string{"http://" + host, "http://" + host}, "", "", http.StatusForbidden},
+		{"two origins in one value", []string{"http://" + host + ", http://" + host}, "", "", http.StatusForbidden},
+		{"malformed: not http", []string{"ftp://" + host}, "", "", http.StatusForbidden},
+		{"malformed: path", []string{"http://" + host + "/admin"}, "", "", http.StatusForbidden},
+		{"malformed: user info", []string{"http://u@" + host}, "", "", http.StatusForbidden},
+		{"malformed: empty port", []string{"http://127.0.0.1:"}, "", "", http.StatusForbidden},
+		{"malformed: bad port", []string{"http://127.0.0.1:99999"}, "", "", http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := http.Header{}
 			h.Set("Cookie", "classgo_session="+token)
-			if tc.origin != "" {
-				h.Set("Origin", tc.origin)
+			if tc.origins != nil {
+				h["Origin"] = tc.origins
+			}
+			if tc.host != "" {
+				h.Set("Host", tc.host)
+			}
+			if tc.proto != "" {
+				h.Set("X-Forwarded-Proto", tc.proto)
 			}
 			conn, resp, err := websocket.DefaultDialer.Dial(wsURL, h)
 			if conn != nil {
@@ -244,5 +274,129 @@ func TestSchedulerWebSocketSameOrigin(t *testing.T) {
 				t.Errorf("status %d, want %d (err %v)", resp.StatusCode, tc.want, err)
 			}
 		})
+	}
+}
+
+// superadminHandler registers the routes behind the SSO middleware and returns
+// a request helper that sends the given session cookie, from the LAN or (cloud)
+// through the tunnel.
+func superadminHandler(t *testing.T, app *handlers.App) func(method, path, body, token string, cloud bool) *httptest.ResponseRecorder {
+	t.Helper()
+	mux := http.NewServeMux()
+	if err := app.RegisterRoutes(mux, staticFS); err != nil {
+		t.Fatal(err)
+	}
+	handler := app.OutpostSSO(mux)
+	return func(method, path, body, token string, cloud bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(&http.Cookie{Name: "classgo_session", Value: token})
+		if cloud {
+			req.Header.Set("X-Forwarded-Prefix", "/h/test/app/lern")
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+}
+
+// TestDataDeleteIsLANOnly: the delete action of /api/v1/data is a superadmin
+// action and so LAN-only: a cloud-tunnel request gets 404 whatever its session
+// and deletes nothing; on the LAN a superadmin deletes and a plain admin gets
+// 403. Saving stays open to a plain admin, through the cloud tunnel too.
+func TestDataDeleteIsLANOnly(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	do := superadminHandler(t, app)
+
+	super := app.Sessions.Create("owner", "admin", "", "")
+	app.Sessions.SetSuperAdmin(super)
+	admin := app.Sessions.Create("pat", "admin", "", "")
+
+	deleted := func(id string) bool {
+		var d int
+		if err := app.DB.QueryRow("SELECT COALESCE(deleted,0) FROM students WHERE id = ?", id).Scan(&d); err != nil {
+			t.Fatal(err)
+		}
+		return d == 1
+	}
+	del := `{"action":"delete","type":"students","id":"S001"}`
+
+	if w := do(http.MethodPost, "/api/v1/data", del, super, true); w.Code != http.StatusNotFound {
+		t.Errorf("cloud delete with a superadmin session: status %d, want 404", w.Code)
+	}
+	if deleted("S001") {
+		t.Fatal("cloud delete with a superadmin session deleted S001")
+	}
+	if w := do(http.MethodPost, "/api/v1/data", del, admin, false); w.Code != http.StatusForbidden {
+		t.Errorf("LAN delete with a plain admin session: status %d, want 403", w.Code)
+	}
+	if w := do(http.MethodPost, "/api/v1/data", del, super, false); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Errorf("LAN delete with a superadmin session: status %d body %s, want 200 ok", w.Code, w.Body.String())
+	}
+	if !deleted("S001") {
+		t.Error("LAN delete with a superadmin session left S001 active")
+	}
+
+	save := `{"action":"save","type":"students","original_id":"","data":{"id":"S777","first_name":"Cloud","last_name":"Saved"}}`
+	if w := do(http.MethodPost, "/api/v1/data", save, admin, true); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Errorf("cloud save with a plain admin session: status %d body %s, want 200 ok", w.Code, w.Body.String())
+	}
+}
+
+// TestTrackerItemDeleteIsLANOnly: deleting a global tracker item is a
+// superadmin action registered behind RequireSuperAdminAPI: over the cloud
+// tunnel 404 whatever the session (the item stays); on the LAN a plain admin
+// gets 403 and the superadmin deletes it. The admin page offers its
+// superadmin controls on the LAN only.
+func TestTrackerItemDeleteIsLANOnly(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	do := superadminHandler(t, app)
+
+	super := app.Sessions.Create("owner", "admin", "", "")
+	app.Sessions.SetSuperAdmin(super)
+	admin := app.Sessions.Create("pat", "admin", "", "")
+
+	id, err := database.SaveTrackerItem(app.DB, models.TrackerItem{
+		Name: "LAN Only Task", Priority: "medium", Recurrence: "daily", Type: models.TaskTypeTodo, Active: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"id":%d}`, id)
+	active := func() int {
+		items, err := database.ListTrackerItems(app.DB, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(items)
+	}
+
+	for _, tok := range []string{super, admin} {
+		if w := do(http.MethodPost, "/api/v1/tracker/items/delete", body, tok, true); w.Code != http.StatusNotFound {
+			t.Errorf("cloud tracker item delete: status %d, want 404", w.Code)
+		}
+	}
+	if active() != 1 {
+		t.Fatal("a cloud tracker item delete removed the item")
+	}
+	if w := do(http.MethodPost, "/api/v1/tracker/items/delete", body, admin, false); w.Code != http.StatusForbidden {
+		t.Errorf("LAN tracker item delete by a plain admin: status %d, want 403", w.Code)
+	}
+	if w := do(http.MethodPost, "/api/v1/tracker/items/delete", body, super, false); w.Code != http.StatusOK {
+		t.Errorf("LAN tracker item delete by the superadmin: status %d body %s, want 200", w.Code, w.Body.String())
+	}
+	if active() != 0 {
+		t.Error("LAN tracker item delete by the superadmin left the item active")
+	}
+
+	if w := do(http.MethodGet, "/admin", "", super, false); !strings.Contains(w.Body.String(), "const IS_SUPER_ADMIN = true") {
+		t.Errorf("LAN admin page for the superadmin: status %d, want the superadmin controls", w.Code)
+	}
+	if w := do(http.MethodGet, "/admin", "", super, true); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "const IS_SUPER_ADMIN = false") {
+		t.Errorf("cloud admin page for a superadmin session: status %d, want 200 without the superadmin controls", w.Code)
 	}
 }

@@ -59,18 +59,19 @@ The pages behind the middleware (dashboard, admin frame, scheduler monitor) belo
 3. **User login is by email and password** (`POST /api/login`, `action` `login` or none). The email matches a roster student, parent or teacher in any letter case (C-012). A wrong password and an unknown email get the same 401 `Invalid credentials` (C-014, C-015). An email that two roster entities share is refused with 200 `ok: false` whatever the password (C-016). Email and password are required (C-019); a body that is not JSON is refused (C-018); any other action is refused (C-020); other methods get 405 (C-017).
 4. **First-time setup.** `action: check` tells whether a roster email has a password; an email that is not on the roster gets the same `has_password: false` as one without a password (C-008, C-010, C-011). `action: setup` sets the password of a roster email that has none, at least 4 characters (C-021), logs the user in and sends them to `/profile` (C-009); for an email that is not on the roster it answers a generic refusal (C-022).
 5. **The session cookie** is `classgo_session`, a random token, `Path=/`, `Max-Age=28800` (8 hours), `HttpOnly`, `SameSite=Lax` (C-009, C-012, C-048). A login in a browser that has no valid session starts a new one; a login in a browser with a valid session adds the identity to it (rule 9). Sessions live in the app's memory and end with it (C-134).
-6. **The login lockout.** The client address is the direct peer's address; `X-Forwarded-For` (its first entry) and `X-Real-IP` name the client only when the direct peer is loopback, where Outpost runs and overwrites `X-Forwarded-For` (C-165). Five failed user logins for one email from one client address within 10 minutes lock that email for that address for 15 minutes: the fifth failure still answers 401 (C-026), and from then on even the right password, and a setup for that email, answer 429 `Too many failed attempts. Please try again later.` with `Retry-After` of 15 minutes (C-027, C-028). Another email from the same address is not locked (C-029). Unknown emails and refused setups count as failures. A success clears the email's count. A separate bound of 50 failures from one address across all emails locks the address for 15 minutes (not driven here; `internal/handlers/login_limiter.go`). The counts live in memory and a restart clears them (C-135). The admin login has the same lockout keyed on the resolved account name, so its username and email alias share one budget (C-058 to C-061), and another admin is not locked by it (C-062).
+6. **The login lockout.** The client address is the direct peer's address; `X-Forwarded-For` (its first entry) and `X-Real-IP` name the client only when the direct peer is loopback, where Outpost runs and overwrites `X-Forwarded-For` (C-165). Five failed user logins for one account from one client address within 10 minutes lock that account for that address for 15 minutes: the fifth failure still answers 401 (C-026), and from then on even the right password, and a setup for that email, answer 429 `Too many failed attempts. Please try again later.` with `Retry-After` of 15 minutes (C-027, C-028). Another email from the same address is not locked (C-029). The count is kept per account, by the account's entity id, whatever letter case or form names it, so the user login, first-time setup and the switcher's user add (rule 9) spend one budget (C-166, C-167); an email or id that resolves to no single account has a separate count of its own. Unknown emails and refused setups count as failures. A success clears the account's count. A separate bound of 50 failures from one address across all emails locks the address for 15 minutes (not driven here; `internal/handlers/login_limiter.go`). The counts live in memory and a restart clears them (C-135). The admin login has the same lockout keyed on the matched account (the process owner or the `administrators` entry the identifier resolves to), never on the typed form, so every letter case and Windows form of its username (`DOMAIN\name`, `name@domain`, the bare name) and its email alias share one budget (C-058 to C-061, C-168), and another admin is not locked by it (C-062). The password is still checked for the name as resolved in rule 8.
 7. **Logout** (`/logout`, any method) deletes the whole session (every identity), clears the cookie (`classgo_session=` with `Max-Age=0`) and redirects to `/login` (C-033 to C-037). Over the cloud tunnel it also sets `classgo_logout=1` with `Max-Age=10`, and while that marker lasts the trusted headers mint no new session, so the redirect lands on the login (C-126, C-127).
 8. **Admin login** (`POST /admin/api/login`) takes a username or an administrator's email alias and a password. The identifier resolves to an account name and a role: the process owner is always `superadmin`, in any letter case of the name (C-048, C-052); an `administrators` email alias, in any letter case, resolves to that entry's account name and role (C-054, C-055); anyone else is refused with 403 before any password check (C-046). Then the password is checked for the resolved account (C-047, C-056, C-057). Success sets the session cookie and answers `redirect: /admin`; the identity is `role: admin`, its username the account name as resolved (the owner's name as typed, C-053), with `is_super_admin` for a superadmin (C-049). Both fields are required (C-044); a body that is not JSON is refused (C-045); other methods get 405 (C-043). `/admin/login` serves the page, and sends an admin session to `/admin` (C-042, C-050). Both are LAN-only: over the cloud tunnel they answer 404, whatever the request (C-142, C-143).
-9. **The account switcher.** A session holds a list of identities and one active index. `/api/account/list` shows them (C-013, C-088). `/api/account/add` authenticates and appends an identity, then makes it active: `type: user` with `entity_id` and the user's password, `type: admin` with an administrator's username and password (the same resolution and check as rule 8; LAN only: over the cloud tunnel it is refused with 403 `Admin sign-in is available on the local network only` before any check, and the session is unchanged, C-146, C-147), `type: guest` with nothing (the kiosk identity) (C-087, C-092). The JSON reply's `redirect` is `/home`, `/admin` or `/kiosk`. An identity with the same username and role replaces the old one in place (C-094). `/api/account/switch` makes another index active (C-089); `/api/account/remove` drops one, keeping the active identity active where it can (C-104, C-105), and removing the last ends the session and clears the cookie (C-106, C-107). Refusals: no session cookie 401 `Not authenticated` (C-078, C-080); an unknown session 401 `Session expired` for list and add (C-079, C-082), but 400 `session not found` for switch and remove (known issue KI-2, C-081, C-083); an index out of range 400 (C-090, C-102); a body that is not JSON 400 (C-091, C-103); missing fields 400 (C-096, C-097); a non-administrator 403 (C-098); a wrong password 401 (C-095, C-099); another type 400 (C-100); switch, add and remove take POST only (C-084 to C-086). A credential add has the login lockout of rule 6: a user add is keyed on the account (the lower-cased entity id) and an admin add on the resolved account name, sharing the admin login's budget; after five failures from one address the add answers 429 with `Retry-After` of 15 minutes, even with the right credential (C-156 to C-164).
+9. **The account switcher.** A session holds a list of identities and one active index. `/api/account/list` shows them (C-013, C-088). `/api/account/add` authenticates and appends an identity, then makes it active: `type: user` with `entity_id` and the user's password, `type: admin` with an administrator's username and password (the same resolution and check as rule 8; LAN only: over the cloud tunnel it is refused with 403 `Admin sign-in is available on the local network only` before any check, and the session is unchanged, C-146, C-147), `type: guest` with nothing (the kiosk identity) (C-087, C-092). The JSON reply's `redirect` is `/home`, `/admin` or `/kiosk`. An identity with the same username and role replaces the old one in place (C-094). `/api/account/switch` makes another index active (C-089); `/api/account/remove` drops one, keeping the active identity active where it can (C-104, C-105), and removing the last ends the session and clears the cookie (C-106, C-107). Refusals: no session cookie 401 `Not authenticated` (C-078, C-080); an unknown session 401 `Session expired` for list and add (C-079, C-082), but 400 `session not found` for switch and remove (known issue KI-2, C-081, C-083); an index out of range 400 (C-090, C-102); a body that is not JSON 400 (C-091, C-103); missing fields 400 (C-096, C-097); a non-administrator 403 (C-098); a wrong password 401 (C-095, C-099); another type 400 (C-100); switch, add and remove take POST only (C-084 to C-086). A credential add has the login lockout of rule 6: a user add is keyed on the account (its entity id), sharing the user login's budget for that account (C-166), and an admin add on the matched admin account (rule 6), sharing the admin login's budget; after five failures from one address the add answers 429 with `Retry-After` of 15 minutes, even with the right credential (C-156 to C-164).
 10. **RequireAuth** lets any valid session through (C-031, C-041). Without one it redirects to `/login`, for pages and APIs alike, and clears an unknown session cookie (C-038 to C-040).
 11. **RequireAdmin** (pages) redirects to `/admin/login` unless the active identity is an admin (C-063 to C-065). **RequireAdminAPI** answers 401 `Authentication required` without a cookie, 401 `Session expired` for an unknown session, 403 `Admin access required` for a non-admin identity (C-066 to C-069). **RequireSuperAdminAPI** is LAN-only: a cloud-tunnel request gets 404, as from RequireLAN, whatever its session, even a superadmin session made on the LAN (C-115, C-118, C-144). On the LAN it answers the same 401s and 403 `Superadmin access required` unless the active identity is an admin with `is_super_admin` (C-070 to C-073, C-145).
 12. **RequireLAN.** A request that carries `X-Forwarded-Prefix` (every request through the cloud tunnel does) gets 404 on a LAN-only path, whatever its session, and changes nothing (C-074 to C-076, C-125); the same path answers on the LAN (C-077).
-13. **Outpost trusted-header SSO.** On a request with `X-Forwarded-Prefix`, the identity headers are trusted only when `X-Outpost-Identity-Sig` is the HMAC-SHA256, with the configured `sso_secret` (a comma-separated list accepts any of them, C-130), of `X-Periscope-User`, `X-Periscope-Role`, `X-Forwarded-Prefix` and `X-Outpost-Identity-Ts` joined by newlines, and the timestamp is within 60 seconds of the app's clock. The identity is the signed `X-Periscope-User`; Outpost stamps `Remote-User` equal to it, and a `Remote-User` that is present and differs from it in anything but letter case is refused with 403 and no session (C-154, C-155). Otherwise the headers are ignored and the caller is anonymous: a wrong secret, no signature and a stale timestamp all give no session (C-121 to C-124); an empty secret disables SSO (C-129). A trusted email:
+13. **Outpost trusted-header SSO.** On a request with `X-Forwarded-Prefix`, the identity headers are trusted only when `X-Outpost-Identity-Sig` is the HMAC-SHA256, with the configured `sso_secret` (a comma-separated list accepts any of them, C-130), of `X-Periscope-User`, `X-Periscope-Role`, `X-Forwarded-Prefix` and `X-Outpost-Identity-Ts` joined by newlines, and the timestamp is within 60 seconds of the app's clock. The identity is the signed `X-Periscope-User`; Outpost stamps `Remote-User` equal to it, so a `Remote-User` that is present must be exactly one value equal to it in any letter case: an empty, repeated or differing `Remote-User` is refused with 403 and no session (C-154, C-155). Otherwise the headers are ignored and the caller is anonymous: a wrong secret, no signature and a stale timestamp all give no session (C-121 to C-124); an empty secret disables SSO (C-129). A trusted email:
     - that is a roster student, parent or teacher, in any letter case, gets a user session for that entity, set as a cookie and seen by the same request's gate (C-108 to C-110); a stamped `Remote-Groups: admin` grants nothing (C-112);
     - that is an `administrators` email alias (compared in any letter case, and never against the entries' account names, C-149 to C-153) with role `admin` gets an admin session under that entry's account name (C-113, C-114), never superadmin: the superadmin routes answer it 404 over the tunnel (C-115);
     - that is a `superadmin` alias is never elevated over the cloud: with no roster entity it is refused with 403 (C-116), and when it is also a roster email it gets that plain user session (C-117 to C-119);
     - that is neither is refused with a 403 page naming the email (C-120).
+    The session's display name is what classgo knows, never the unsigned `Remote-Name`: the roster name, else the verified email's local part (C-169).
     Over the tunnel the JSON `redirect` fields carry the tunnel prefix (C-111).
 14. **Superadmin is LAN-only.** It is set only by the admin password login (rule 8) and the admin add of rule 9, both LAN-only, never by SSO (C-115 to C-119), and the superadmin routes answer only LAN requests (rule 11; C-142 to C-148). Security findings are recorded only as known issues in `SKILL.md`.
 
@@ -697,6 +698,14 @@ set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=La
 ```
 exit: 0
 
+### C-168
+ClassGo's own test: the admin lockout key comes from the matched owner or administrators record, so the Windows forms of a username and its email alias share one budget at the admin login and the switcher's admin add, while the OS still checks the name as resolved.
+```console
+$ session gotest ./internal/handlers TestAdminLockoutKeySharedAcrossForms
+PASS TestAdminLockoutKeySharedAcrossForms
+```
+exit: 0
+
 ### C-063
 Anonymous, an admin page redirects to the admin login.
 ```console
@@ -969,18 +978,18 @@ $ session request GET /login --jar n1
 exit: 0
 
 ### C-094
-Adding a user identity that is already in the session replaces it in place and switches to it.
+Adding an identity that is already in the session replaces it in place and switches to it: the owner's admin identity again.
 ```console
-$ session request POST /api/account/add '{"type":"user","entity_id":"S013","password":"pw-nora-1"}' --jar n1
+$ session request POST /api/account/add '{"type":"admin","username":"{OWNER}","password":"{PASS}"}' --jar n1
 200 application/json
-{"index":0,"ok":true,"redirect":"/home"}
+{"index":1,"ok":true,"redirect":"/admin"}
 ```
 exit: 0
 
 ### C-095
-A wrong user password is refused.
+A wrong user password is refused (Sarah Smith's account, T01, which no lockout holds).
 ```console
-$ session request POST /api/account/add '{"type":"user","entity_id":"S013","password":"wrong-1"}' --jar n1
+$ session request POST /api/account/add '{"type":"user","entity_id":"T01","password":"wrong-1"}' --jar n1
 401 application/json
 {"error":"Invalid credentials","ok":false}
 ```
@@ -1032,11 +1041,11 @@ $ session request POST /api/account/add '{"type":"root"}' --jar n1
 exit: 0
 
 ### C-101
-Three identities; the student is active.
+Three identities; the admin is active.
 ```console
 $ session request GET /api/account/list --jar n1
 200 application/json
-{"active_index":0,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"},{"display_name":"{OWNER}","entity_id":"","is_super_admin":true,"role":"admin","user_type":"","username":"{OWNER}"},{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
+{"active_index":1,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"},{"display_name":"{OWNER}","entity_id":"","is_super_admin":true,"role":"admin","user_type":"","username":"{OWNER}"},{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
 ```
 exit: 0
 
@@ -1059,16 +1068,16 @@ $ session request POST /api/account/remove 'not json' --jar n1
 exit: 0
 
 ### C-104
-Remove the admin identity: the rest stay, the student still active.
+Remove the active admin identity: the rest stay, the identity that takes its place (the guest) is active.
 ```console
 $ session request POST /api/account/remove '{"index":1}' --jar n1
 200 application/json
-{"active_index":0,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"},{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
+{"active_index":1,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"},{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
 ```
 exit: 0
 
 ### C-105
-Remove the active student: the guest becomes active.
+Remove the student: the guest, the one left, is active.
 ```console
 $ session request POST /api/account/remove '{"index":0}' --jar n1
 200 application/json
@@ -1175,6 +1184,24 @@ ClassGo's own test: the switcher's user and admin adds apply the login lockout.
 ```console
 $ session gotest . TestAccountAdd_RateLimitLocksOutAfterFailures
 PASS TestAccountAdd_RateLimitLocksOutAfterFailures
+```
+exit: 0
+
+### C-166
+A user add shares the user login's budget for the account: Nora (S013), locked by her failed logins by email (C-023 to C-026), is refused with 429 when added by id, even with her right password.
+```console
+$ session request POST /api/account/add '{"type":"user","entity_id":"S013","password":"pw-nora-1"}' --jar m1
+429 application/json
+retry-after 15m
+{"error":"Too many failed attempts. Please try again later.","ok":false}
+```
+exit: 0
+
+### C-167
+ClassGo's own test: the user login and the user add spend one budget per account, whichever form names it, and an email or id that resolves to no account has its own.
+```console
+$ session gotest . TestUserLockoutSharedAcrossLoginAndAccountAdd
+PASS TestUserLockoutSharedAcrossLoginAndAccountAdd
 ```
 exit: 0
 
@@ -1457,10 +1484,18 @@ set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=La
 exit: 0
 
 ### C-155
-ClassGo's own test: the SSO identity comes only from the signed header; a differing Remote-User is refused with 403.
+ClassGo's own test: the SSO identity comes only from the signed header; an empty, repeated or differing Remote-User is refused with 403.
 ```console
 $ session gotest . TestOutpostSSO_IdentityFromSignedHeaderOnly
 PASS TestOutpostSSO_IdentityFromSignedHeaderOnly
+```
+exit: 0
+
+### C-169
+ClassGo's own test: the unsigned Remote-Name never sets the SSO session's display name; a roster email gets the roster name and an administrator known only by email the email's local part.
+```console
+$ session gotest . TestOutpostSSO_DisplayNameIgnoresRemoteName
+PASS TestOutpostSSO_DisplayNameIgnoresRemoteName
 ```
 exit: 0
 

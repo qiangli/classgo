@@ -176,26 +176,40 @@ func (a *App) RequireAdminAPI(next http.HandlerFunc) http.HandlerFunc {
 // local network cannot be used through the tunnel either.
 func (a *App) RequireSuperAdminAPI(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if IsCloudRequest(r) {
-			http.NotFound(w, r)
-			return
-		}
-		token := auth.GetSessionToken(r)
-		if token == "" {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Authentication required"})
-			return
-		}
-		sess, ok := a.Sessions.Get(token)
-		if !ok {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Session expired"})
-			return
-		}
-		if sess.Role != "admin" || !sess.IsSuperAdmin {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Superadmin access required"})
+		if a.SuperAdminSession(w, r) == nil {
 			return
 		}
 		next(w, r)
 	}
+}
+
+// SuperAdminSession is the one superadmin check, for RequireSuperAdminAPI and
+// for a handler that allows a superadmin-only action on a route open to other
+// callers (the delete action of /api/v1/data). It returns the caller's session
+// when the request comes from the local network and the active identity is a
+// superadmin admin. Otherwise it writes the answer and returns nil: 404 for
+// every cloud-tunnel request, whatever its session (superadmin is LAN-only);
+// 401 without a valid session; 403 for any other identity.
+func (a *App) SuperAdminSession(w http.ResponseWriter, r *http.Request) *auth.Session {
+	if IsCloudRequest(r) {
+		http.NotFound(w, r)
+		return nil
+	}
+	token := auth.GetSessionToken(r)
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Authentication required"})
+		return nil
+	}
+	sess, ok := a.Sessions.Get(token)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Session expired"})
+		return nil
+	}
+	if sess.Role != "admin" || !sess.IsSuperAdmin {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Superadmin access required"})
+		return nil
+	}
+	return &sess
 }
 
 // RequireLAN restricts a route to the local network, rejecting cloud-tunnel
@@ -248,18 +262,47 @@ func normalizeAdminRole(role string) string {
 // session identity should use, so callers get the same login flow whether the
 // user typed their username or their email.
 func (a *App) resolveAdmin(idOrEmail string) (username, role string) {
+	username, role, _ = a.resolveAdminAccount(idOrEmail)
+	return username, role
+}
+
+// resolveAdminAccount is resolveAdmin plus the account's stable lockout key.
+// The key comes from the matched record — the process owner, or the
+// administrators entry matched by email alias or by username — never from the
+// typed form, so every way of naming one account ("John", "COMPUTER\John",
+// "JOHN", its email alias) spends one LoginLimiter budget. It is "admin:" and
+// the record's bare, lower-cased account name; an entry for the process owner
+// shares the owner's key. The OS authentication input (username) is unchanged.
+func (a *App) resolveAdminAccount(idOrEmail string) (username, role, limiterKey string) {
 	id := strings.TrimSpace(idOrEmail)
+	record := ""
 	if strings.Contains(id, "@") {
 		for _, admin := range a.Administrators {
 			if admin.Email != "" && strings.EqualFold(admin.Email, id) {
-				return admin.Username, normalizeAdminRole(admin.Role)
+				username, role, record = admin.Username, normalizeAdminRole(admin.Role), admin.Username
+				break
 			}
 		}
 	}
-	if r := a.getAdminRole(id); r != "" {
-		return id, r
+	if record == "" {
+		role = a.getAdminRole(id)
+		if role == "" {
+			return "", "", ""
+		}
+		username, record = id, a.ProcessUser
+		if !sameUser(id, a.ProcessUser) {
+			for _, admin := range a.Administrators {
+				if sameUser(admin.Username, id) {
+					record = admin.Username
+					break
+				}
+			}
+		}
 	}
-	return "", ""
+	if sameUser(record, a.ProcessUser) {
+		record = a.ProcessUser
+	}
+	return username, role, "admin:" + bareUser(record)
 }
 
 // resolveAdminByEmail maps a verified SSO email to the administrators entry
@@ -370,7 +413,7 @@ func (a *App) HandleAdminLoginAPI(w http.ResponseWriter, r *http.Request) {
 
 	// Resolve the identifier (OS username OR an admin's email alias) to the
 	// canonical OS username + role, then run the unchanged OS-password login.
-	osUser, adminRole := a.resolveAdmin(req.Username)
+	osUser, adminRole, limiterKey := a.resolveAdminAccount(req.Username)
 	if adminRole == "" {
 		log.Printf("Admin login blocked for %q: not in administrators list", req.Username)
 		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Access denied. User not authorized as administrator."})
@@ -379,9 +422,10 @@ func (a *App) HandleAdminLoginAPI(w http.ResponseWriter, r *http.Request) {
 	// Rate-limit before touching the OS authenticator: auth.Authenticate calls
 	// LogonUserW/dscl/PAM, and repeated failures there can trip the OS account's
 	// lockout policy — denying every login (incl. SSH) until it resets. Key on
-	// the resolved OS user so username and email attempts share one budget.
+	// the matched account's stable key (resolveAdminAccount) so every form of
+	// its username and its email alias share one budget, with the switcher's
+	// admin add too.
 	clientIP := ClientIP(r)
-	limiterKey := strings.ToLower(osUser)
 	if a.LoginLimiter != nil {
 		if retryAfter := a.LoginLimiter.Check(limiterKey, clientIP); retryAfter > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
@@ -470,17 +514,14 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		email := strings.ToLower(strings.TrimSpace(req.Email))
-		// Pre-resolution lockout check — symmetric with the login path
-		// so a setup-endpoint probe can't bypass the limiter that the
-		// login endpoint enforces.
-		if a.LoginLimiter != nil {
-			if retryAfter := a.LoginLimiter.Check(email, clientIP); retryAfter > 0 {
-				w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
-				writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
-				return
-			}
-		}
+		// The same lockout key as the login path (userLimiterKey), checked
+		// before any differing answer, so a setup-endpoint probe can't
+		// bypass the limiter that the login endpoint enforces.
 		entityID, name, ambiguous := a.resolveLoginEntityByEmail(email)
+		limiterKey := userLimiterKey(entityID, email)
+		if a.limitLogin(w, limiterKey, clientIP) {
+			return
+		}
 		// Both "unknown email" and "ambiguous email" return the same
 		// generic rejection. Distinct messages would let an attacker
 		// probe the setup endpoint to enumerate which emails are on
@@ -489,7 +530,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		// same lockout the login endpoint uses.
 		if ambiguous || entityID == "" {
 			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(email, clientIP)
+				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account setup is not available for this email. Please contact your administrator."})
 			return
@@ -514,7 +555,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		// isn't wired.
 		a.ProvisionUser(email, name, "user")
 		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordSuccess(email, clientIP)
+			a.LoginLimiter.RecordSuccess(limiterKey, clientIP)
 		}
 		log.Printf("User setup + login: %s (%s, %s)", name, username, userType)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": PrefixPath(r, "/profile")})
@@ -529,24 +570,22 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		email := strings.ToLower(strings.TrimSpace(req.Email))
-		// Per-email + per-IP lockout. Checked BEFORE the credential
-		// lookup so a locked-out caller can't probe whether an email
-		// exists by timing the response.
-		if a.LoginLimiter != nil {
-			if retryAfter := a.LoginLimiter.Check(email, clientIP); retryAfter > 0 {
-				w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
-				writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
-				return
-			}
-		}
+		// Per-account + per-IP lockout, keyed like the switcher's user
+		// add (userLimiterKey) so the two share one budget per account.
+		// Checked BEFORE any credential check or differing answer, so a
+		// locked-out caller learns nothing about the email.
 		entityID, displayName, ambiguous := a.resolveLoginEntityByEmail(email)
+		limiterKey := userLimiterKey(entityID, email)
+		if a.limitLogin(w, limiterKey, clientIP) {
+			return
+		}
 		if ambiguous {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is associated with more than one account. Please contact your administrator."})
 			return
 		}
 		if entityID == "" {
 			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(email, clientIP)
+				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
 			}
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
@@ -555,20 +594,20 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		user, err := users.Get(a.DB, username)
 		if err != nil || user == nil {
 			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(email, clientIP)
+				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
 			}
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		if err := users.VerifyPassword(user, req.Password); err != nil {
 			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(email, clientIP)
+				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
 			}
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordSuccess(email, clientIP)
+			a.LoginLimiter.RecordSuccess(limiterKey, clientIP)
 		}
 		userType := a.detectUserType(entityID)
 		if user.Nickname != "" {
@@ -660,7 +699,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		a.addOrCreateSession(r, w, id)
 		a.ProvisionUser(email, name, "user")
 		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordSuccess(email, clientIP)
+			a.LoginLimiter.RecordSuccess(userLimiterKey(entityID, email), clientIP)
 		}
 		log.Printf("User signup: %s (%s, %s)", name, username, userType)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": PrefixPath(r, "/profile")})
@@ -840,6 +879,40 @@ func (a *App) detectUserType(entityID string) string {
 		err := a.DB.QueryRow(fmt.Sprintf("SELECT id FROM %s WHERE id = ?", tbl.name), entityID).Scan(&id)
 		if err == nil {
 			return tbl.typ
+		}
+	}
+	return ""
+}
+
+// userLimiterKey is the LoginLimiter key of a user credential check, shared
+// by /api/login (login and first-time setup) and the switcher's user add so
+// they spend one budget per account: "user:" and the lower-cased entity id for
+// a known account, whichever form the caller typed. A caller whose email or id
+// resolves to no single account gets a separate fallback key,
+// "unresolved:" and the lower-cased email or id.
+func userLimiterKey(entityID, typed string) string {
+	if id := strings.ToLower(strings.TrimSpace(entityID)); id != "" {
+		return "user:" + id
+	}
+	return "unresolved:" + strings.ToLower(strings.TrimSpace(typed))
+}
+
+// canonicalAccountID maps an entity id typed in any case to the known
+// account's id: the local credential row (users are keyed on the lower-cased
+// entity id) or a student, parent or teacher with that id. It returns "" when
+// no account has that id.
+func (a *App) canonicalAccountID(typed string) string {
+	id := strings.TrimSpace(typed)
+	if id == "" {
+		return ""
+	}
+	if u, err := users.Get(a.DB, strings.ToLower(id)); err == nil && u != nil {
+		return u.Username
+	}
+	for _, tbl := range []string{"students", "parents", "teachers"} {
+		var found string
+		if a.DB.QueryRow(fmt.Sprintf("SELECT id FROM %s WHERE LOWER(id) = LOWER(?)", tbl), id).Scan(&found) == nil {
+			return found
 		}
 	}
 	return ""

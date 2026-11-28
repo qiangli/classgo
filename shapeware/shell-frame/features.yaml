@@ -293,7 +293,7 @@
   status: verified
   critical: false
   effort: 1
-  intent: The scheduler WebSocket upgrades only a same-origin handshake (Origin host equal to the request Host) or one without an Origin, as a non-browser client sends; another origin is refused with 403 before the upgrade (ClassGo's own TestSchedulerWebSocketSameOrigin).
+  intent: The scheduler WebSocket upgrades only a same-origin handshake (exactly one valid http or https Origin whose scheme, host and effective port equal the request's) or one without an Origin, as a non-browser client sends; another origin, scheme or port, and an empty, malformed or repeated Origin, are refused with 403 before the upgrade (ClassGo's own TestSchedulerWebSocketSameOrigin).
   acceptance:
     - shellframe ws --as superadmin => 101 upgrade: websocket
 - id: scheduler-lan-only

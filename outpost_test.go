@@ -932,6 +932,22 @@ func TestOutpostSSO_IdentityFromSignedHeaderOnly(t *testing.T) {
 			t.Errorf("signed %q with Remote-User %q: status=%d session=%+v, want 403 and no session", tc.periscope, tc.remote, code, sess)
 		}
 	}
+	// A Remote-User that is present must be exactly one value equal to the
+	// signed identity: empty, blank, repeated (even with equal values) and a
+	// conflicting second value are refused with 403 and no session.
+	for name, values := range map[string][]string{
+		"empty":             {""},
+		"blank":             {"   "},
+		"repeated":          {"carol@example.com", "carol@example.com"},
+		"conflicting":       {"carol@example.com", "tina@example.com"},
+		"conflicting first": {"tina@example.com", "carol@example.com"},
+	} {
+		req := mk("carol@example.com", "")
+		req.Header[http.CanonicalHeaderKey("Remote-User")] = values
+		if code, sess := run(req); code != http.StatusForbidden || sess != nil {
+			t.Errorf("Remote-User %s %q: status=%d session=%+v, want 403 and no session", name, values, code, sess)
+		}
+	}
 }
 
 // TestClientIP_TrustsForwardedOnlyFromLoopback: X-Forwarded-For and X-Real-IP
@@ -965,5 +981,36 @@ func TestClientIP_TrustsForwardedOnlyFromLoopback(t *testing.T) {
 				t.Errorf("ClientIP = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestOutpostSSO_DisplayNameIgnoresRemoteName: the unsigned Remote-Name
+// never sets the session's display name. A roster email gets the roster name;
+// an administrator known only by email gets the verified email's local part.
+func TestOutpostSSO_DisplayNameIgnoresRemoteName(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	app.Administrators = []models.Administrator{{Username: "boss", Email: "boss.admin@example.org", Role: "admin"}}
+
+	for _, tc := range []struct{ email, want string }{
+		{"carol@example.com", "Carol Diaz"},
+		{"boss.admin@example.org", "boss.admin"},
+	} {
+		var sess *auth.Session
+		req := httptest.NewRequest("GET", "/dashboard", nil)
+		req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+		req.Header.Set("X-Periscope-User", tc.email)
+		req.Header.Set("Remote-User", tc.email)
+		req.Header.Set("Remote-Name", "Mallory Forged")
+		signOutpostHeaders(req, testSSOSecret)
+		withSSO(app, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sess = app.GetSession(r)
+		})).ServeHTTP(httptest.NewRecorder(), req)
+		if sess == nil {
+			t.Fatalf("%s: no session", tc.email)
+		}
+		if got := sess.Active().DisplayName; got != tc.want {
+			t.Errorf("%s: display name %q, want %q (Remote-Name must be ignored)", tc.email, got, tc.want)
+		}
 	}
 }

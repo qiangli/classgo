@@ -28,7 +28,6 @@ const (
 	headerForwardedPrefix = "X-Forwarded-Prefix"
 	headerRemoteUser      = "Remote-User"
 	headerRemoteEmail     = "Remote-Email"
-	headerRemoteName      = "Remote-Name"
 	headerRemoteGroups    = "Remote-Groups"
 	headerPeriscopeUser   = "X-Periscope-User"
 	headerPeriscopeRole   = "X-Periscope-Role"
@@ -171,11 +170,12 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		}
 		// The identity is the signed X-Periscope-User only. Outpost strips
 		// every inbound identity header and stamps Remote-User equal to
-		// X-Periscope-User, so a Remote-User that is present and differs
-		// (in anything but letter case) did not come from Outpost: refuse.
+		// X-Periscope-User, so a Remote-User that is present must be exactly
+		// one value equal to it (in any letter case); an empty, repeated or
+		// differing Remote-User did not come from Outpost: refuse.
 		email := strings.ToLower(strings.TrimSpace(r.Header.Get(headerPeriscopeUser)))
-		if remoteUser := strings.TrimSpace(r.Header.Get(headerRemoteUser)); remoteUser != "" && !strings.EqualFold(remoteUser, email) {
-			log.Printf("outpost SSO: refused — Remote-User does not match the signed X-Periscope-User")
+		if !remoteUserMatches(r.Header, email) {
+			log.Printf("outpost SSO: refused — Remote-User is not exactly the signed X-Periscope-User")
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
@@ -183,7 +183,6 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		if groups == "" {
 			groups = strings.ToLower(strings.TrimSpace(r.Header.Get(headerPeriscopeRole)))
 		}
-		displayName := strings.TrimSpace(r.Header.Get(headerRemoteName))
 
 		// Already-authenticated short-circuit. If the caller has a valid
 		// session whose active identity matches the SSO-vouched email,
@@ -258,12 +257,12 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 			return
 		}
 
+		// The display name comes from what classgo knows, never from the
+		// unsigned Remote-Name: the roster name, else the verified email's
+		// local part.
+		displayName := name
 		if displayName == "" {
-			if name != "" {
-				displayName = name
-			} else {
-				displayName = localPart(email)
-			}
+			displayName = localPart(email)
 		}
 		// Admin role comes solely from classgo's administrators list. The
 		// cloudbox-stamped Remote-Groups (captured in `groups`) is logged for
@@ -405,9 +404,24 @@ func firstNonEmpty(vs ...string) string {
 	return ""
 }
 
+// remoteUserMatches reports whether the request's Remote-User is acceptable
+// for the signed email: absent, or exactly one non-empty value equal to the
+// email in any letter case.
+func remoteUserMatches(h http.Header, email string) bool {
+	values, present := h[http.CanonicalHeaderKey(headerRemoteUser)]
+	if !present {
+		return true
+	}
+	if len(values) != 1 {
+		return false
+	}
+	v := strings.TrimSpace(values[0])
+	return v != "" && email != "" && strings.EqualFold(v, email)
+}
+
 // localPart returns the email's local-part (before @) or the input as-is
-// when no @ is present. Used as a Display Name fallback when outpost
-// didn't supply Remote-Name.
+// when no @ is present. Used as the SSO display name when the verified email
+// has no roster name.
 func localPart(email string) string {
 	if i := strings.IndexByte(email, '@'); i > 0 {
 		return email[:i]

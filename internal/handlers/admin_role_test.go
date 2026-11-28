@@ -1,8 +1,13 @@
 package handlers
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 
+	"classgo/internal/auth"
 	"classgo/internal/models"
 )
 
@@ -142,5 +147,83 @@ func TestResolveAdminByEmail(t *testing.T) {
 	// The LAN login still resolves usernames.
 	if u, r := app.resolveAdmin("pat"); u != "pat" || r != "superadmin" {
 		t.Errorf("resolveAdmin(pat) = (%q,%q), want (pat,superadmin)", u, r)
+	}
+}
+
+// TestAdminLockoutKeySharedAcrossForms: the admin lockout is keyed on the
+// matched process-owner or administrators record, never on the typed form, so
+// every Windows form of a username and the email alias share one budget, in
+// /admin/api/login and in the switcher's admin add alike. The OS
+// authentication input is the name as resolved before (the typed username, or
+// the entry's username for an email alias).
+func TestAdminLockoutKeySharedAcrossForms(t *testing.T) {
+	app := &App{
+		ProcessUser: `DESKTOP-ABC\John`,
+		Administrators: []models.Administrator{
+			{Username: `OFFICE\Pat`, Email: "pat.admin@example.org", Role: "admin"},
+			{Username: "john", Email: "john.owner@example.org", Role: "admin"},
+			{Username: "alice", Role: "admin"},
+		},
+		Sessions:     auth.NewSessionStore(),
+		LoginLimiter: NewLoginLimiter(),
+	}
+
+	groups := map[string][]string{
+		"pat":   {`OFFICE\Pat`, "Pat", "PAT", `OTHER\pat`, "pat@office.example", "pat.admin@example.org", "PAT.ADMIN@Example.ORG"},
+		"owner": {`DESKTOP-ABC\John`, "John", "john", "john.owner@example.org"},
+		"alice": {"alice", "ALICE"},
+	}
+	seen := map[string]string{}
+	for name, forms := range groups {
+		_, _, want := app.resolveAdminAccount(forms[0])
+		if want == "" {
+			t.Fatalf("%s: no key for %q", name, forms[0])
+		}
+		for _, f := range forms {
+			if _, _, got := app.resolveAdminAccount(f); got != want {
+				t.Errorf("%s: key for %q = %q, want %q", name, f, got, want)
+			}
+		}
+		if other, ok := seen[want]; ok {
+			t.Errorf("%s and %s share the key %q", name, other, want)
+		}
+		seen[want] = name
+	}
+	if u, _, _ := app.resolveAdminAccount(`OTHER\pat`); u != `OTHER\pat` {
+		t.Errorf("OS authentication input for OTHER\\pat = %q, want the typed name", u)
+	}
+	if u, _, _ := app.resolveAdminAccount("pat.admin@example.org"); u != `OFFICE\Pat` {
+		t.Errorf("OS authentication input for the alias = %q, want the entry's username", u)
+	}
+	if _, r, k := app.resolveAdminAccount("mallory"); r != "" || k != "" {
+		t.Errorf("non-administrator: role %q key %q, want none", r, k)
+	}
+
+	// Lock Pat through one form; every other form is refused with 429 before
+	// any password check, at the admin login and at the switcher's admin add.
+	_, _, key := app.resolveAdminAccount(`OFFICE\Pat`)
+	for i := 0; i < 5; i++ {
+		app.LoginLimiter.RecordFailure(key, "192.0.2.1")
+	}
+	post := func(h http.HandlerFunc, path, body, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: token})
+		}
+		w := httptest.NewRecorder()
+		h(w, req)
+		return w
+	}
+	token := app.Sessions.Create("s001", "user", "student", "S001")
+	for _, f := range []string{"PAT", `OTHER\pat`, "pat.admin@example.org"} {
+		body := `{"username":` + strconv.Quote(f) + `,"password":"x"}`
+		if w := post(app.HandleAdminLoginAPI, "/admin/api/login", body, ""); w.Code != http.StatusTooManyRequests {
+			t.Errorf("admin login as %q while locked: status %d, want 429", f, w.Code)
+		}
+		addBody := `{"type":"admin","username":` + strconv.Quote(f) + `,"password":"x"}`
+		if w := post(app.HandleAccountAdd, "/api/account/add", addBody, token); w.Code != http.StatusTooManyRequests {
+			t.Errorf("admin add as %q while locked: status %d, want 429", f, w.Code)
+		}
 	}
 }
