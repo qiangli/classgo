@@ -197,6 +197,22 @@
     - session request POST /api/account/remove '{"index":0}' --jar n1 => 200 application/json / {"active_index":0,"identities":[{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
     - session request POST /api/account/remove '{"index":0}' --jar n1 => 200 application/json / set-cookie classgo_session=; Path=/; Max-Age=0; HttpOnly / {"ok":true,"redirect":"/login"}
     - session request GET /api/account/list --jar n1 => 401 application/json / {"error":"Not authenticated","ok":false}
+- id: switcher-lockout
+  status: verified
+  critical: true
+  effort: 1
+  resolves: KI-7
+  intent: Adding a user or admin identity applies the same login lockout as the user and admin logins; five failures for one account from one address lock it for 15 minutes, and an admin add shares the admin login's budget.
+  acceptance:
+    - session request POST /api/login '{"email":"smith@example.com","password":"pw-smith-1","action":"setup"}' --jar m1 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"ok":true,"redirect":"/profile","role":"user"}
+    - session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-1"}' --jar m1 => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-2"}' --jar m1 => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-3"}' --jar m1 => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-4"}' --jar m1 => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-5"}' --jar m1 => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-6"}' --jar m1 => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
+    - session request POST /api/account/add '{"type":"admin","username":"pat","password":"{PASS}"}' --jar m1 => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
+    - session gotest . TestAccountAdd_RateLimitLocksOutAfterFailures => PASS TestAccountAdd_RateLimitLocksOutAfterFailures
 - id: sso-user
   status: verified
   critical: true

@@ -103,11 +103,12 @@ The launcher never reads a real ClassGo database, `~/.classgo`, a repository `co
   expires: 2027-02-28
   todo: none
   fixed-by: sso-admin-email-only
-- KI-7 [open] feature:account-switcher security finding, see manager
+- KI-7 [fixed] feature:account-switcher adding an identity did not apply the login lockout -> fixed: `/api/account/add` applies the lockout of the user and admin logins to its user and admin adds; after five failures for one account from one address the add answers 429 with `Retry-After` (C-161), and an admin add shares the admin login's budget (C-162)
   retry: 0
-  cause: proven (run 2026-11-28; the details are with the manager)
+  cause: proven (run 2026-11-28; the handler now calls the LoginLimiter's Check, RecordFailure and RecordSuccess like the logins)
   expires: 2027-02-28
   todo: none
+  fixed-by: switcher-lockout
 - KI-8 [open] feature:login-lockout security finding, see manager
   retry: 0
   cause: suspected (code reading 2026-11-28; the details are with the manager)

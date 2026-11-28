@@ -10,6 +10,7 @@ import (
 	"classgo/internal/auth"
 	"classgo/internal/database"
 	"classgo/internal/handlers"
+	"classgo/internal/models"
 )
 
 // setupSignupTest creates a test app with the local users store for signup/login tests.
@@ -333,6 +334,57 @@ func TestLogin_RateLimitLocksOutAfterFailures(t *testing.T) {
 	}
 	if w.Header().Get("Retry-After") == "" {
 		t.Error("expected Retry-After header on lockout response")
+	}
+}
+
+// TestAccountAdd_RateLimitLocksOutAfterFailures: /api/account/add applies the
+// same lockout as /api/login and /admin/api/login. Five failed user adds for
+// one account from one address lock it (429 with Retry-After, even with the
+// right password); an admin add is refused with 429 before any password check
+// while that administrator is locked, sharing the admin login's budget.
+func TestAccountAdd_RateLimitLocksOutAfterFailures(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+	app.Administrators = []models.Administrator{{Username: "pat", Role: "admin"}}
+
+	signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"mypassword"}`)
+	token := app.Sessions.Create("p010", "user", "parent", "P010")
+	add := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/account/add", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(&http.Cookie{Name: "classgo_session", Value: token})
+		w := httptest.NewRecorder()
+		app.HandleAccountAdd(w, req)
+		return w
+	}
+
+	for i := 0; i < 5; i++ {
+		if w := add(`{"type":"user","entity_id":"S011","password":"wrongpass"}`); w.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: expected 401, got %d", i+1, w.Code)
+		}
+	}
+	w := add(`{"type":"user","entity_id":"s011","password":"mypassword"}`)
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("user add: expected 429 after 5 failures, got %d: %s", w.Code, w.Body.String())
+	}
+	if w.Header().Get("Retry-After") == "" {
+		t.Error("expected Retry-After header on lockout response")
+	}
+
+	// Another account from the same address is not locked.
+	signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"gracepass"}`)
+	if w := add(`{"type":"user","entity_id":"S010","password":"gracepass"}`); w.Code != http.StatusOK {
+		t.Fatalf("other account: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// Lock the admin "pat" for this address (as five failed admin logins
+	// would); the admin add then answers 429 before any password check.
+	for i := 0; i < 5; i++ {
+		app.LoginLimiter.RecordFailure("pat", "192.0.2.1")
+	}
+	w = add(`{"type":"admin","username":"pat","password":"anything"}`)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("admin add: expected 429 with Retry-After while locked, got %d: %s", w.Code, w.Body.String())
 	}
 }
 

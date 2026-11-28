@@ -62,7 +62,7 @@ The pages behind the middleware (dashboard, admin frame, scheduler monitor) belo
 6. **The login lockout.** Five failed user logins for one email from one client address within 10 minutes lock that email for that address for 15 minutes: the fifth failure still answers 401 (C-026), and from then on even the right password, and a setup for that email, answer 429 `Too many failed attempts. Please try again later.` with `Retry-After` of 15 minutes (C-027, C-028). Another email from the same address is not locked (C-029). Unknown emails and refused setups count as failures. A success clears the email's count. A separate bound of 50 failures from one address across all emails locks the address for 15 minutes (not driven here; `internal/handlers/login_limiter.go`). The counts live in memory and a restart clears them (C-135). The admin login has the same lockout keyed on the resolved account name, so its username and email alias share one budget (C-058 to C-061), and another admin is not locked by it (C-062).
 7. **Logout** (`/logout`, any method) deletes the whole session (every identity), clears the cookie (`classgo_session=` with `Max-Age=0`) and redirects to `/login` (C-033 to C-037). Over the cloud tunnel it also sets `classgo_logout=1` with `Max-Age=10`, and while that marker lasts the trusted headers mint no new session, so the redirect lands on the login (C-126, C-127).
 8. **Admin login** (`POST /admin/api/login`) takes a username or an administrator's email alias and a password. The identifier resolves to an account name and a role: the process owner is always `superadmin`, in any letter case of the name (C-048, C-052); an `administrators` email alias, in any letter case, resolves to that entry's account name and role (C-054, C-055); anyone else is refused with 403 before any password check (C-046). Then the password is checked for the resolved account (C-047, C-056, C-057). Success sets the session cookie and answers `redirect: /admin`; the identity is `role: admin`, its username the account name as resolved (the owner's name as typed, C-053), with `is_super_admin` for a superadmin (C-049). Both fields are required (C-044); a body that is not JSON is refused (C-045); other methods get 405 (C-043). `/admin/login` serves the page, and sends an admin session to `/admin` (C-042, C-050). Both are LAN-only: over the cloud tunnel they answer 404, whatever the request (C-142, C-143).
-9. **The account switcher.** A session holds a list of identities and one active index. `/api/account/list` shows them (C-013, C-088). `/api/account/add` authenticates and appends an identity, then makes it active: `type: user` with `entity_id` and the user's password, `type: admin` with an administrator's username and password (the same resolution and check as rule 8; LAN only: over the cloud tunnel it is refused with 403 `Admin sign-in is available on the local network only` before any check, and the session is unchanged, C-146, C-147), `type: guest` with nothing (the kiosk identity) (C-087, C-092). The JSON reply's `redirect` is `/home`, `/admin` or `/kiosk`. An identity with the same username and role replaces the old one in place (C-094). `/api/account/switch` makes another index active (C-089); `/api/account/remove` drops one, keeping the active identity active where it can (C-104, C-105), and removing the last ends the session and clears the cookie (C-106, C-107). Refusals: no session cookie 401 `Not authenticated` (C-078, C-080); an unknown session 401 `Session expired` for list and add (C-079, C-082), but 400 `session not found` for switch and remove (known issue KI-2, C-081, C-083); an index out of range 400 (C-090, C-102); a body that is not JSON 400 (C-091, C-103); missing fields 400 (C-096, C-097); a non-administrator 403 (C-098); a wrong password 401 (C-095, C-099); another type 400 (C-100); switch, add and remove take POST only (C-084 to C-086).
+9. **The account switcher.** A session holds a list of identities and one active index. `/api/account/list` shows them (C-013, C-088). `/api/account/add` authenticates and appends an identity, then makes it active: `type: user` with `entity_id` and the user's password, `type: admin` with an administrator's username and password (the same resolution and check as rule 8; LAN only: over the cloud tunnel it is refused with 403 `Admin sign-in is available on the local network only` before any check, and the session is unchanged, C-146, C-147), `type: guest` with nothing (the kiosk identity) (C-087, C-092). The JSON reply's `redirect` is `/home`, `/admin` or `/kiosk`. An identity with the same username and role replaces the old one in place (C-094). `/api/account/switch` makes another index active (C-089); `/api/account/remove` drops one, keeping the active identity active where it can (C-104, C-105), and removing the last ends the session and clears the cookie (C-106, C-107). Refusals: no session cookie 401 `Not authenticated` (C-078, C-080); an unknown session 401 `Session expired` for list and add (C-079, C-082), but 400 `session not found` for switch and remove (known issue KI-2, C-081, C-083); an index out of range 400 (C-090, C-102); a body that is not JSON 400 (C-091, C-103); missing fields 400 (C-096, C-097); a non-administrator 403 (C-098); a wrong password 401 (C-095, C-099); another type 400 (C-100); switch, add and remove take POST only (C-084 to C-086). A credential add has the login lockout of rule 6: a user add is keyed on the account (the lower-cased entity id) and an admin add on the resolved account name, sharing the admin login's budget; after five failures from one address the add answers 429 with `Retry-After` of 15 minutes, even with the right credential (C-156 to C-164).
 10. **RequireAuth** lets any valid session through (C-031, C-041). Without one it redirects to `/login`, for pages and APIs alike, and clears an unknown session cookie (C-038 to C-040).
 11. **RequireAdmin** (pages) redirects to `/admin/login` unless the active identity is an admin (C-063 to C-065). **RequireAdminAPI** answers 401 `Authentication required` without a cookie, 401 `Session expired` for an unknown session, 403 `Admin access required` for a non-admin identity (C-066 to C-069). **RequireSuperAdminAPI** is LAN-only: a cloud-tunnel request gets 404, as from RequireLAN, whatever its session, even a superadmin session made on the LAN (C-115, C-118, C-144). On the LAN it answers the same 401s and 403 `Superadmin access required` unless the active identity is an admin with `is_super_admin` (C-070 to C-073, C-145).
 12. **RequireLAN.** A request that carries `X-Forwarded-Prefix` (every request through the cloud tunnel does) gets 404 on a LAN-only path, whatever its session, and changes nothing (C-074 to C-076, C-125); the same path answers on the LAN (C-077).
@@ -1084,6 +1084,89 @@ The session is gone.
 $ session request GET /api/account/list --jar n1
 401 application/json
 {"error":"Not authenticated","ok":false}
+```
+exit: 0
+
+### C-156
+A fresh session for the lockout checks: Sarah Smith sets her first password.
+```console
+$ session request POST /api/login '{"email":"smith@example.com","password":"pw-smith-1","action":"setup"}' --jar m1
+200 application/json
+set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax
+{"ok":true,"redirect":"/profile","role":"user"}
+```
+exit: 0
+
+### C-157
+Adding a user identity with a wrong credential fails (1 of 5).
+```console
+$ session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-1"}' --jar m1
+401 application/json
+{"error":"Invalid credentials","ok":false}
+```
+exit: 0
+
+### C-158
+Adding a user identity with a wrong credential fails (2 of 5).
+```console
+$ session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-2"}' --jar m1
+401 application/json
+{"error":"Invalid credentials","ok":false}
+```
+exit: 0
+
+### C-159
+Adding a user identity with a wrong credential fails (3 of 5).
+```console
+$ session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-3"}' --jar m1
+401 application/json
+{"error":"Invalid credentials","ok":false}
+```
+exit: 0
+
+### C-160
+Adding a user identity with a wrong credential fails (4 of 5).
+```console
+$ session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-4"}' --jar m1
+401 application/json
+{"error":"Invalid credentials","ok":false}
+```
+exit: 0
+
+### C-161
+Adding a user identity with a wrong credential fails (5 of 5).
+```console
+$ session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-5"}' --jar m1
+401 application/json
+{"error":"Invalid credentials","ok":false}
+```
+exit: 0
+
+### C-162
+After five failures that account is locked for this address: 429 with Retry-After of 15 minutes.
+```console
+$ session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-6"}' --jar m1
+429 application/json
+retry-after 15m
+{"error":"Too many failed attempts. Please try again later.","ok":false}
+```
+exit: 0
+
+### C-163
+An admin add shares the admin login's lockout: `pat`, locked by C-058 to C-061, is refused with 429 before any password check.
+```console
+$ session request POST /api/account/add '{"type":"admin","username":"pat","password":"{PASS}"}' --jar m1
+429 application/json
+retry-after 15m
+{"error":"Too many failed attempts. Please try again later.","ok":false}
+```
+exit: 0
+
+### C-164
+ClassGo's own test: the switcher's user and admin adds apply the login lockout.
+```console
+$ session gotest . TestAccountAdd_RateLimitLocksOutAfterFailures
+PASS TestAccountAdd_RateLimitLocksOutAfterFailures
 ```
 exit: 0
 
