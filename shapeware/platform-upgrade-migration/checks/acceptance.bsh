@@ -10,6 +10,7 @@
 # Example results are not feature status: a passing tbd example prints PASS
 # and the feature stays tbd until the owner promotes it.
 # Fails closed: a verified example that errors or differs is FAIL.
+# Then checks/selftest.bsh runs and prints its PASS|FAIL selftest:<case> lines.
 # Exit status: 1 if any FAIL (or if --strict and any TBD), else 0.
 #
 # Every example is independent: the harness makes a new SQLite file in a new
@@ -135,6 +136,10 @@ while IFS= read -r line; do
       ;;
   esac
 done < "$here/features.yaml"
+
+# The surface's own tooling: the fixture loader's and gotest's refusals
+# (checks/selftest.bsh, PASS|FAIL selftest:<case> lines).
+SHAPEWARE_BIN=$bin "${BASHY:-bashy}" --bashsharp "$script_dir/selftest.bsh" || fail=1
 
 if [[ $strict == true && $tbd_count -gt 0 ]]; then
   fail=1

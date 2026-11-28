@@ -21,15 +21,30 @@ case ${1:-} in
 gotest)
   [ $# -eq 3 ] || { echo "usage: gotest PKG NAME" >&2; exit 2; }
   pkg=$2 name=$3
-  case $name in
-    Test*) ;;
+  # Shapeware spec §6: NAME is one top-level test, ^Test[A-Za-z0-9_]+$, so it
+  # is also a literal regular expression; PKG is "." or "./" and a clean
+  # relative path (no empty, "." or ".." segment, no "..." pattern), so it
+  # names exactly one package inside the implementation. Anything else is
+  # refused before go runs.
+  if ! printf '%s\n' "$name" | grep -Eq '^Test[A-Za-z0-9_]+$' || [ "$(printf '%s\n' "$name" | wc -l)" -ne 1 ]; then
+    echo "FAIL $name"; exit 1
+  fi
+  case $pkg in
+    .) ;;
+    ./*)
+      rest=${pkg#./}
+      if [ -z "$rest" ] || [ "$(printf '%s\n' "$pkg" | wc -l)" -ne 1 ] || ! printf '%s\n' "$rest" | grep -Eq '^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$'; then
+        echo "FAIL $name"; exit 1
+      fi
+      ;;
     *) echo "FAIL $name"; exit 1 ;;
   esac
   # -v so a run that matched no test ("no tests to run", exit 0) is a FAIL:
-  # the named test itself must report "--- PASS: NAME".
+  # exactly one top-level "--- PASS: NAME (" line, and no "--- FAIL".
   log=$(cd "$impl" && go test -count=1 -v -run "^${name}\$" "$pkg" 2>&1)
   rc=$?
-  if [ $rc -eq 0 ] && printf '%s\n' "$log" | grep -q "^--- PASS: ${name} "; then
+  passes=$(printf '%s\n' "$log" | grep -c "^--- PASS: ${name} (")
+  if [ $rc -eq 0 ] && [ "$passes" -eq 1 ] && ! printf '%s\n' "$log" | grep -q -- '--- FAIL'; then
     echo "PASS $name"
     exit 0
   fi
