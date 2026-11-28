@@ -91,6 +91,14 @@ or `superadmin`.
   email is accepted — the email is just a key to find the entry; classgo then
   runs the unchanged OS-password login against that entry's `username`
   (`LogonUserW`/`dscl`/PAM). Matching is case-insensitive.
+- **Windows: one canonical principal.** On Windows an admin name is a
+  principal, `DOMAIN\user` (`findAdminRecord`/`matchAdminName`): a qualified
+  typed name matches only the same configured principal (any case), the bare
+  shorthand `user` resolves to the configured principal whose account part
+  it is, and `LogonUserW` checks that configured principal, never a typed
+  domain. `OTHER\user` is not `OFFICE\user` (403 before any password check).
+  macOS and Linux keep the case-insensitive name match. `App.principalOS`
+  overrides `runtime.GOOS` in tests (`TestAdminWindowsPrincipal`).
 - **Web/cloud (outpost SSO):** a cloud-tunnel request whose signed email
   equals the configured `email` of an `admin` entry (case-insensitive) mints an
   admin session — even if that email isn't in the student/parent/teacher
@@ -105,20 +113,41 @@ or `superadmin`.
   wrapped in `RequireLAN`, and `/api/account/add` refuses `type: admin` over
   the tunnel (403). `RequireSuperAdminAPI` itself answers 404 to every
   cloud-tunnel request, whatever the session, so restore, purge, global
-  tracker item deletion (`/api/v1/tracker/items/delete`) and the scheduler
-  monitor answer the LAN only. Every superadmin check goes through
+  tracker item deletion (`/api/v1/tracker/items/delete`), executing an
+  import (`/api/v1/import/execute`; upload and preview at
+  `/api/v1/import/upload` stay open to every admin, cloud included) and the
+  scheduler monitor answer the LAN only. Every superadmin check goes through
   `App.SuperAdminSession` (`internal/handlers/app.go`), the check behind
   `RequireSuperAdminAPI`; a handler that allows one superadmin-only action
   on a route open to other admins calls it for that action — the `delete`
   action of `/api/v1/data` is LAN-only and superadmin-only while `save`
-  stays open to every admin, cloud included. Never test `IsSuperAdmin`
+  stays open to every admin, cloud included. A `save` never writes a
+  record's deletion state: it is an upsert that leaves `deleted`,
+  `deleted_at` and `deleted_by` as they are (`saveEntity`), so saving a
+  deleted record does not restore it; only the superadmin `delete` and
+  `/api/v1/restore` change deletion state. Never test `IsSuperAdmin`
   directly in a handler; the admin page also offers its superadmin
   controls on the LAN only. Plain admins keep working over the
   cloud via SSO. Adding an admin: edit `administrators` in `config.json` and
   restart (no hot-reload). Tests: `internal/handlers/admin_role_test.go`
   (resolvers), `outpost_test.go` (SSO email-admin + superadmin-cloud bar) and
   `lan_only_test.go` (`TestSuperadminIsLANOnly`, `TestDataDeleteIsLANOnly`,
-  `TestTrackerItemDeleteIsLANOnly`).
+  `TestDataSaveKeepsDeletionState`, `TestTrackerItemDeleteIsLANOnly`,
+  `TestImportExecuteIsSuperAdminOnly`, `TestTrackerDeleteScope`).
+- **Tracker item scope.** `/api/tracker/student-items/delete` needs a login
+  (401 otherwise) and deletes only personal-scoped items: an admin any
+  personal item, anyone else only items they created; the scope is in the
+  UPDATE's WHERE (`DeleteStudentTrackerItem`). `/api/dashboard/assign-library-item`
+  reads its source among personal items only and retires only an unassigned
+  personal template of the same owner (`RetireLibraryItem`). Center-scoped
+  items are deleted only through the superadmin
+  `/api/v1/tracker/items/delete` (`DeleteTrackerItem`).
+- **First-time setup is create-only.** The `setup` action of `/api/login`
+  gives a first password through `users.SetInitialPassword` (creates the row
+  or fills an empty hash, never changes an existing password). For an account
+  that already has a password, setup is refused like a wrong password (401
+  `Invalid credentials`, a counted failure, the tally not cleared); that
+  account signs in with `login`. Signup uses the same write.
 - **Login lockout.** `/api/login`, `/admin/api/login` and the user and admin
   adds of `/api/account/add` share `LoginLimiter` (five failures per account
   and client address lock it for 15 minutes). Keys are per account, never
@@ -127,9 +156,14 @@ or `superadmin`.
   an email or id that resolves to no single account gets its own
   `unresolved:<value>` key; an admin is `admin:<bare account name>` of the
   matched process owner or `administrators` record (`resolveAdminAccount`),
-  so `DOMAIN\name`, `name`, any case and the email alias share one budget
-  at the admin login and the admin add. The OS password check still gets
-  the name as resolved before. The client address is `ClientIP(r)`: the direct peer
+  so every form that names the account (any case, the email alias, and on
+  Windows the configured `DOMAIN\name` and the bare `name`) shares one
+  budget at the admin login and the admin add. Checking the lock and
+  recording the outcome are one step: `LoginLimiter.Begin` (via
+  `App.beginLogin`) serializes attempts per account and address at every
+  entry point, so concurrent requests cannot all pass the check before a
+  failure is recorded (`TestLoginLockoutHoldsUnderConcurrency`). The client
+  address is `ClientIP(r)`: the direct peer
   (`RemoteAddr`), except that `X-Forwarded-For`/`X-Real-IP` are trusted when
   the peer is loopback (Outpost runs on the same host and overwrites
   `X-Forwarded-For`).
@@ -185,9 +219,10 @@ cloudbox, the `outpost` block in `config.json` enables two orthogonal features
   → Outpost chain signed. The identity is the signed `X-Periscope-User`
   only; Outpost stamps `Remote-User` equal to it, so a `Remote-User` that is
   present must be exactly one value equal to it (case-insensitive): empty,
-  repeated or differing is refused with 403. The session's display name is
-  the roster name, else the email's local part; the unsigned `Remote-Name`
-  is never read.
+  repeated or differing is refused with 403, checked before the logout
+  marker is honoured. The session's display name is the roster name, else
+  the email's local part; the unsigned `Remote-Name` and `Remote-Groups`
+  are never read (the log records the signed `X-Periscope-Role`).
   ClassGo authorizes the verified email using its local roster or the
   configured administrator emails. Anonymous callers see the login form.
   Unknown emails receive a 403. Cloud sessions can have admin access
@@ -222,13 +257,15 @@ path list in outpost's config:
   `/api/pin/check`, and `/api/student/pin/setup`; in
   `internal/handlers/routes_shell.go` it wraps `/admin/login` and
   `/admin/api/login`.
-- `RequireSuperAdminAPI` (restore, purge, the scheduler monitor) does the same
+- `RequireSuperAdminAPI` (restore, purge, import execute, the scheduler monitor) does the same
   `IsCloudRequest` 404 before its session checks, so a superadmin session made
   on the LAN cannot be used through the tunnel. The scheduler monitor's
   WebSocket also accepts only a same-origin `Origin` (or none): exactly one
   valid `http(s)` origin whose scheme, host and effective port equal the
   request's (scheme from TLS, or `X-Forwarded-Proto` from a loopback peer);
-  an empty, malformed, `null` or repeated `Origin` gets 403.
+  an empty, malformed, `null` or repeated `Origin` gets 403. Brackets are
+  accepted only around an IPv6 literal, in the `Origin` and the `Host` alike
+  (`hostPort`, `TestHostPortBrackets`).
 
 The check is **fail-safe**: a LAN attacker forging `X-Forwarded-Prefix` only
 makes itself look *more* like cloud, which can only restrict it further — never
