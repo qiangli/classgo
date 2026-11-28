@@ -177,6 +177,45 @@ killed. `make test`: 8 packages ok, 571 PASS, 0 FAIL; vet and gofmt clean.
 Two boots on each buggy-upgrade fixture: the same results as above
 (recovered 2, and skipped 1 on the orphan fixture; then nothing).
 
+### KI-3 round 3: completion recorded per table (re-review of `b48b89c`, 2026-11-28)
+
+One change (`3ffb013`). Completion of each legacy table is recorded in
+`migration_state` (keys `legacy_recovery:tracker_items`,
+`legacy_recovery:student_tracker_items`) instead of being read from the
+markers; the marker columns are checked after the schema. Each new subtest
+of `TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered` fails on `b48b89c`
+and passes after:
+
+| Check | Before (`b48b89c`) | After |
+|---|---|---|
+| `HardDeletedSoleStudentItemStaysDeleted` | recovered again (`Recovered 1`) | stays deleted |
+| `AllOrphanStudentTableRunsOnce` | skip line at every start | once |
+| `FailedAddColumnSkipsBothSteps` (a second connection holds the write lock, so every ALTER gets SQLITE_BUSY) | `MigrateDB` failed: `no column named legacy_table` | skip line, start succeeds; next start copies |
+| `RecordsWrittenByCopyStepNotByFreshInstall` | cleared markers re-copied (4 items) | copy step writes both records, nothing re-copied; a new install has no `migration_state` |
+| `RecordsWrittenForCopyStepInstallWithoutThem` | no records | records written, no recovery |
+
+Not as first asked: a new install writes no record, and `migration_state`
+is created by the first record. With the table in the schema and records
+written at once, `TestBackupWipeRestore_CompareRowCountsAndContents`
+(internal/backup, not a candidate file) failed: on the branch base, every
+table of a freshly migrated database must be seeded; on sprint-741
+`d7b408a`, a restore into a freshly migrated database restored 20 of 21
+tables, because the restore fills only empty tables.
+
+`sprint-741` moved to `d7b408a` (a backup hotfix merge, no file of
+`internal/database` or this surface) during this round. Graded from the
+installed folder with `IMPL` a `git archive` of `d7b408a`, the work copy that
+export with the 7 changed files of `3ffb013` laid over it: passed, 2
+candidate files, self-test 16 PASS, regression ok,
+`VARIANT 0.1.1+shaped.2410eff`. Gates on the fixed build: `migrate.go`
+sha256 `d65ccf9fcf7836aac74d37cf429762e07bba2e358f9636e15c186a2aecbd7f59`, `CONTRACT.md` sha256 `766bcc9ce3ff967ab14481e4798d8c62f95622aa4404196f6668228f167c49f6`, 25
+assertions. `check`: no finding. `test`: 32 PASS, self-test 16 PASS.
+`cert`: 25 of 25 in each of 3 runs, none noisy. `mutate`: 50 of 50 killed.
+`make test`: 8 packages ok, 576 PASS, 0 FAIL; vet and gofmt clean. Two boots
+on each buggy-upgrade fixture: boot 1 recovered 2 (and skipped 1 on the
+orphan fixture) and wrote both records; boot 2 logged nothing and changed
+nothing.
+
 ## Review fixes (codex review, 2026-11-28), each with a check that fails before
 
 | Finding | Check | Before | After |
