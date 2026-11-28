@@ -8,6 +8,10 @@ import (
 
 	"classgo/internal/auth"
 	"classgo/internal/models"
+	"classgo/internal/scheduler"
+
+	"github.com/go-co-op/gocron/v2"
+	"github.com/gorilla/websocket"
 )
 
 // TestLANOnlyRoutesBlockedOverCloud proves that RequireLAN-wrapped routes are
@@ -184,5 +188,61 @@ func TestUserSearchRequiresAdmin(t *testing.T) {
 	w := get(app.Sessions.Create("pat", "admin", "", ""))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"S001"`) {
 		t.Errorf("admin: status %d body %s, want 200 with S001", w.Code, w.Body.String())
+	}
+}
+
+// TestSchedulerWebSocketSameOrigin: the scheduler monitor's WebSocket
+// upgrades a superadmin's handshake only from a page of this server (Origin
+// host equal to the request Host) or from a client that sends no Origin; a
+// handshake from another origin is refused before the upgrade.
+func TestSchedulerWebSocketSameOrigin(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	sched, err := gocron.NewScheduler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sched.Shutdown() })
+	monitor := scheduler.NewHandler(sched)
+	t.Cleanup(monitor.Shutdown)
+	mux := http.NewServeMux()
+	app.RegisterSchedulerRoutes(mux, monitor)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	token := app.Sessions.Create("owner", "admin", "", "")
+	app.Sessions.SetSuperAdmin(token)
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/scheduler/ws"
+	host := strings.TrimPrefix(srv.URL, "http://")
+
+	for _, tc := range []struct {
+		name, origin string
+		want         int
+	}{
+		{"same origin", "http://" + host, http.StatusSwitchingProtocols},
+		{"same origin, other letter case", "HTTP://" + strings.ToUpper(host), http.StatusSwitchingProtocols},
+		{"no origin", "", http.StatusSwitchingProtocols},
+		{"other origin", "http://other.example", http.StatusForbidden},
+		{"same host name, other port", "http://127.0.0.1:1", http.StatusForbidden},
+		{"null origin", "null", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := http.Header{}
+			h.Set("Cookie", "classgo_session="+token)
+			if tc.origin != "" {
+				h.Set("Origin", tc.origin)
+			}
+			conn, resp, err := websocket.DefaultDialer.Dial(wsURL, h)
+			if conn != nil {
+				conn.Close()
+			}
+			if resp == nil {
+				t.Fatalf("no response: %v", err)
+			}
+			if resp.StatusCode != tc.want {
+				t.Errorf("status %d, want %d (err %v)", resp.StatusCode, tc.want, err)
+			}
+		})
 	}
 }

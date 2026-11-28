@@ -60,7 +60,7 @@ The scheduler monitor routes are mounted after the background scheduler starts (
 9. **The people search** covers students, parents and teachers (up to five of each, inactive included) by id, name, email or phone, and needs at least two characters (C-076 to C-080). It answers admin sessions only (`RequireAdminAPI`), on the LAN and through the cloud tunnel: no session 401 `Authentication required`, a user session 403 `Admin access required` (C-148 to C-151).
 10. **Static files.** `/static/` serves the app's embedded static folder to anyone, with media types by extension, lists a folder without an index, and answers 404 for a missing file (C-081 to C-087). A `..` segment never reaches a file outside it: the router cleans the path and redirects (307) to the cleaned path, which the root does not serve (404), and an encoded `..` is 404 (C-088 to C-091).
 11. **The scheduler monitor is for the superadmin only, on the LAN only.** Over the cloud tunnel its APIs and its WebSocket answer 404 whatever the session, a plain admin's and a superadmin session made on the LAN included (C-094, C-096, C-099, C-102, C-119, C-121, C-143 to C-146). On the LAN its APIs answer 401 `Authentication required` without a session and 403 `Superadmin access required` for any session that is not a superadmin's (C-092, C-093, C-097, C-098, C-100, C-101, C-111). For the superadmin: the status (one scheduler, six jobs), the job list, one job by id, and running a job now (C-103 to C-116). A job id that is not a UUID is 400, an unknown one 404; a job takes GET, and POST only on `/run` (C-112 to C-116).
-12. **The live WebSocket opens only for the superadmin.** The same gate runs before the upgrade: on the LAN no session 401 and other sessions 403; over the cloud tunnel 404, whatever the session (C-117 to C-121, C-146). The superadmin's handshake answers 101 with `Upgrade: websocket` (C-122); a plain GET without the upgrade headers is 400 (C-123).
+12. **The live WebSocket opens only for the superadmin.** The same gate runs before the upgrade: on the LAN no session 401 and other sessions 403; over the cloud tunnel 404, whatever the session (C-117 to C-121, C-146). The superadmin's handshake answers 101 with `Upgrade: websocket` (C-122); a plain GET without the upgrade headers is 400 (C-123). The upgrade takes only a same-origin handshake, whose `Origin` host equals the request's `Host` (any letter case), or one without an `Origin`, as a non-browser client sends (C-155); another origin is refused with 403 before the upgrade (ClassGo's own `TestSchedulerWebSocketSameOrigin`; the launcher sends no `Origin`).
 13. **The monitor's script** is a static file under `/static/scheduler/`, reachable for the superadmin's admin page and, holding no data, for anyone (C-124 to C-126).
 14. **Stored state survives a restart; sessions do not** (C-127 to C-136).
 
@@ -1257,6 +1257,14 @@ A plain GET without the upgrade headers is refused by the WebSocket server.
 ```console
 $ shellframe request GET /api/v1/scheduler/ws --as superadmin
 400 text/plain
+```
+exit: 0
+
+### C-155
+A handshake without an Origin header, as a non-browser client sends it, still upgrades for the superadmin.
+```console
+$ shellframe ws --as superadmin
+101 upgrade: websocket
 ```
 exit: 0
 

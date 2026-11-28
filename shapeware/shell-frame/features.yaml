@@ -289,6 +289,13 @@
     - shellframe ws --cloud => 404 text/plain
     - shellframe ws --as superadmin => 101 upgrade: websocket
     - shellframe request GET /api/v1/scheduler/ws --as superadmin => 400 text/plain
+- id: scheduler-ws-origin
+  status: verified
+  critical: false
+  effort: 1
+  intent: The scheduler WebSocket upgrades only a same-origin handshake (Origin host equal to the request Host) or one without an Origin, as a non-browser client sends; another origin is refused with 403 before the upgrade (ClassGo's own TestSchedulerWebSocketSameOrigin).
+  acceptance:
+    - shellframe ws --as superadmin => 101 upgrade: websocket
 - id: scheduler-lan-only
   status: verified
   critical: true
