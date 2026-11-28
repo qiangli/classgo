@@ -71,8 +71,7 @@ on shutdown, as `backup-YYYY-MM-DD_HHMMSS.zip` in the backup directory
   and older backup files in it are set to `0600`. If the backup directory is
   a symlink or is owned by another user, ClassGo treats it as shared: it
   leaves its permissions alone and logs one warning that backups there may
-  be readable by others. On Windows, access is governed by the folder's
-  ACLs; ClassGo does not change them.
+  be readable by others.
 * **Manifest.** Every backup ClassGo writes is recorded in
   `backup-manifest.json` (file name, size, SHA-256, time), kept next to
   `classgo.db` with mode `0600`. Each update re-reads the manifest just
@@ -87,6 +86,21 @@ on shutdown, as `backup-YYYY-MM-DD_HHMMSS.zip` in the backup directory
   automatically. Installs upgraded from an earlier version have no manifest
   yet, so their existing backups are skipped until the operator restores one
   deliberately, as below. New backups are recorded from the first run.
+
+### Known limits
+
+* **Windows permissions.** ClassGo does not inspect or tighten Windows ACLs;
+  the Unix-style `0700`/`0600` modes do not apply there. Set the backup
+  folder's ACL (and the folder holding `classgo.db` and the manifest) so
+  only the account ClassGo runs as, such as its service account, can read
+  it.
+* **Large backups.** Automatic restore reads at most 512 MiB. A valid
+  backup larger than 512 MiB is skipped with a log line and must be
+  restored manually, as below.
+* **Two processes, one manifest.** The manifest has no cross-process lock.
+  Two ClassGo processes sharing one database location (not a supported
+  setup) can still race when recording backups, and one record can be lost;
+  that backup then needs a manual restore.
 
 ### Restoring a backup manually
 

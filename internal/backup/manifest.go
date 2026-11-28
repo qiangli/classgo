@@ -176,15 +176,20 @@ func writeManifestMerged(path, backupDir string, add ManifestEntry) error {
 }
 
 // maxAutoRestoreSize caps how much of a backup is read into memory for an
-// automatic restore. Backups are CSV in a ZIP and are normally far smaller;
-// a larger file is refused (it can still be restored by hand).
+// automatic restore: 512 MiB. Backups are CSV in a ZIP and are normally far
+// smaller. Known limit: a valid backup larger than this is not restored
+// automatically; it is skipped with a log line and needs the manual restore
+// in docs/backup-and-sharing.md.
 const maxAutoRestoreSize = 512 << 20
 
-// readVerified opens path once, reads it whole (up to maxAutoRestoreSize),
-// and returns the bytes only if their size and SHA-256 match rec.
+// readVerified opens path once and returns its bytes only if their size and
+// SHA-256 match rec. The open file is Stat'ed first: if its size is not the
+// recorded size it is rejected before anything is allocated. Then exactly
+// the recorded size is read through a LimitReader of size+1, so a file that
+// grows in the meantime shows up as one extra byte and is a mismatch.
 func readVerified(path string, rec ManifestEntry) ([]byte, error) {
-	if rec.Size > maxAutoRestoreSize {
-		return nil, fmt.Errorf("recorded size %d exceeds the %d-byte automatic restore limit", rec.Size, maxAutoRestoreSize)
+	if rec.Size < 0 || rec.Size > maxAutoRestoreSize {
+		return nil, fmt.Errorf("recorded size %d is outside the %d-byte (512 MiB) automatic restore limit", rec.Size, maxAutoRestoreSize)
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -198,16 +203,19 @@ func readVerified(path string, rec ManifestEntry) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("not a regular file")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxAutoRestoreSize+1))
+	if info.Size() != rec.Size {
+		return nil, fmt.Errorf("contents do not match its manifest record (size %d, recorded %d; not read)", info.Size(), rec.Size)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, rec.Size+1))
 	if err != nil {
 		return nil, fmt.Errorf("cannot read it: %w", err)
 	}
-	if len(data) > maxAutoRestoreSize {
-		return nil, fmt.Errorf("larger than the %d-byte automatic restore limit", maxAutoRestoreSize)
+	if int64(len(data)) != rec.Size {
+		return nil, fmt.Errorf("contents do not match its manifest record (read %d bytes, recorded %d)", len(data), rec.Size)
 	}
 	sum := sha256.Sum256(data)
-	if int64(len(data)) != rec.Size || hex.EncodeToString(sum[:]) != rec.SHA256 {
-		return nil, fmt.Errorf("contents do not match its manifest record (size %d, recorded %d)", len(data), rec.Size)
+	if hex.EncodeToString(sum[:]) != rec.SHA256 {
+		return nil, fmt.Errorf("contents do not match its manifest record (SHA-256 differs)")
 	}
 	return data, nil
 }

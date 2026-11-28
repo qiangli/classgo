@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -270,5 +271,39 @@ func TestRunRecorded_KeepsRecordAddedMeanwhile(t *testing.T) {
 	}
 	if !names[other] {
 		t.Errorf("record added meanwhile was lost; manifest has %v", names)
+	}
+}
+
+// TestRestoreRecorded_SizeMismatchSkipsWithoutReading: a recorded backup
+// replaced by a much larger file is skipped on its size alone, before its
+// contents are read into memory.
+func TestRestoreRecorded_SizeMismatchSkipsWithoutReading(t *testing.T) {
+	tmp := t.TempDir()
+	dbs := openMigrated(t, tmp)
+	backupDir := filepath.Join(tmp, "backups")
+	manifestPath := filepath.Join(tmp, backup.ManifestName)
+	recorded, err := backup.RunRecorded(backupDir, manifestPath, dbs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Grow it (sparse) far beyond the recorded size.
+	if err := os.Truncate(recorded, 600<<20); err != nil {
+		t.Fatal(err)
+	}
+
+	buf := captureLog(t)
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	used, restored, err := backup.RestoreRecorded(backupDir, manifestPath, dbs)
+	runtime.ReadMemStats(&after)
+	if err != nil || used != "" || restored != 0 {
+		t.Fatalf("RestoreRecorded = (%q, %d, %v), want the grown file skipped", used, restored, err)
+	}
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 32<<20 {
+		t.Errorf("allocated %d MiB while skipping a size-mismatched backup", grew>>20)
+	}
+	if !strings.Contains(buf.String(), "; not read)") {
+		t.Errorf("no size-mismatch skip line; log:\n%s", buf.String())
 	}
 }
