@@ -382,43 +382,21 @@ def date_text(fixture):
     return start if start == end or not end else f"{start} to {end}"
 
 
-def draft_spec_change(folder):
-    """The spec change that A's wish implies, drafted from the spec alone.
-
-    The view's first line is the date range. Wherever the spec expects the
-    builder-shaped fixture's date line to read "undefined", the wish expects
-    the fixture's own dates. Returns {relative path: new text} for changed files.
-    """
+def reviewed_spec_change(folder):
+    """Replay the owner's hand-reviewed fixture expectations for this scenario."""
     examples = folder / "examples"
-
-    def fixture(name):
-        try:
-            return json.loads((examples / f"{name}.json").read_text())
-        except (OSError, ValueError):
-            return None
-
-    changed = {}
+    week = (examples / "week.txt").read_text()
+    first, rest = week.split("\n", 1)
+    if first != "undefined":
+        raise AssertionError("review the weekly expectation against the new baseline")
     features = (folder / "features.yaml").read_text()
-    out = []
-    for line in features.splitlines(keepends=True):
-        m = re.match(r"^(\s+- weekly-summary (?:render examples/([a-z0-9-]+)\.json|view --fixture ([a-z0-9-]+))(?: [^=]*)? => )(.*?)(\r?\n?)$", line)
-        if m and " / " in m.group(4) + " / ":
-            name = m.group(2) or m.group(3)
-            want = date_text(fixture(name))
-            parts = m.group(4).split(" / ")
-            if want and parts and parts[0] == "undefined":
-                line = m.group(1) + " / ".join([want] + parts[1:]) + m.group(5)
-        out.append(line)
-        m = re.match(r"^\s+- weekly-summary render examples/([a-z0-9-]+)\.json --expect examples/([a-z0-9-]+\.txt) => match", line)
-        if m:
-            want, txt = date_text(fixture(m.group(1))), examples / m.group(2)
-            body = txt.read_text()
-            first, _, rest = body.partition("\n")
-            if want and first.strip() == "undefined":
-                changed[f"examples/{m.group(2)}"] = want + "\n" + rest
-    if "".join(out) != features:
-        changed["features.yaml"] = "".join(out)
-    return changed
+    for name, expected in (("sparse", "2026-11-23 to 2026-11-29"), ("single-day", "2026-11-18")):
+        prefix = f"weekly-summary render examples/{name}.json => "
+        old = prefix + "undefined / "
+        if features.count(old) != 1:
+            raise AssertionError(f"review the {name} expectation against the new baseline")
+        features = features.replace(old, prefix + expected + " / ")
+    return {"examples/week.txt": "2026-02-09 to 2026-02-15\n" + rest, "features.yaml": features}
 
 
 def unified(rel, old, new):
@@ -550,7 +528,7 @@ def scenario(baseline_lines):
     # 3. O reviews the request and the spec change it implies (manual this sprint).
     shown = owner_cli("show", APP, req["id"])
     check(shown["request"].startswith(WISH), "O reads A's request on the queue")
-    proposal = draft_spec_change(INSTALLED)
+    proposal = reviewed_spec_change(INSTALLED)
     diff = "".join(unified(f"{SURFACE}/{rel}", (INSTALLED / rel).read_text(), new) for rel, new in sorted(proposal.items()))
     print("proposed spec change\n" + diff, flush=True)
     changed = [ln for ln in diff.splitlines() if ln[:1] in "+-" and not ln.startswith(("+++", "---"))]
@@ -568,7 +546,7 @@ def scenario(baseline_lines):
     spec = [ln for ln in output("bashy", "dag", "-f", "dag.md", "test", cwd=INSTALLED, check_rc=False).stdout.splitlines()
             if re.match(r"^(PASS|FAIL|TBD) ", ln)]
     base_fails = [ln for ln in spec if ln.startswith("FAIL")]
-    check(not proposal or base_fails, f"the accepted spec is not met by the baseline: {len(base_fails)} FAIL lines")
+    check(base_fails, f"the accepted spec is not met by the baseline: {len(base_fails)} FAIL lines")
     owner_dir = HOME / "owner"
     owner_dir.mkdir(exist_ok=True)
     consent = {"request": req["id"], "spec_change_sha256": __import__("hashlib").sha256(diff.encode()).hexdigest(),
@@ -643,6 +621,8 @@ def scenario(baseline_lines):
     check(hdr.get("X-Served-Revision") == cand1["rev"] and "range.From" in module and mhdr.get("X-Served-Revision") == cand1["rev"],
           "C opened the mounted preview: it serves the candidate revision")
     record["capture_preview"] = capture("preview", MOUNT + path)
+    check(record["capture_preview"]["banner_revision"] == cand1["rev"][:12],
+          "the mounted preview browser banner identifies the verified revision")
     check(owner_cli("status", APP)["active"] == base and served_version() == base,
           "the preview left the active and served revision at the baseline")
     refused(C, "shape_approve", {"id": cand1["id"]}, "owner tier required")
@@ -658,7 +638,9 @@ def scenario(baseline_lines):
           "O's history makes C's revision active and credits C")
     wait_version(cand1["rev"])
     after = capture("after")
-    check(after["banner_revision"] == cand1["rev"][:12] and after["text"] != before["text"],
+    check(after["banner_revision"] == cand1["rev"][:12] and before["text"][0] == "undefined"
+          and after["text"] == [date_text(json.loads((INSTALLED / "examples/week.json").read_text())), *before["text"][1:]]
+          and len(after["text"]) == 15 and served_version(C) == cand1["rev"],
           "the browser shows the approved revision, and the page changed")
     record["capture_after"] = after
 
@@ -707,7 +689,7 @@ def scenario(baseline_lines):
     fix, alt, filed = attempt(view, cand1["id"]), attempt(view, cand2["id"]), attempt(view, req["id"])
     check(fix["standing"] == "undone" and fix["principal"] == C and fix["why"] == WHY and fix["expect"] == EXPECT,
           "the ledger shows C's approved attempt undone, with A's reason and expected result")
-    check(alt["standing"] in ("failed", "pending") and filed["standing"] == "pending",
+    check(alt["standing"] == "failed" and filed["standing"] == "pending",
           f"the ledger keeps the stale attempt ({alt['standing']}) and A's request (pending)")
     for cid in (req["id"], cand1["id"], cand2["id"]):
         check(any(p.is_dir() for p in (BASHY_HOME / "shape-work").rglob(cid)), f"candidate record {cid[:8]} still exists")

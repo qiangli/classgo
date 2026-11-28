@@ -45,3 +45,4 @@ graphify-out/
 
 # Shapeware work copies, resolved sources and launchers (never committed)
 .shapeware/
+__pycache__/

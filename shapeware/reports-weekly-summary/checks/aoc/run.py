@@ -21,7 +21,7 @@ import uuid
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]  # the ClassGo checkout that holds shapeware/
 PASS = "PASS aoc weekly-summary shaping"
-FORBIDDEN = [r"/root\b", r"/home/", r"/Users/", r"/mnt/", r"/tmp/", r"\.local\b", r"elephant", r"dragon",
+FORBIDDEN = [r"/root\b", r"/home/", r"/Users/", r"/mnt/", r"/tmp/", r"\.local\b", r"(?i)\b(?:https?://)(?!127\.0\.0\.1\b)[^/\s]+",
              r"@example\.invalid", r"\b[0-9a-f]{48}\b", r"BEGIN [A-Z ]*PRIVATE KEY", r"Bearer "]
 
 
