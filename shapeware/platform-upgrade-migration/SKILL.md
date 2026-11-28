@@ -63,6 +63,8 @@ The platform (the Shell: routing, sessions, the boot of the whole program) is no
 
 The candidate file set is `internal/database/migrate.go` alone: both known issues are inside `MigrateDB`, and a fix that makes the copy into `task_items` work and the step idempotent needs no change to the boot order in `main.go`. If the owner decides that the fix must change the boot order instead, `main.go` has to be added to `metadata.candidate-files` first, as a spec change. `migrate.go` serves every app of ClassGo, so `checks/candidate.bsh` also runs the repository's own tests in the copy (`metadata.regression`), the one step this folder adds to the shared grader.
 
+**Open question for the owner: the pinned test.** A fix of KI-1 or KI-2 also flips what `TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior` (`internal/database/legacy_install_test.go`) pins. That file is not a candidate file, so a candidate that changes only `migrate.go` fails `metadata.regression` and `pinned-tests#1`, and one that also changes the test fails `change within metadata.candidate-files` (both measured on a trial fix, see `evidence/README.md`). The fix story needs the owner to add that test file to `metadata.candidate-files`, as part of its spec change, or to rule otherwise.
+
 The harness (`harness/main.go`, `package main`) is surface tooling: the `build` step compiles it against the implementation's `internal/database` through a Go overlay, so it is never written into the checkout and never built into the `classgo` binary. It never opens `~/.classgo`, a repository `config.json`, a real data folder or a credential, and reaches no network.
 
 ## Known issues
@@ -113,4 +115,5 @@ Not required of other implementations; this is how this build is operated.
 
 - The `build` step writes a Go overlay file into the bin folder that maps `shapeware/platform-upgrade-migration/harness/main.go` inside the implementation to this folder's `harness/main.go`, compiles it as `upgrade-harness`, compiles the `internal/database` test package once into a Go build cache in the same folder, and writes the launcher `migration` there, a wrapper of `scripts/launcher.sh` that names the implementation, the harness and the Go caches.
 - The harness makes one temporary directory per run (under `TMPDIR`) and removes it on exit; `SeedSampleData`'s log line is discarded so that the report is the only output.
+- ClassGo's root tests (`main_test.go`, `checkin_test.go`) leave a `config.json` (app name `TestApp`) in the directory they run in, so after `make test` the installed checkout holds an ignored `config.json` that a fresh work copy does not: `checks/candidate.bsh` then reports it as a change outside the candidate files. Remove that file before grading.
 - `gotest` runs with `GOPROXY=off`, `GOFLAGS=-mod=readonly` and `GOWORK=off`, so it never downloads a module and no `go.work` above the implementation changes what is tested.

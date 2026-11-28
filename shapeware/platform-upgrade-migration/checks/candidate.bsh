@@ -131,7 +131,7 @@ kind() {
   if [[ -L $1 ]]; then printf '120000 %s' "$(readlink "$1")"
   elif [[ -f $1 ]]; then if [[ -x $1 ]]; then printf 100755; else printf 100644; fi
   elif [[ -e $1 ]]; then printf other
-  else printf -; fi
+  else printf '%s' -; fi # '%s': a bare "-" is an option to some printf builtins (bashy)
 }
 # same_file A B: same kind, mode, link target and, for files, the same bytes.
 same_file() {
