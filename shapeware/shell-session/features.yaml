@@ -316,6 +316,7 @@
     - session request GET /logout --sso nora.quinn@example.test --jar s1 => 302 text/html / -> /login / set-cookie classgo_session=; Path=/; Max-Age=0; HttpOnly / set-cookie classgo_logout=1; Path=/; Max-Age=10; HttpOnly; SameSite=Lax
     - session request GET /dashboard --sso nora.quinn@example.test --jar s1 => 302 text/html / -> /login
     - session gotest . TestLogoutOverCloud => PASS TestLogoutOverCloud
+    - session gotest . TestLogoutMarkerChecksRemoteUser => PASS TestLogoutMarkerChecksRemoteUser
 - id: admin-login-labels
   status: tbd
   critical: false

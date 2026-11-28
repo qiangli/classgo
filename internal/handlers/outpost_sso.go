@@ -158,6 +158,19 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// The identity is the signed X-Periscope-User only. Outpost strips
+		// every inbound identity header and stamps Remote-User equal to
+		// X-Periscope-User, so a Remote-User that is present must be exactly
+		// one value equal to it (in any letter case); an empty, repeated or
+		// differing Remote-User did not come from Outpost: refuse. This runs
+		// before the logout marker is honoured, so the marker never lets an
+		// inconsistent request through.
+		email := strings.ToLower(strings.TrimSpace(r.Header.Get(headerPeriscopeUser)))
+		if !remoteUserMatches(r.Header, email) {
+			log.Printf("outpost SSO: refused — Remote-User is not exactly the signed X-Periscope-User")
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
 		// Honor an in-progress logout. HandleLogout sets a short-lived marker
 		// cookie because, on the cloud tunnel, the trusted headers are present
 		// on every request — without this we'd re-mint a session immediately
@@ -166,17 +179,6 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		// form; the marker self-expires so the next deliberate visit logs in.
 		if auth.LogoutRequested(r) {
 			next.ServeHTTP(w, r)
-			return
-		}
-		// The identity is the signed X-Periscope-User only. Outpost strips
-		// every inbound identity header and stamps Remote-User equal to
-		// X-Periscope-User, so a Remote-User that is present must be exactly
-		// one value equal to it (in any letter case); an empty, repeated or
-		// differing Remote-User did not come from Outpost: refuse.
-		email := strings.ToLower(strings.TrimSpace(r.Header.Get(headerPeriscopeUser)))
-		if !remoteUserMatches(r.Header, email) {
-			log.Printf("outpost SSO: refused — Remote-User is not exactly the signed X-Periscope-User")
-			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
 		groups := strings.ToLower(strings.TrimSpace(r.Header.Get(headerRemoteGroups)))
