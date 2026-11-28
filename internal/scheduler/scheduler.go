@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -117,7 +118,7 @@ func requestScheme(r *http.Request) string {
 
 // hostPort splits an authority into its host and its effective port (the
 // scheme's default when none is given). It reports false for an empty host,
-// a bad port, brackets around anything but an IPv6 literal, or characters no
+// a bad port, brackets around anything but an unzoned IPv6 literal, or characters no
 // host name or address may hold.
 func hostPort(authority, scheme string) (host string, port int, ok bool) {
 	if authority == "" || strings.ContainsAny(authority, " \t,/?#@") {
@@ -138,12 +139,12 @@ func hostPort(authority, scheme string) (host string, port int, ok bool) {
 	if host == "" {
 		return "", 0, false
 	}
-	// Brackets are only for an IPv6 literal ("[::1]", "[::1]:8080"); a
-	// bracketed name or IPv4 address (an IPv4-mapped literal included, as it
-	// names an IPv4 address), or a bracket or colon left in a bare host, is
-	// malformed.
+	// Brackets are only for a valid unzoned IPv6 literal ("[::1]",
+	// "[::1]:8080", an IPv4-mapped "[::ffff:127.0.0.1]" included); a
+	// bracketed name or IPv4 address, a zone, or a bracket or colon left in a
+	// bare host, is malformed.
 	if strings.HasPrefix(authority, "[") {
-		if ip := net.ParseIP(host); ip == nil || ip.To4() != nil || !strings.Contains(host, ":") {
+		if addr, err := netip.ParseAddr(host); err != nil || !addr.Is6() || addr.Zone() != "" {
 			return "", 0, false
 		}
 	} else if strings.ContainsAny(host, "[]:") {

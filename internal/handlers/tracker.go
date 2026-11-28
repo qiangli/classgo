@@ -349,8 +349,20 @@ func (a *App) HandleTrackerResponses(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, responses)
 }
 
-// HandleStudentTrackerItems handles ad hoc tracker items for a specific student.
+// HandleStudentTrackerItems reads and saves personal tracker items. It
+// requires a login (401 otherwise). An admin acts for any student; anyone
+// else reads only the items of a student they may act for
+// (canAccessStudent), creates items only for such a student (a student only
+// for themselves) or as their own unassigned library template, and updates
+// only a personal item they created. The update's scope and owner are in its
+// WHERE clause (UpdateStudentTrackerItem), so a center-scoped item, a deleted
+// one or another owner's is never written here.
 func (a *App) HandleStudentTrackerItems(w http.ResponseWriter, r *http.Request) {
+	sess := a.GetSession(r)
+	if sess == nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Authentication required"})
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		studentID := r.URL.Query().Get("student_id")
@@ -359,8 +371,7 @@ func (a *App) HandleStudentTrackerItems(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		// Enforce access: users can only see items for students they have access to
-		sess := a.GetSession(r)
-		if sess != nil && sess.Role != "admin" {
+		if sess.Role != "admin" {
 			if !a.canAccessStudent(sess, studentID) {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "Access denied"})
 				return
@@ -407,9 +418,14 @@ func (a *App) HandleStudentTrackerItems(w http.ResponseWriter, r *http.Request) 
 		if item.ID == 0 {
 			item.Active = true // default for new items
 		}
-		// Enforce ownership: check session
-		sess := a.GetSession(r)
-		if sess != nil && sess.Role != "admin" {
+		// Enforce ownership and access for everyone but an admin.
+		ownerID := ""
+		if sess.Role != "admin" {
+			ownerID = sess.EntityID
+			if ownerID == "" {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "Access denied"})
+				return
+			}
 			// Students always create items for themselves; only admins/teachers can require signoff
 			if sess.UserType == "student" {
 				item.StudentID = sess.EntityID
@@ -417,18 +433,35 @@ func (a *App) HandleStudentTrackerItems(w http.ResponseWriter, r *http.Request) 
 			if sess.UserType == "student" || sess.UserType == "parent" {
 				item.Type = models.TaskTypeTask
 			}
-			if item.ID > 0 {
-				// Only owner can update
-				var createdBy string
-				a.DB.QueryRow("SELECT COALESCE(created_by,'') FROM task_items WHERE id = ?", item.ID).Scan(&createdBy)
-				if createdBy != sess.EntityID {
-					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Only the owner can edit this item"})
+			if item.ID == 0 {
+				// A new item is for a student the caller may act for, or
+				// the caller's own unassigned library template.
+				if item.StudentID != "" && !a.canAccessStudent(sess, item.StudentID) {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Access denied"})
 					return
 				}
-			} else {
 				item.CreatedBy = sess.EntityID
 				item.OwnerType = sess.UserType
 			}
+		}
+		if item.ID > 0 {
+			// Only a live personal item, and for anyone but an admin only
+			// one the caller created: enforced by the UPDATE itself.
+			ok, err := database.UpdateStudentTrackerItem(a.DB, item, ownerID)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Database error"})
+				return
+			}
+			if !ok {
+				if ownerID != "" {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Only the owner can edit this item"})
+				} else {
+					writeJSON(w, http.StatusNotFound, map[string]any{"error": "Item not found"})
+				}
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": item.ID})
+			return
 		}
 		if item.CreatedBy == "" {
 			item.CreatedBy = "admin"

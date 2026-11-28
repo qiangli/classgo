@@ -32,6 +32,10 @@ type Identity struct {
 	EntityID     string `json:"entity_id"`
 	IsSuperAdmin bool   `json:"is_super_admin,omitempty"`
 	DisplayName  string `json:"display_name"`
+	// SSOPrincipal is the verified Outpost SSO email this identity was
+	// made from, set only by the signed SSO path; empty for every identity
+	// made by a LAN login, the switcher or signup.
+	SSOPrincipal string `json:"-"`
 }
 
 // Session holds one or more authenticated identities. The top-level fields
@@ -102,6 +106,22 @@ func (s *SessionStore) CreateWithDisplayName(username, role, userType, entityID,
 		EntityID:    entityID,
 		DisplayName: displayName,
 	}
+	sess := Session{
+		Identities:  []Identity{id},
+		ActiveIndex: 0,
+		ExpiresAt:   time.Now().Add(SessionMaxAge),
+	}
+	sess.syncActive()
+	s.mu.Lock()
+	s.sessions[token] = sess
+	s.mu.Unlock()
+	return token
+}
+
+// CreateIdentity creates a new session whose single identity is id, every
+// field of it kept (the SSO principal and superadmin flag included).
+func (s *SessionStore) CreateIdentity(id Identity) string {
+	token := generateToken()
 	sess := Session{
 		Identities:  []Identity{id},
 		ActiveIndex: 0,

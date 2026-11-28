@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
@@ -40,6 +41,17 @@ const (
 // LAN (or even the same host) without making replay windows
 // meaningful.
 const outpostIdentityClockSkew = 60 * time.Second
+
+// outpostVerifiedKey marks, on the request context, a request whose Outpost
+// signature OutpostSSO verified.
+type outpostVerifiedKey struct{}
+
+// outpostVerified reports whether OutpostSSO verified this request's Outpost
+// signature.
+func outpostVerified(r *http.Request) bool {
+	v, _ := r.Context().Value(outpostVerifiedKey{}).(bool)
+	return v
+}
 
 // verifyOutpostSignature returns true when X-Outpost-Identity-Sig
 // validates against the shared SSOSecret over the canonical payload
@@ -159,6 +171,9 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// The signature is good: mark the request so ClientIP may read the
+		// address Outpost forwarded.
+		r = r.WithContext(context.WithValue(r.Context(), outpostVerifiedKey{}, true))
 		// The identity is the signed X-Periscope-User only. Outpost strips
 		// every inbound identity header and stamps Remote-User equal to
 		// X-Periscope-User, so a Remote-User that is present must be exactly
@@ -186,12 +201,16 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		// role (authorization is classgo's roster and administrators list).
 		signedRole := strings.ToLower(strings.TrimSpace(r.Header.Get(headerPeriscopeRole)))
 
-		// Already-authenticated short-circuit. If the caller has a valid
-		// session whose active identity matches the SSO-vouched email,
-		// leave it alone — cheap and avoids cookie churn.
+		// Already-authenticated short-circuit. If the caller's active
+		// identity was itself made by this SSO path for the same verified
+		// email (its SSO principal), leave it alone — cheap and avoids
+		// cookie churn. An identity made any other way (a LAN login, the
+		// switcher) is never reused here, whatever its username, so the
+		// authority of a signed request always comes from the checks
+		// below: the roster, or a configured administrator email.
 		if token := auth.GetSessionToken(r); token != "" && email != "" {
 			if sess, ok := a.Sessions.Get(token); ok {
-				if strings.EqualFold(sess.Active().Username, email) {
+				if p := sess.Active().SSOPrincipal; p != "" && strings.EqualFold(p, email) {
 					next.ServeHTTP(w, r)
 					return
 				}
@@ -201,7 +220,8 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		// Authorization model: cloudbox SSO is authentication only.
 		// Authorization (who counts as a user of *this* classgo
 		// install) lives in the local roster, exactly like the local
-		// email+password login flow. Three branches:
+		// email+password login flow, plus classgo's own administrators
+		// list. Four branches:
 		//
 		//   email == "" → anonymous cloud caller. No identity to
 		//     authorize against; fall through unauthenticated so
@@ -218,19 +238,27 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		//     middleware — they're cut off at the X-Forwarded-Prefix
 		//     gate above — so kiosk UX is unaffected.)
 		//
-		//   email != "" + roster miss → 403. SSO vouched for an
-		//     identity that this install doesn't know. Same outcome
-		//     local login gives an unknown email: rejected. Renders
-		//     a friendly HTML page explaining what to do (contact
-		//     the operator to be added) rather than a bare
-		//     "Forbidden".
+		//   email != "" + roster miss + configured admin email → an
+		//     admin session under that administrators entry's
+		//     username. The email must equal the entry's configured
+		//     email (resolveAdminByEmail, any letter case, never a
+		//     username match), and the entry's role must be "admin":
+		//     a "superadmin" email is never elevated over the cloud
+		//     and, with no roster entity, gets the 403 below.
+		//
+		//   email != "" + roster miss + no admin email → 403. SSO
+		//     vouched for an identity that this install doesn't know.
+		//     Same outcome local login gives an unknown email:
+		//     rejected. Renders a friendly HTML page explaining what
+		//     to do (contact the operator to be added) rather than a
+		//     bare "Forbidden".
 		//
 		//   email != "" + roster hit → mint a session with the
 		//     entity's EntityID/UserType/DisplayName, exactly as
 		//     local login would. Admin is granted ONLY when the email
-		//     is a configured email in classgo's own administrators
-		//     list (resolveAdminByEmail, never a username match) —
-		//     classgo is the authority for who is an admin. No
+		//     is also a configured email of an "admin" entry in
+		//     classgo's own administrators list (resolveAdminByEmail)
+		//     — classgo is the authority for who is an admin. No
 		//     proxy-stamped group or role header is read for this:
 		//     cloudbox's HostShare model stamps "admin" on every
 		//     sharee, so trusting it would make every shared user an
@@ -280,11 +308,12 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 			username = strings.ToLower(firstNonEmpty(adminUser, email))
 		}
 		id := auth.Identity{
-			Username:    username,
-			Role:        role,
-			UserType:    userType,
-			EntityID:    entityID,
-			DisplayName: displayName,
+			Username:     username,
+			Role:         role,
+			UserType:     userType,
+			EntityID:     entityID,
+			DisplayName:  displayName,
+			SSOPrincipal: email,
 		}
 
 		token := a.addOrCreateSession(r, w, id)

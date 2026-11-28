@@ -182,6 +182,36 @@ func SaveStudentTrackerItem(db *sql.DB, item models.TaskItem) (int64, error) {
 	return SaveTaskItem(db, item)
 }
 
+// UpdateStudentTrackerItem updates the live personal-scoped item item.ID.
+// With a non-empty ownerID only an item created by ownerID is updated. The
+// scope and owner are in the UPDATE's WHERE clause, so a center-scoped,
+// deleted or other owner's item is never written; it reports whether a row
+// was updated.
+func UpdateStudentTrackerItem(db *sql.DB, item models.TaskItem, ownerID string) (bool, error) {
+	if item.Type == "" {
+		item.Type = models.TaskTypeTask
+	}
+	q := `UPDATE task_items SET type=?, name=?, notes=?, start_date=?, end_date=?,
+	 priority=?, recurrence=?, category=?, criteria=?, group_id=?, group_order=?, active=?,
+	 updated_at=datetime('now','localtime') WHERE id=? AND scope=? AND deleted=0`
+	args := []any{
+		item.Type, item.Name, item.Notes, nullStr(item.StartDate), nullStr(item.EndDate),
+		item.Priority, item.Recurrence, nullStr(item.Category),
+		nullStr(item.Criteria), nullStr(item.GroupID), nullInt(item.GroupOrder),
+		item.Active, item.ID, models.ScopePersonal,
+	}
+	if ownerID != "" {
+		q += " AND created_by = ?"
+		args = append(args, ownerID)
+	}
+	res, err := db.Exec(q, args...)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // softDeleteWhere soft-deletes the live task item id when it also matches
 // the scope predicate pred (with its args), recording who deleted it. The
 // predicate is part of the UPDATE itself, so an item outside the scope is

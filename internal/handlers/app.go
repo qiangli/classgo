@@ -316,7 +316,9 @@ func (a *App) resolveAdmin(idOrEmail string) (username, role string) {
 // administrators entry matched by email alias or by username — never from the
 // typed form, so every way of naming one account ("John", "COMPUTER\John",
 // "JOHN", its email alias) spends one LoginLimiter budget. It is "admin:" and
-// the record's bare, lower-cased account name; an entry for the process owner
+// the record's lower-cased canonical name: on Windows the full principal
+// (DOMAIN\user), so two principals with the same account part never share
+// one; elsewhere the bare account name. An entry for the process owner
 // shares the owner's key. On Windows the returned username, the OS
 // authentication input, is the matched record's principal, so the account
 // authorized is the account authenticated; elsewhere it is the typed name.
@@ -340,6 +342,15 @@ func (a *App) resolveAdminAccount(idOrEmail string) (username, role, limiterKey 
 		if a.windowsNames() {
 			username = record
 		}
+	}
+	if a.windowsNames() {
+		// On Windows the account is the full principal, DOMAIN\user: its
+		// bare, qualified and email forms all resolved to this record, and
+		// two principals with the same account part are two accounts.
+		if strings.EqualFold(strings.TrimSpace(record), strings.TrimSpace(a.ProcessUser)) {
+			record = a.ProcessUser
+		}
+		return username, role, "admin:" + strings.ToLower(strings.TrimSpace(record))
 	}
 	if sameUser(record, a.ProcessUser) {
 		record = a.ProcessUser
@@ -679,19 +690,29 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		email := strings.ToLower(strings.TrimSpace(req.Email))
+		// Signup gives a first password, so it goes through the same
+		// account/address lockout reservation as setup and login, before
+		// anything changes the roster or issues a session. The account is
+		// the entity the name names, else the one the email names; a new
+		// person is keyed on the email (userLimiterKey's unresolved key).
+		existingID, _, _ := a.resolveLoginEntityByEmail(email)
+		existingByName := a.findEntityByName(req.FirstName, req.LastName)
+		att, locked := a.beginLogin(w, userLimiterKey(firstNonEmpty(existingByName, existingID), email), clientIP)
+		if locked {
+			return
+		}
+		defer att.End()
 		// If the email is already attached to a different entity, the
 		// caller is the wrong person trying to claim someone else's
 		// identity. Block at the door.
-		if existingID, _, _ := a.resolveLoginEntityByEmail(email); existingID != "" {
-			existingByName := a.findEntityByName(req.FirstName, req.LastName)
-			if existingByName != "" && existingByName != existingID {
-				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is already associated with a different account."})
-				return
-			}
+		if existingID != "" && existingByName != "" && existingByName != existingID {
+			att.Fail()
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is already associated with a different account."})
+			return
 		}
 		// Find existing student by name, or create a new one with the
 		// supplied email.
-		entityID := a.findEntityByName(req.FirstName, req.LastName)
+		entityID := existingByName
 		if entityID == "" {
 			entityID = a.createStudent(req.FirstName, req.LastName, email)
 			if entityID == "" {
@@ -706,6 +727,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			if existingEmail == "" {
 				a.setEntityEmail(entityID, email)
 			} else if existingEmail != email {
+				att.Fail()
 				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "An account for this name is already registered under a different email. Please contact your administrator."})
 				return
 			}
@@ -714,6 +736,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		username := strings.ToLower(entityID)
 		existingUser, _ := users.Get(a.DB, username)
 		if existingUser != nil && existingUser.PasswordHash != "" {
+			att.Fail()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account already exists. If you forgot your password, please check with your administrator."})
 			return
 		}
@@ -728,6 +751,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !created {
+			att.Fail()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account already exists. If you forgot your password, please check with your administrator."})
 			return
 		}
@@ -741,9 +765,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		a.addOrCreateSession(r, w, id)
 		a.ProvisionUser(email, name, "user")
-		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordSuccess(userLimiterKey(entityID, email), clientIP)
-		}
+		att.Succeed()
 		log.Printf("User signup: %s (%s, %s)", name, username, userType)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": PrefixPath(r, "/profile")})
 
@@ -1016,10 +1038,7 @@ func (a *App) addOrCreateSession(r *http.Request, w http.ResponseWriter, id auth
 		}
 	}
 	// No existing session — create a new one.
-	token = a.Sessions.CreateWithDisplayName(id.Username, id.Role, id.UserType, id.EntityID, id.DisplayName)
-	if id.IsSuperAdmin {
-		a.Sessions.SetSuperAdmin(token)
-	}
+	token = a.Sessions.CreateIdentity(id)
 	auth.SetSessionCookie(w, token)
 	return token
 }
@@ -1110,17 +1129,19 @@ func (a *App) HandleSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 // ClientIP returns the client address the request came from. The
-// X-Forwarded-For and X-Real-IP headers are trusted only when the direct peer
-// (RemoteAddr) is a loopback address: Outpost, the only proxy in front of
-// ClassGo, runs on the same host and overwrites X-Forwarded-For. From any
-// other peer the headers are ignored and the peer's own address is used, so a
-// caller cannot choose the address the lockouts and the audit see.
+// X-Forwarded-For and X-Real-IP headers are trusted only on a request whose
+// Outpost signature OutpostSSO has verified (outpostVerified): Outpost, the
+// only proxy in front of ClassGo, overwrites X-Forwarded-For on what it
+// signs. Every other request — LAN-direct, unsigned or badly signed, from a
+// loopback peer or not — uses the socket peer (RemoteAddr), so a caller
+// cannot choose the address the lockouts, the check-in rate limit and the
+// check-in audit see.
 func ClientIP(r *http.Request) string {
 	peer := r.RemoteAddr
 	if host, _, err := net.SplitHostPort(peer); err == nil {
 		peer = host
 	}
-	if ip := net.ParseIP(peer); ip == nil || !ip.IsLoopback() {
+	if !outpostVerified(r) {
 		return peer
 	}
 	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {

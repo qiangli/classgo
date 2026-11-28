@@ -105,7 +105,12 @@ or `superadmin`.
   roster. The SSO path matches configured emails only
   (`resolveAdminByEmail`), never usernames: an email whose local part equals
   an admin's username is not that admin. A stamped `Remote-Groups=admin`
-  grants nothing.
+  grants nothing. A signed request keeps the caller's session as it is only
+  when the active identity was minted by the SSO path for the same verified
+  email (`auth.Identity.SSOPrincipal`); an identity from a LAN login or the
+  switcher is never reused by a signed request, whatever its username, so
+  admin authority over the tunnel always comes from a configured email
+  (`TestOutpostSSO_ReuseBoundToSSOPrincipal`).
 - **Superadmin is LAN-only on every path.** An SSO request is never elevated
   to superadmin: a `superadmin` email with no roster entity is rejected (403);
   one that *is* a roster entity logs in as a plain user. `IsSuperAdmin` is set
@@ -127,7 +132,9 @@ or `superadmin`.
   deleted record does not restore it; only the superadmin `delete` and
   `/api/v1/restore` change deletion state. Never test `IsSuperAdmin`
   directly in a handler; the admin page also offers its superadmin
-  controls on the LAN only. Plain admins keep working over the
+  controls on the LAN only (its import preview shows Execute only to a LAN
+  superadmin and a note to every other admin,
+  `TestImportPreviewExecuteControl`). Plain admins keep working over the
   cloud via SSO. Adding an admin: edit `administrators` in `config.json` and
   restart (no hot-reload). Tests: `internal/handlers/admin_role_test.go`
   (resolvers), `outpost_test.go` (SSO email-admin + superadmin-cloud bar) and
@@ -142,31 +149,51 @@ or `superadmin`.
   personal template of the same owner (`RetireLibraryItem`). Center-scoped
   items are deleted only through the superadmin
   `/api/v1/tracker/items/delete` (`DeleteTrackerItem`).
+  `/api/tracker/student-items` (read and save) needs a login (401
+  otherwise): an admin acts for any student; anyone else reads and creates
+  only for a student they may act for (`canAccessStudent`; a student only
+  for themselves) or creates their own unassigned template, and updates only
+  a personal item they created. The update's scope, liveness and owner are
+  in its WHERE (`UpdateStudentTrackerItem`), so a center item is never
+  written there (`TestStudentTrackerItemsScope`).
 - **First-time setup is create-only.** The `setup` action of `/api/login`
   gives a first password through `users.SetInitialPassword` (creates the row
   or fills an empty hash, never changes an existing password). For an account
   that already has a password, setup is refused like a wrong password (401
   `Invalid credentials`, a counted failure, the tally not cleared); that
-  account signs in with `login`. Signup uses the same write.
-- **Login lockout.** `/api/login`, `/admin/api/login` and the user and admin
+  account signs in with `login`. Signup uses the same write, and takes the
+  same lockout reservation as setup and login before it changes the roster
+  or issues a session (keyed on the entity its name or email names, else the
+  email; refusals count, a success is recorded on the reservation,
+  `TestSignupGoesThroughLockout`).
+- **Login lockout.** `/api/login` (login, setup and signup), `/admin/api/login` and the user and admin
   adds of `/api/account/add` share `LoginLimiter` (five failures per account
   and client address lock it for 15 minutes). Keys are per account, never
   per typed form: a user is `user:<entity id>` (`userLimiterKey`), whether
   named by email at `/api/login` (login and setup) or by id at the add, and
   an email or id that resolves to no single account gets its own
-  `unresolved:<value>` key; an admin is `admin:<bare account name>` of the
-  matched process owner or `administrators` record (`resolveAdminAccount`),
-  so every form that names the account (any case, the email alias, and on
-  Windows the configured `DOMAIN\name` and the bare `name`) shares one
-  budget at the admin login and the admin add. Checking the lock and
+  `unresolved:<value>` key; an admin is `admin:<account>` of the matched
+  process owner or `administrators` record (`resolveAdminAccount`), where
+  the account is the bare account name on macOS and Linux and the full
+  principal `domain\name` on Windows, so every form that names the account
+  (any case, the email alias, and on Windows the configured `DOMAIN\name`
+  and the bare `name`) shares one budget at the admin login and the admin
+  add, and two Windows principals with the same account part never share
+  one (`TestAdminLockoutKeyWindowsPrincipal`). Checking the lock and
   recording the outcome are one step: `LoginLimiter.Begin` (via
   `App.beginLogin`) serializes attempts per account and address at every
   entry point, so concurrent requests cannot all pass the check before a
-  failure is recorded (`TestLoginLockoutHoldsUnderConcurrency`). The client
-  address is `ClientIP(r)`: the direct peer
-  (`RemoteAddr`), except that `X-Forwarded-For`/`X-Real-IP` are trusted when
-  the peer is loopback (Outpost runs on the same host and overwrites
-  `X-Forwarded-For`).
+  failure is recorded (`TestLoginLockoutHoldsUnderConcurrency`). `Begin`
+  also reserves a unit of the per-address bound (50 failures): recorded
+  failures plus attempts in flight on one address never exceed it, and an
+  attempt beyond it waits (`TestLoginAddressBoundHoldsUnderConcurrency`).
+  The client address is `ClientIP(r)`: the socket peer (`RemoteAddr`),
+  except on a request whose Outpost signature `OutpostSSO` verified (marked
+  on the request context), where `X-Forwarded-For`/`X-Real-IP` name the
+  client (Outpost overwrites `X-Forwarded-For` on what it signs). An
+  unsigned request from a loopback peer counts by the peer. The check-in
+  rate limit and audit use the same address
+  (`TestClientIP_TrustsForwardedOnlyOnSignedRequest`).
 - **`/api/users/search`** (people search with contact fields) is behind
   `RequireAdminAPI`; the student and teacher searches stay public.
 
@@ -264,7 +291,8 @@ path list in outpost's config:
   valid `http(s)` origin whose scheme, host and effective port equal the
   request's (scheme from TLS, or `X-Forwarded-Proto` from a loopback peer);
   an empty, malformed, `null` or repeated `Origin` gets 403. Brackets are
-  accepted only around an IPv6 literal, in the `Origin` and the `Host` alike
+  accepted only around a valid unzoned IPv6 literal (IPv4-mapped ones
+  included; `netip.ParseAddr` + `Is6`), in the `Origin` and the `Host` alike
   (`hostPort`, `TestHostPortBrackets`).
 
 The check is **fail-safe**: a LAN attacker forging `X-Forwarded-Prefix` only

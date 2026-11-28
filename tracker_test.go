@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -1514,4 +1515,95 @@ func jsonNum(f float64) string {
 				"0"), ".")).String(),
 			"e+", "e", 1),
 		"0"), ".")
+}
+
+// TestStudentTrackerItemsScope: /api/tracker/student-items needs a login for
+// read and write; a non-admin acts only for a student they may act for; and
+// an update reaches only a live personal item, of its owner unless the
+// caller is an admin — the scope and owner are in the UPDATE itself.
+func TestStudentTrackerItemsScope(t *testing.T) {
+	app, cleanup := setupTrackerTest(t)
+	defer cleanup()
+	name := func(id int64) string {
+		var n string
+		app.DB.QueryRow("SELECT name FROM task_items WHERE id = ?", id).Scan(&n)
+		return n
+	}
+	count := func() int {
+		var n int
+		app.DB.QueryRow("SELECT COUNT(*) FROM task_items").Scan(&n)
+		return n
+	}
+	anon := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		return doReq(app.HandleStudentTrackerItems, req)
+	}
+
+	own, err := database.SaveStudentTrackerItem(app.DB, models.TaskItem{StudentID: "S001", Name: "Teacher item", Priority: "medium", Recurrence: "none", CreatedBy: "T001", OwnerType: "teacher", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	center, err := database.SaveTrackerItem(app.DB, models.TaskItem{Name: "Center item", Priority: "medium", Recurrence: "none", CreatedBy: "T001", OwnerType: "teacher", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, err := database.SaveStudentTrackerItem(app.DB, models.TaskItem{StudentID: "S001", Name: "Deleted item", Priority: "medium", Recurrence: "none", CreatedBy: "T001", OwnerType: "teacher", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.DB.Exec("UPDATE task_items SET deleted = 1 WHERE id = ?", gone)
+	before := count()
+
+	// No session: 401 for read, create and update; nothing written.
+	for _, tc := range []struct{ method, path, body string }{
+		{"GET", "/api/tracker/student-items?student_id=S001", ""},
+		{"POST", "/api/tracker/student-items", `{"student_id":"S001","name":"Anon"}`},
+		{"POST", "/api/tracker/student-items", `{"id":` + strconv.FormatInt(own, 10) + `,"student_id":"S001","name":"Anon edit"}`},
+	} {
+		if w := anon(tc.method, tc.path, tc.body); w.Code != http.StatusUnauthorized {
+			t.Errorf("anonymous %s %s: status %d, want 401", tc.method, tc.body, w.Code)
+		}
+	}
+	if count() != before || name(own) != "Teacher item" {
+		t.Errorf("anonymous requests wrote: %d rows (want %d), name %q", count(), before, name(own))
+	}
+
+	// A new item only for a student the caller may act for.
+	for _, tc := range []struct{ userType, entity, student string }{
+		{"parent", "P001", "S003"},  // not their child
+		{"teacher", "T001", "S004"}, // not in their classes
+	} {
+		req := reqWithSession("POST", "/api/tracker/student-items", `{"student_id":"`+tc.student+`","name":"Not mine"}`, app, "user", tc.userType, tc.entity)
+		if w := doReq(app.HandleStudentTrackerItems, req); w.Code != http.StatusForbidden {
+			t.Errorf("%s %s creating for %s: status %d, want 403", tc.userType, tc.entity, tc.student, w.Code)
+		}
+	}
+	if count() != before {
+		t.Errorf("refused creates wrote %d rows", count()-before)
+	}
+
+	// Updates reach only a live personal item; a non-admin only its own.
+	edit := func(id int64, role, userType, entity string) int {
+		body := `{"id":` + strconv.FormatInt(id, 10) + `,"student_id":"S001","name":"Edited"}`
+		return doReq(app.HandleStudentTrackerItems, reqWithSession("POST", "/api/tracker/student-items", body, app, role, userType, entity)).Code
+	}
+	if c := edit(center, "user", "teacher", "T001"); c != http.StatusForbidden || name(center) != "Center item" {
+		t.Errorf("teacher editing a center item it created: status %d name %q, want 403 and unchanged", c, name(center))
+	}
+	if c := edit(center, "admin", "", ""); c != http.StatusNotFound || name(center) != "Center item" {
+		t.Errorf("admin editing a center item here: status %d name %q, want 404 and unchanged", c, name(center))
+	}
+	if c := edit(gone, "user", "teacher", "T001"); c != http.StatusForbidden || name(gone) != "Deleted item" {
+		t.Errorf("editing a deleted item: status %d name %q, want 403 and unchanged", c, name(gone))
+	}
+	if c := edit(own, "user", "parent", "P001"); c != http.StatusForbidden || name(own) != "Teacher item" {
+		t.Errorf("parent editing the teacher's item: status %d name %q, want 403 and unchanged", c, name(own))
+	}
+	if c := edit(own, "user", "teacher", "T001"); c != http.StatusOK || name(own) != "Edited" {
+		t.Errorf("owner editing its item: status %d name %q, want 200 and Edited", c, name(own))
+	}
+	if c := edit(own, "admin", "", ""); c != http.StatusOK {
+		t.Errorf("admin editing a personal item: status %d, want 200", c)
+	}
 }
