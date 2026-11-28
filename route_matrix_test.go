@@ -46,16 +46,16 @@ func (m *recordingRouteMux) record(pattern string) {
 
 func TestRouteMatrix(t *testing.T) {
 	type response struct {
-		Status       int
-		Location     *string
-		CacheControl *string
-		ContentType  *string
+		Status       int     `json:"status"`
+		Location     *string `json:"location"`
+		CacheControl *string `json:"cacheControl"`
+		ContentType  *string `json:"contentType"`
 	}
 	var golden []struct {
-		Route     string
-		App       string
-		LAN       response
-		Forwarded response
+		Route     string   `json:"route"`
+		App       string   `json:"app"`
+		LAN       response `json:"lan"`
+		Forwarded response `json:"forwarded"`
 	}
 	data, err := os.ReadFile("e2e/golden/route-matrix.json")
 	if err != nil {
