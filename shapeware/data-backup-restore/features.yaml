@@ -49,10 +49,11 @@
     - backup-restore roundtrip checks/hostile/target-attach.sql => ERROR 1 error: fixture target part: statement 1 is not an INSERT (ATTACH)
     - backup-restore roundtrip checks/hostile/load-extension.sql => ERROR 1 error: fixture source part: SQL logic error: not authorized
 - id: restore-keeps-empty-text
-  status: tbd
+  status: verified
   critical: false
   effort: 3
   resolves: KI-1
   intent: Restoring a backup into an empty database brings back every exported row, also a row whose TEXT NOT NULL column holds the empty default '' (a student with no profile status, a user with no email, an attendance row with no student id).
   acceptance:
     - backup-restore roundtrip examples/empty-not-null.sql => backup: entries=20 rows=6 / restore: tables=3 error=none...table attendance source=2 target=0 after=2 filled / table students source=2 target=0 after=2 filled / table users source=2 target=0 after=2 filled / result: complete
+    - backup-restore gotest ./internal/backup TestBackupWipeRestore_EmptyNotNullColumnsRoundTrip => PASS TestBackupWipeRestore_EmptyNotNullColumnsRoundTrip

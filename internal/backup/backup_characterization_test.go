@@ -271,12 +271,14 @@ func TestBackupWipeRestore_CompareRowCountsAndContents(t *testing.T) {
 	}
 }
 
-// TestBackupWipeRestore_EmptyNotNullColumnsPinnedBehavior pins the current
-// behavior of backup.Restore when a row has an empty string ("") in a column
-// declared TEXT NOT NULL DEFAULT ”: export writes "", Restore converts "" to
-// nil (SQL NULL), and INSERT OR IGNORE silently skips those rows while keeping
-// rows whose NOT NULL columns are all non-empty.
-func TestBackupWipeRestore_EmptyNotNullColumnsPinnedBehavior(t *testing.T) {
+// TestBackupWipeRestore_EmptyNotNullColumnsRoundTrip checks that a row with
+// the empty string ("") in a TEXT NOT NULL column (DEFAULT empty) comes
+// back on restore. Export writes NULL and "" alike as an empty field; Restore
+// maps an empty field back to NULL only for a nullable column, so such a row
+// is no longer skipped by INSERT OR IGNORE (KI-1, todo 5aececfa7bf5). The
+// attendance row with an empty student_id is the shape of rows written
+// before that column was added.
+func TestBackupWipeRestore_EmptyNotNullColumnsRoundTrip(t *testing.T) {
 	tmpDir := t.TempDir()
 	db, err := database.OpenDB(filepath.Join(tmpDir, "quirk.db"))
 	if err != nil {
@@ -301,6 +303,14 @@ func TestBackupWipeRestore_EmptyNotNullColumnsPinnedBehavior(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed users: %v", err)
 	}
+	// Attendance row 2 has an empty student_id, as on older installs.
+	_, err = db.Exec(`INSERT INTO attendance (id, student_id, student_name, device_type, check_in_time) VALUES
+		(1, 'S001', 'Student NonEmpty', 'kiosk', '2026-02-11 09:00:00'),
+		(2, '', 'Student DefaultEmpty', 'kiosk', '2026-02-11 09:05:00')`)
+	if err != nil {
+		t.Fatalf("seed attendance: %v", err)
+	}
+	before := snapshotDatabase(t, db)
 
 	backupDir := filepath.Join(tmpDir, "backups")
 	dbs := map[string]*sql.DB{"classgo": db}
@@ -310,22 +320,22 @@ func TestBackupWipeRestore_EmptyNotNullColumnsPinnedBehavior(t *testing.T) {
 
 	_, _ = db.Exec(`DELETE FROM students`)
 	_, _ = db.Exec(`DELETE FROM users`)
+	_, _ = db.Exec(`DELETE FROM attendance`)
 
 	if _, restored, err := backup.Restore(backupDir, dbs); err != nil {
 		t.Fatalf("backup.Restore: %v", err)
-	} else if restored != 2 {
-		// Restore increments restored table counter based on attempted CSV rows.
-		t.Errorf("restored table count = %d, want 2", restored)
+	} else if restored != 3 {
+		t.Errorf("restored table count = %d, want 3", restored)
 	}
 
-	var studentCount, userCount int
-	_ = db.QueryRow(`SELECT COUNT(*) FROM students`).Scan(&studentCount)
-	_ = db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&userCount)
-	if studentCount != 1 {
-		t.Errorf("pinned students count after restore = %d, want 1 (S002 with empty profile_status skipped by INSERT OR IGNORE)", studentCount)
-	}
-	if userCount != 1 {
-		t.Errorf("pinned users count after restore = %d, want 1 (u2 with empty email skipped by INSERT OR IGNORE)", userCount)
+	after := snapshotDatabase(t, db)
+	for _, tbl := range []string{"students", "users", "attendance"} {
+		if len(after[tbl].Rows) != 2 {
+			t.Errorf("%s count after restore = %d, want 2 (rows with '' in a TEXT NOT NULL column must come back)", tbl, len(after[tbl].Rows))
+		}
+		if !reflect.DeepEqual(after[tbl], before[tbl]) {
+			t.Errorf("table %s content mismatch after restore:\ngot:  %+v\nwant: %+v", tbl, after[tbl], before[tbl])
+		}
 	}
 }
 

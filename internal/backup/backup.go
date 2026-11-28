@@ -242,11 +242,16 @@ func Restore(backupDir string, databases map[string]*sql.DB) (string, int, error
 			continue // column mismatch — schema changed, skip silently
 		}
 
+		// A backup writes NULL and '' alike as an empty field. Map an empty
+		// field back to NULL only for a nullable column; a NOT NULL column
+		// (e.g. TEXT NOT NULL DEFAULT '') keeps '', or INSERT OR IGNORE
+		// would silently skip the whole row.
+		notNull := notNullColumns(db, tableName)
 		rowCount := 0
 		for _, record := range records[1:] {
 			args := make([]any, len(record))
 			for i, v := range record {
-				if v == "" {
+				if v == "" && (i >= len(cols) || !notNull[strings.ToLower(cols[i])]) {
 					args[i] = nil
 				} else {
 					args[i] = v
@@ -264,6 +269,7 @@ func Restore(backupDir string, databases map[string]*sql.DB) (string, int, error
 			continue
 		}
 
+		_ = db.QueryRow("SELECT COUNT(*) FROM " + quoteName(tableName)).Scan(&rowCount) // the table was empty: count rows that arrived, not rows tried
 		if rowCount > 0 {
 			log.Printf("Backup: restored %d rows into %s.%s", rowCount, dbName, tableName)
 			restored++
@@ -271,6 +277,26 @@ func Restore(backupDir string, databases map[string]*sql.DB) (string, int, error
 	}
 
 	return latest, restored, restoreErr
+}
+
+// notNullColumns returns the lower-cased names of the table's NOT NULL
+// columns, read from the target schema (PRAGMA table_info). On error it
+// returns an empty set, so every empty field maps to NULL as before.
+func notNullColumns(db *sql.DB, tableName string) map[string]bool {
+	out := map[string]bool{}
+	rows, err := db.Query("SELECT name, \"notnull\" FROM pragma_table_info(?)", tableName)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		var notNull int
+		if err := rows.Scan(&name, &notNull); err == nil && notNull != 0 {
+			out[strings.ToLower(name)] = true
+		}
+	}
+	return out
 }
 
 // findLatestBackup returns the path to the most recent backup-*.zip file.
