@@ -3,10 +3,9 @@ id: 6631ebcc28f5
 kind: test
 title: S4 Prove owner-controlled AOC shaping locally
 seq: 5
-status: assigned
+status: todo
 priority: p1
 created: 2026-11-26T20:47:00.908273Z
-weave: 10
 assignee: agy-opus5.5
 sprint: 733
 sprint_id: 3c30ec91-67f6-5b4d-822d-32181b401eba
@@ -25,3 +24,5 @@ Manager's scope (2026-11-27). Starts after S3 (shapeware/reports-weekly-summary)
 5. Commit the harness under shapeware/reports-weekly-summary/checks/aoc/ and a short evidence summary under shapeware/reports-weekly-summary/evidence/aoc/. Run the scenario twice cleanly and report both results. If the Bashy group-shaping path cannot do a step, stop and report it; do not patch Bashy in this story.
 
 Venue detail (manager, 2026-11-27): the gate host's Linux environment is reached with 'bashy linux --host <gate-host> run -- <command>' (the gate host's WSL Linux environment). Hold the gate-lane claim for the whole time you use it and release it after; post on the board if another holder needs it. The S3 spec is being reworked in parallel (fixture shape and the starter wish 'show the date range above the totals'); the module and preview code are final at aaa8876. Before the final two runs, merge the latest sprint-733 tip into your work so the harness uses the reworked shapeware folder.
+
+Continuation (manager, 2026-11-27). The first worker (agy-opus5.5) stopped on a provider quota after writing the harness; do not restart it. First: 'git fetch <source checkout> refs/salvage/abandoned-10:refs/s4-prev && git cherry-pick refs/s4-prev', then 'git rm -r --cached shapeware/reports-weekly-summary/checks/aoc/__pycache__' and add __pycache__/ to .gitignore. Read checks/aoc/README.md: the scenario is written and dev runs reached undo on the claimed gate lane. Then re-claim the lane, finish, run the scenario twice cleanly, write evidence/aoc/README.md (scrubbed: no hostnames, paths or tokens) with both results and browser captures, and sprint submit. Your Agent trailer is your own binding; keep the previous worker's commit message as authored.
