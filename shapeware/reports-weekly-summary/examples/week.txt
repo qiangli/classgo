@@ -1,13 +1,13 @@
-2026-11-16 to 2026-11-22
+undefined
 7.5
 Total Hours
-3
-Days Attended
 4
+Days Attended
+2
 Tasks Done
-6
+2
 Tasks Total
-66.7
+100
 Completion %
 1
 Late

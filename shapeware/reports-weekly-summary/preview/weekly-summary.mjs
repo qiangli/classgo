@@ -24,7 +24,7 @@ const SCHEMA = 'classgo-weekly-summary-preview-v1';
 const MODULE_REL = 'static/js/reports-weekly-summary.js';
 const TEMPLATE_REL = 'templates/reports.html';
 const MODULE_URL = '/reports-weekly-summary.js';
-const LOOPBACK = ['127', '0', '0', '1'].join('.');
+const LOOPBACK = '127.0.0.1';
 const FIXTURE_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const IDLE_MS = 30 * 60 * 1000;
 

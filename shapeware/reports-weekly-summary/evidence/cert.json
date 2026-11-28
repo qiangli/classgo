@@ -1,13 +1,13 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "1117e072c88c66f495b1d2be9906028bef758bf6e186ca4eb7dbcead1eedaaa3",
+  "contract_sha256": "9a789de21944c6a19ba656c4981846f2004a13060e7c26da043977e981ed5879",
   "candidate": {
     "name": "weekly-summary",
-    "digest": "sha256:518869e529a4c7801064567698adceabddd009499a3dc3c91029a4df990896c8"
+    "digest": "sha256:4186ff1af581d0be6c7c6534ef273f777a9f82d35909b5280b2fff229eb310a7"
   },
   "reference": {
     "name": "weekly-summary",
-    "digest": "sha256:518869e529a4c7801064567698adceabddd009499a3dc3c91029a4df990896c8"
+    "digest": "sha256:4186ff1af581d0be6c7c6534ef273f777a9f82d35909b5280b2fff229eb310a7"
   },
   "environment": {
     "os": "darwin",
@@ -53,7 +53,8 @@
         "W-31": "PASS",
         "W-32": "PASS",
         "W-33": "PASS",
-        "W-34": "PASS"
+        "W-34": "PASS",
+        "W-35": "PASS"
       },
       {
         "W-01": "PASS",
@@ -89,7 +90,8 @@
         "W-31": "PASS",
         "W-32": "PASS",
         "W-33": "PASS",
-        "W-34": "PASS"
+        "W-34": "PASS",
+        "W-35": "PASS"
       },
       {
         "W-01": "PASS",
@@ -125,7 +127,8 @@
         "W-31": "PASS",
         "W-32": "PASS",
         "W-33": "PASS",
-        "W-34": "PASS"
+        "W-34": "PASS",
+        "W-35": "PASS"
       }
     ]
   },
@@ -371,8 +374,15 @@
       "status": "PASS",
       "detail": "ok",
       "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "W-35",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T00:11:48Z",
-  "seal": "7af3349418d437e070c061b516c1b3e6a293e667cd7d9262eb2033b8d711fd26"
+  "timestamp": "2026-11-28T00:32:11Z",
+  "seal": "34a34df6816769c9a7f7fa12bc384698b38cf726bf251ffbd0b132ffc80c6b84"
 }

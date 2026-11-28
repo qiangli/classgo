@@ -7,18 +7,18 @@ The contract covers presentation only: how a report object becomes the view. Bui
 ## How assertions are judged
 
 - Commands run from this folder, so `examples/` paths are relative to it. `weekly-summary` is the launcher the lifecycle's `build` step writes.
-- **State model: ordered assertions against one preview server and one state directory.** A run starts with a fresh HOME and no server. W-12 starts the server, W-29 stops it, W-32 starts it again and W-34 stops it. Assertions W-01 to W-09 need no server.
+- **State model: ordered assertions against one preview server and one state directory.** A run starts with a fresh HOME and no server. W-12 starts the server, W-29 stops it, W-32 starts it again and W-34 stops it. Assertions W-01 to W-09 and W-35 need no server.
 - `{PORT}` binds on first match and applies in later steps. The judge rewrites loopback addresses to `localhost` before comparing. In plain text, `...` matches any text.
 - `--json` outputs are compared structurally. An object without `"...": "..."` is **closed**: exactly the keys shown.
 - Plain text is compared exactly where a console block gives it. Standard output and standard error are judged together.
 
 ## The view
 
-The input is one report object: the JSON object ClassGo returns for this report type. Its keys:
+The input is one report object: the JSON object ClassGo's Go builder returns for this report type (`StudentWeeklyReport` in `internal/reports`). The builder always sends all ten keys, and its `date_range` has the keys `From` and `To`, capitalised:
 
 | Key | Value | Shown |
 |---|---|---|
-| `date_range` | object with `from` and `to`, each a `YYYY-MM-DD` string | the date line |
+| `date_range` | object with `From` and `To`, each a `YYYY-MM-DD` string | the date line |
 | `total_hours` | number | card "Total Hours" |
 | `days_attended` | number | card "Days Attended" |
 | `tasks_completed` | number | card "Tasks Done" |
@@ -28,14 +28,30 @@ The input is one report object: the JSON object ClassGo returns for this report 
 | `streak` | number | card "Streak" |
 | `student_id`, `student_name` | string | never shown |
 
+`examples/week.json` is such a payload: it is the builder's own golden output on synthetic data. `examples/single-day.json` has the same shape. The other fixtures are not builder payloads; each pins what the view does with an object the builder does not send today (see "Fixtures").
+
 Rules:
 
-1. **The date line comes first.** It is `from` alone when `from` equals `to` (W-03), otherwise `from`, the word `to`, then `to` (W-01). Without `date_range` there is no date line (W-05).
-2. **The cards are the seven rows of the table, in that order, and nothing else.** Each card shows its value, then its label. This table is the whole set: a key that is not in it is never shown, whatever its name or value (W-01 carries `student_id` and `student_name`).
-3. **A card is shown when its key is present and its value is not `null`.** Zero is a value and is shown. Boundary pair, both in `examples/sparse.json` (W-04): `late_count` is `null` and `tasks_total` is absent, so neither card appears, while the cards whose value is `0` do appear.
-4. **Numbers.** A whole number prints as it is (`3`, `100`, `0`). Any other number prints with exactly one decimal, rounded: `7.5` is `7.5`, `66.66666666666667` is `66.7` (W-01), `2.04` is `2.0` (W-03).
-5. **Nothing to show.** With no date line and no card, the view is the single line `No data for selected period` (W-05).
-6. **Markup and styling are implementation freedoms.** What is judged is the visible text, defined under "Commands". The reference keeps the markup of the page as it was before the lift; the lifecycle's `parity` step checks that, and it is not part of this contract.
+1. **The date line comes first, and for every builder payload it is the single word `undefined`** (W-01, W-03). The view reads the keys `from` and `to` of `date_range`; the builder sends `From` and `To`, so the view finds neither date. This is the behaviour of the running app, pinned here as it is, and it is known issue KI-3 in `SKILL.md`. The line appears whenever `date_range` is present; without `date_range` there is no date line (W-05).
+2. **With lowercase keys the date line shows the dates.** When `date_range` carries `from` and `to` and they differ, the line is `from`, the word `to`, then `to` (W-35). The builder does not send these keys; the rule records what the view was written to show, so that a fix of KI-3 has a target.
+3. **The cards are the seven rows of the table, in that order, and nothing else.** Each card shows its value, then its label. This table is the whole set: a key that is not in it is never shown, whatever its name or value (W-01 carries `student_id` and `student_name`).
+4. **A card is shown when its key is present and its value is not `null`.** Zero is a value and is shown. Boundary pair, both in `examples/sparse.json` (W-04): `late_count` is `null` and `tasks_total` is absent, so neither card appears, while the cards whose value is `0` do appear.
+5. **Numbers.** A whole number prints as it is (`4`, `100`, `0`). Any other number prints with exactly one decimal, rounded: `7.5` is `7.5` (W-01), `66.66666666666667` is `66.7` and `2.04` is `2.0` (W-03).
+6. **Nothing to show.** With no date line and no card, the view is the single line `No data for selected period` (W-05).
+7. **Markup and styling are implementation freedoms.** What is judged is the visible text, defined under "Commands". The reference keeps the markup of the page as it was before the lift; the lifecycle's `parity` step checks that, and it is not part of this contract.
+
+## Fixtures
+
+All fixtures are synthetic.
+
+| File | Builder payload | What it pins |
+|---|---|---|
+| `examples/week.json` | yes: the builder's golden output | the worked example (W-01, W-02) |
+| `examples/single-day.json` | yes, in shape | one-decimal rounding; the date line is the same when `From` equals `To` (W-03) |
+| `examples/sparse.json` | no: the builder never sends `null` or leaves a key out | rule 4 (W-04) |
+| `examples/no-data.json` | no: the builder always sends `date_range` and the seven numbers | rule 6 (W-05) |
+| `examples/lowercase-range.json` | no: the builder sends `From` and `To` | rule 2 (W-35) |
+| `examples/not-an-object.json` | no | the input rule (W-07) |
 
 ## The module
 
@@ -45,7 +61,7 @@ Rules:
 
 ## Commands
 
-- **`weekly-summary render FILE`** runs the module on the report object in `FILE` and prints the view's **visible text**: tags removed, each run of text between tags trimmed with inner whitespace collapsed to one space, empty runs dropped, one run per line, in document order (W-01, W-03 to W-05).
+- **`weekly-summary render FILE`** runs the module on the report object in `FILE` and prints the view's **visible text**: tags removed, each run of text between tags trimmed with inner whitespace collapsed to one space, empty runs dropped, one run per line, in document order (W-01, W-03 to W-05, W-35).
 - **`--expect FILE`** on `render` compares that text with the text file `FILE` instead of printing it. It prints `match` and exits 0, or prints `mismatch` followed by both texts and exits 1 (W-02, W-06). `examples/week.txt` is the expected text of `examples/week.json`: together they are the worked example.
 - **`weekly-summary serve`** starts this user's preview server in the background when none is running, and prints its address, `http://127.0.0.1:PORT/`. The port is chosen by the system; there is no fixed port. Run again, it prints the same address (W-12, W-13). After a stop it starts again (W-32).
 - **`weekly-summary status --json`** reports whether the server runs (W-10, W-14, W-31).
@@ -79,25 +95,27 @@ Rules:
 
 - The preview page in a real browser. `view` runs the served module on the served fixture outside a browser; the feature `page-in-browser` is `tbd`.
 - Values of other types than the table gives (a string where a number is expected, a date in another form). ClassGo does not produce them for this report.
+- Lowercase `from` and `to` that are equal. The view then shows the one date; no assertion pins it, because no builder payload reaches that branch.
+- Script safety of the values. The view puts values into the page's markup as they are. That is safe only because the builder sends nothing but dates and numbers for the keys that are shown; a builder that sent free text there would need the view to escape it.
 
 ## Assertions from real runs
 
 Captured on 2026-11-27 from the reference: the launcher built by this folder's lifecycle, with the module of the certified commit, on the venue recorded in `SKILL.md`.
 
 ### W-01
-The worked example: the date line with both dates, then the seven cards in order; the student's id and name are not shown.
+The worked example, a builder payload: the date line is `undefined` (rule 1, KI-3), then the seven cards in order; the student's id and name are not shown.
 ```console
 $ weekly-summary render examples/week.json
-2026-11-16 to 2026-11-22
+undefined
 7.5
 Total Hours
-3
-Days Attended
 4
+Days Attended
+2
 Tasks Done
-6
+2
 Tasks Total
-66.7
+100
 Completion %
 1
 Late
@@ -115,19 +133,19 @@ match
 exit: 0
 
 ### W-03
-One day: the date line is the single date; `2.04` prints as `2.0` and `100` as `100`.
+A builder-shaped payload whose `From` equals `To`: the date line is still `undefined`; `2.04` prints as `2.0` and `66.66666666666667` as `66.7`.
 ```console
 $ weekly-summary render examples/single-day.json
-2026-11-18
+undefined
 2.0
 Total Hours
 1
 Days Attended
 2
 Tasks Done
-2
+3
 Tasks Total
-100
+66.7
 Completion %
 0
 Late
@@ -140,7 +158,7 @@ exit: 0
 A `null` value and an absent key give no card; a zero gives a card.
 ```console
 $ weekly-summary render examples/sparse.json
-2026-11-23 to 2026-11-29
+undefined
 0
 Total Hours
 0
@@ -318,16 +336,16 @@ exit: 0
 The served view of the default fixture is the worked example.
 ```console
 $ weekly-summary view
-2026-11-16 to 2026-11-22
+undefined
 7.5
 Total Hours
-3
-Days Attended
 4
+Days Attended
+2
 Tasks Done
-6
+2
 Tasks Total
-66.7
+100
 Completion %
 1
 Late
@@ -340,7 +358,7 @@ exit: 0
 The served view of another fixture.
 ```console
 $ weekly-summary view --fixture sparse
-2026-11-23 to 2026-11-29
+undefined
 0
 Total Hours
 0
@@ -406,16 +424,16 @@ exit: 0
 The restarted preview serves the same fixtures.
 ```console
 $ weekly-summary view --fixture single-day
-2026-11-18
+undefined
 2.0
 Total Hours
 1
 Days Attended
 2
 Tasks Done
-2
+3
 Tasks Total
-100
+66.7
 Completion %
 0
 Late
@@ -429,5 +447,27 @@ Stop the preview at the end of the run.
 ```console
 $ weekly-summary stop
 stopped
+```
+exit: 0
+
+### W-35
+Lowercase `from` and `to`, which the builder does not send: the date line shows both dates. Needs no server.
+```console
+$ weekly-summary render examples/lowercase-range.json
+2026-11-16 to 2026-11-22
+6
+Total Hours
+3
+Days Attended
+1
+Tasks Done
+4
+Tasks Total
+25
+Completion %
+0
+Late
+3
+Streak
 ```
 exit: 0

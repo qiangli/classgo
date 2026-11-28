@@ -16,7 +16,7 @@ Read `SKILL.md` first if you are an agent. This page is the quickstart.
 ## Local quickstart
 
 You need a checkout of this repository, bashy,
-Git and Node.js. You do not need Go, a ClassGo database, a sign-in, a browser,
+Git, Node.js and jq (the acceptance checks read `--json` output with it). You do not need Go, a ClassGo database, a sign-in, a browser,
 AWS or any private deployment: everything below runs on your machine, on
 loopback, with synthetic data.
 
@@ -39,7 +39,7 @@ To run the behaviour contract itself with the judge:
 bashy dag -f dag.md check    # static lint of the spec
 bashy dag -f dag.md cert     # 3 clean reference runs, fresh HOME each
 bashy dag -f dag.md mutate   # every seeded mutant must be killed (minutes)
-bashy dag -f dag.md parity   # markup identical to the page before the lift
+bashy dag -f dag.md parity   # same markup as before the lift, for every payload the Go builder emits
 ```
 
 The judge is conform, which bashy ships as `bashy conform`. To use a
@@ -60,18 +60,23 @@ After `build`, the launcher is `.shapeware/bin/weekly-summary`
 
 ## Worked example
 
-`examples/week.json` is a synthetic week for a synthetic student:
+`examples/week.json` is a synthetic week for a synthetic student. It is the
+payload ClassGo's Go builder really emits: a copy of the builder's golden
+output, `internal/reports/testdata/student-weekly-summary.golden.json`.
 
 ```json
 {
-  "date_range": {"from": "2026-11-16", "to": "2026-11-22"},
+  "date_range": {
+    "From": "2026-02-09",
+    "To": "2026-02-15"
+  },
   "student_id": "S001",
-  "student_name": "Alice Example",
-  "days_attended": 3,
+  "student_name": "Student One",
+  "days_attended": 4,
   "total_hours": 7.5,
-  "tasks_completed": 4,
-  "tasks_total": 6,
-  "completion_pct": 66.66666666666667,
+  "tasks_completed": 2,
+  "tasks_total": 2,
+  "completion_pct": 100,
   "late_count": 1,
   "streak": 2
 }
@@ -80,16 +85,16 @@ After `build`, the launcher is `.shapeware/bin/weekly-summary`
 Its view, as text, is `examples/week.txt`:
 
 ```text
-2026-11-16 to 2026-11-22
+undefined
 7.5
 Total Hours
-3
-Days Attended
 4
+Days Attended
+2
 Tasks Done
-6
+2
 Tasks Total
-66.7
+100
 Completion %
 1
 Late
@@ -97,25 +102,32 @@ Late
 Streak
 ```
 
-Reading it against the rules in `CONTRACT.md`: the date line comes first, with
-both dates because they differ; then the seven cards in their fixed order,
-value above label; `66.666...` prints with one decimal while whole numbers
-print as they are; the student's id and name are in the data and are not
-shown. `weekly-summary render examples/week.json --expect examples/week.txt`
+Reading it against the rules in `CONTRACT.md`: the date line comes first, and
+it reads `undefined`. That is what ClassGo shows today, not a fault of the
+example: the builder sends the dates under `From` and `To`, the view reads
+`from` and `to` (known issue KI-3 in `SKILL.md`). The spec pins the running
+app as it is; making the dates appear is the starter wish below. Then come
+the seven cards in their fixed order, value above label; `7.5` prints with
+one decimal while whole numbers print as they are; the student's id and name
+are in the data and are not shown. `weekly-summary render examples/week.json --expect examples/week.txt`
 prints `match`.
 
-The other fixtures each show one rule: `single-day.json` (one date, `2.04`
-prints as `2.0`), `sparse.json` (a `null` value and an absent key give no
-card, a zero does), `no-data.json` (nothing to show) and `not-an-object.json`
+The other fixtures each show one rule. `single-day.json` is builder-shaped
+too (`2.04` prints as `2.0`, `66.666...` as `66.7`). The rest are objects the
+builder does not send, kept to pin what the view does with them:
+`sparse.json` (a `null` value and an absent key give no card, a zero does),
+`no-data.json` (nothing to show), `lowercase-range.json` (with lowercase
+`from` and `to` the date line shows both dates) and `not-an-object.json`
 (refused).
 
 ## A starter wish
 
 A wish is a change to the view, said in the user's words. A generic first one:
 
-> Show the date range as a heading above the totals.
+> show the date range above the totals
 
-`shaped.json` carries this and two more as examples. To carry one out, an
+Today that line reads `undefined` (KI-3), so this wish has a visible result.
+`shaped.json` carries it first, and two more as examples. To carry one out, an
 agent follows **Build** in `SKILL.md`:
 
 1. make a fresh work copy of the repository under `.shapeware/work/`;
@@ -129,12 +141,18 @@ static file, or this folder's contract, checks, fixtures or effect cap. If a
 wish changes what the contract's text shows, the grader's FAIL lines say so:
 that is then a spec change, which is offered to the owner separately.
 
+The starter wish is such a case, and it is meant to be. The contract pins the
+date line as `undefined`, so a copy that shows the dates gets FAIL on the
+three acceptance lines that expect that word (measured: see
+`evidence/README.md`). Carrying the wish out therefore comes with a spec
+change for the owner: new expected text for rule 1, and KI-3 closed.
+
 ## What is in this folder
 
 | File | What it is |
 |---|---|
 | `SKILL.md` | where an agent starts: how to use, show, check and build; known issues; venue |
-| `CONTRACT.md` | the behaviour: rules first, then 34 assertions pasted from real runs |
+| `CONTRACT.md` | the behaviour: rules first, then 35 assertions pasted from real runs |
 | `features.yaml` | the feature list with acceptance lines |
 | `dag.md` | the lifecycle: `source`, `build`, `test`, `install`, `run`, `serve`, `stop`, and the gate targets |
 | `contract.bsh` | the effect cap |

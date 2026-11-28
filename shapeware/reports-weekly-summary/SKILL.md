@@ -1,6 +1,6 @@
 ---
 name: reports-weekly-summary
-description: Specify, preview and check ClassGo's read-only student weekly summary view (date range plus seven totals) on synthetic fixtures. Use when showing, checking or shaping how that report looks; not for its queries, role checks, subscriptions or schedules.
+description: Specify, preview and check ClassGo's read-only student weekly summary view (a date line plus seven totals) on synthetic fixtures. Use when showing, checking or shaping how that report looks; not for its queries, role checks, subscriptions or schedules.
 compatibility: bashy (pure-Go Bash 5.3 + Bash#), Git and Node.js. Without bashy the steps are guidance only.
 metadata:
   type: shapeware
@@ -73,8 +73,13 @@ A candidate, a check or a preview run never reads a ClassGo database, session, c
   cause: proven (the judge compares command output and has no page interaction for this page)
   expires: 2027-02-28
   todo: none
+- KI-3 [open] feature:summary-view the date line shows `undefined` because the builder sends `From`/`To` and the view reads `from`/`to` -> report it; fixing it changes the view or the API and is a shaping wish
+  retry: 1
+  cause: proven (`reports.DateRange` has no JSON key names, so the builder's golden payload carries `From` and `To`; `CONTRACT.md` W-01 shows the result and W-35 shows the view with lowercase keys)
+  forbidden: changing the builder, the API shape or a template from a work copy; editing a fixture so that the line looks right
+  expires: 2027-02-28
+  todo: 59dea9db
 
-## Venue
 
 Measured 2026-11-27 on one machine, the only venue this spec has been run on:
 
@@ -85,7 +90,7 @@ Measured 2026-11-27 on one machine, the only venue this spec has been run on:
 | Judge | conform 0.1.1, as `bashy conform` and as a standalone build of commit `51481167c86cea3f8ac0030504ebe55034c16b96` |
 | Node.js | v26.5.0, built-in modules only (`http`, `vm`, `fs`, `child_process`); no packages |
 | Git | 2.50.1 |
-| Network | loopback only; `source` clones only when this folder stands alone |
+| Network | loopback only; `source` (and so `alone`) clones the public repository over the network only when this folder stands alone |
 | Absent, and not needed | a ClassGo binary or database, a session or sign-in, `config.json`, Go, a browser, AWS, any private deployment |
 
 It was a shared development machine with a fresh HOME per run, not a disposable test host; a run on a test host is still owed (see below).
@@ -96,7 +101,7 @@ It was a shared development machine with a fresh HOME per run, not a disposable 
 |---|---|
 | Static lint (`check`) | measured: no finding |
 | Reference certified (`cert`, 3 runs) and mutants killed (`mutate`) | measured: see `evidence/README.md` |
-| Markup identical to the page before the lift (`parity`) | measured: see `evidence/README.md` |
+| Markup identical to the page before the lift, for every payload the Go builder emits (`parity`) | measured on the builder's golden payloads and synthetic samples: see `evidence/README.md` |
 | Bands of `build`, `install`, `run`, `serve`, `stop` | `unmeasured`: no drill has run |
 | Minimum band to build a change (`metadata.min-band`) | not set: unmeasured |
 | Spec-to-source rebuild drill (a builder that has not seen the source rebuilds the module from this folder) | tbd |
