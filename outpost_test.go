@@ -700,6 +700,7 @@ func ssoAdminReq(email string) *http.Request {
 	req := httptest.NewRequest("GET", "/admin", nil)
 	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
 	req.Header.Set("Remote-User", email)
+	req.Header.Set("X-Periscope-User", email)
 	signOutpostHeaders(req, testSSOSecret)
 	return req
 }
@@ -829,6 +830,7 @@ func TestOutpostSSO_MultipleSecrets(t *testing.T) {
 		req := httptest.NewRequest("GET", "/dashboard", nil)
 		req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
 		req.Header.Set("Remote-User", "carol@example.com")
+		req.Header.Set("X-Periscope-User", "carol@example.com")
 		signOutpostHeaders(req, signWith)
 		return req
 	}
@@ -881,5 +883,53 @@ func TestOutpostSSO_AdminMatchesConfiguredEmailOnly(t *testing.T) {
 	withSSO(app, next).ServeHTTP(httptest.NewRecorder(), ssoAdminReq("Alice@Example.org"))
 	if sess == nil || sess.Role != "admin" || sess.Active().Username != "alice" {
 		t.Fatalf("configured email: session=%+v, want admin alice", sess)
+	}
+}
+
+// TestOutpostSSO_IdentityFromSignedHeaderOnly: the SSO identity is the signed
+// X-Periscope-User. A Remote-User that equals it (in any letter case) is
+// accepted; one that differs, or one sent without a signed X-Periscope-User,
+// is refused with 403 and no session.
+func TestOutpostSSO_IdentityFromSignedHeaderOnly(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	mk := func(periscope, remote string) *http.Request {
+		req := httptest.NewRequest("GET", "/dashboard", nil)
+		req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+		if periscope != "" {
+			req.Header.Set("X-Periscope-User", periscope)
+		}
+		if remote != "" {
+			req.Header.Set("Remote-User", remote)
+		}
+		signOutpostHeaders(req, testSSOSecret)
+		return req
+	}
+	run := func(req *http.Request) (int, *auth.Session) {
+		var sess *auth.Session
+		w := httptest.NewRecorder()
+		withSSO(app, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sess = app.GetSession(r)
+			w.WriteHeader(http.StatusOK)
+		})).ServeHTTP(w, req)
+		return w.Code, sess
+	}
+
+	for _, tc := range []struct{ periscope, remote string }{
+		{"carol@example.com", ""},
+		{"carol@example.com", "carol@example.com"},
+		{"carol@example.com", "Carol@Example.com"},
+	} {
+		if code, sess := run(mk(tc.periscope, tc.remote)); code != http.StatusOK || sess == nil || sess.EntityID != "S100" {
+			t.Errorf("signed %q with Remote-User %q: status=%d session=%+v, want 200 S100", tc.periscope, tc.remote, code, sess)
+		}
+	}
+	for _, tc := range []struct{ periscope, remote string }{
+		{"carol@example.com", "tina@example.com"},
+		{"", "carol@example.com"},
+	} {
+		if code, sess := run(mk(tc.periscope, tc.remote)); code != http.StatusForbidden || sess != nil {
+			t.Errorf("signed %q with Remote-User %q: status=%d session=%+v, want 403 and no session", tc.periscope, tc.remote, code, sess)
+		}
 	}
 }

@@ -66,7 +66,7 @@ The pages behind the middleware (dashboard, admin frame, scheduler monitor) belo
 10. **RequireAuth** lets any valid session through (C-031, C-041). Without one it redirects to `/login`, for pages and APIs alike, and clears an unknown session cookie (C-038 to C-040).
 11. **RequireAdmin** (pages) redirects to `/admin/login` unless the active identity is an admin (C-063 to C-065). **RequireAdminAPI** answers 401 `Authentication required` without a cookie, 401 `Session expired` for an unknown session, 403 `Admin access required` for a non-admin identity (C-066 to C-069). **RequireSuperAdminAPI** is LAN-only: a cloud-tunnel request gets 404, as from RequireLAN, whatever its session, even a superadmin session made on the LAN (C-115, C-118, C-144). On the LAN it answers the same 401s and 403 `Superadmin access required` unless the active identity is an admin with `is_super_admin` (C-070 to C-073, C-145).
 12. **RequireLAN.** A request that carries `X-Forwarded-Prefix` (every request through the cloud tunnel does) gets 404 on a LAN-only path, whatever its session, and changes nothing (C-074 to C-076, C-125); the same path answers on the LAN (C-077).
-13. **Outpost trusted-header SSO.** On a request with `X-Forwarded-Prefix`, the identity headers (`Remote-User` and the others) are trusted only when `X-Outpost-Identity-Sig` is the HMAC-SHA256, with the configured `sso_secret` (a comma-separated list accepts any of them, C-130), of `X-Periscope-User`, `X-Periscope-Role`, `X-Forwarded-Prefix` and `X-Outpost-Identity-Ts` joined by newlines, and the timestamp is within 60 seconds of the app's clock. Otherwise the headers are ignored and the caller is anonymous: a wrong secret, no signature and a stale timestamp all give no session (C-121 to C-124); an empty secret disables SSO (C-129). A trusted email:
+13. **Outpost trusted-header SSO.** On a request with `X-Forwarded-Prefix`, the identity headers are trusted only when `X-Outpost-Identity-Sig` is the HMAC-SHA256, with the configured `sso_secret` (a comma-separated list accepts any of them, C-130), of `X-Periscope-User`, `X-Periscope-Role`, `X-Forwarded-Prefix` and `X-Outpost-Identity-Ts` joined by newlines, and the timestamp is within 60 seconds of the app's clock. The identity is the signed `X-Periscope-User`; Outpost stamps `Remote-User` equal to it, and a `Remote-User` that is present and differs from it in anything but letter case is refused with 403 and no session (C-154, C-155). Otherwise the headers are ignored and the caller is anonymous: a wrong secret, no signature and a stale timestamp all give no session (C-121 to C-124); an empty secret disables SSO (C-129). A trusted email:
     - that is a roster student, parent or teacher, in any letter case, gets a user session for that entity, set as a cookie and seen by the same request's gate (C-108 to C-110); a stamped `Remote-Groups: admin` grants nothing (C-112);
     - that is an `administrators` email alias (compared in any letter case, and never against the entries' account names, C-149 to C-153) with role `admin` gets an admin session under that entry's account name (C-113, C-114), never superadmin: the superadmin routes answer it 404 over the tunnel (C-115);
     - that is a `superadmin` alias is never elevated over the cloud: with no roster entity it is refused with 403 (C-116), and when it is also a roster email it gets that plain user session (C-117 to C-119);
@@ -1352,6 +1352,24 @@ A signed SSO caller still gets 404 on a LAN-only path.
 ```console
 $ session request GET /kiosk --sso nora.quinn@example.test --jar s1
 404 text/plain
+```
+exit: 0
+
+### C-154
+A signed identity whose Remote-User equals X-Periscope-User, as Outpost stamps them, logs in.
+```console
+$ session request GET /api/account/list --sso wei@example.com --jar s12
+200 application/json
+set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax
+{"active_index":0,"identities":[{"display_name":"Wei Wang","entity_id":"P001","role":"user","user_type":"parent","username":"p001"}],"ok":true}
+```
+exit: 0
+
+### C-155
+ClassGo's own test: the SSO identity comes only from the signed header; a differing Remote-User is refused with 403.
+```console
+$ session gotest . TestOutpostSSO_IdentityFromSignedHeaderOnly
+PASS TestOutpostSSO_IdentityFromSignedHeaderOnly
 ```
 exit: 0
 

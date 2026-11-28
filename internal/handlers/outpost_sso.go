@@ -169,8 +169,16 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		email := firstNonEmpty(r.Header.Get(headerRemoteUser), r.Header.Get(headerPeriscopeUser))
-		email = strings.ToLower(strings.TrimSpace(email))
+		// The identity is the signed X-Periscope-User only. Outpost strips
+		// every inbound identity header and stamps Remote-User equal to
+		// X-Periscope-User, so a Remote-User that is present and differs
+		// (in anything but letter case) did not come from Outpost: refuse.
+		email := strings.ToLower(strings.TrimSpace(r.Header.Get(headerPeriscopeUser)))
+		if remoteUser := strings.TrimSpace(r.Header.Get(headerRemoteUser)); remoteUser != "" && !strings.EqualFold(remoteUser, email) {
+			log.Printf("outpost SSO: refused — Remote-User does not match the signed X-Periscope-User")
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
 		groups := strings.ToLower(strings.TrimSpace(r.Header.Get(headerRemoteGroups)))
 		if groups == "" {
 			groups = strings.ToLower(strings.TrimSpace(r.Header.Get(headerPeriscopeRole)))

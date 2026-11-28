@@ -113,11 +113,12 @@ The launcher never reads a real ClassGo database, `~/.classgo`, a repository `co
   cause: suspected (code reading 2026-11-28; the details are with the manager)
   expires: 2027-02-28
   todo: none
-- KI-9 [open] feature:sso-refusals security finding, see manager
+- KI-9 [fixed] feature:sso-refusals the SSO identity did not come only from the signed header -> fixed: the identity is the signed `X-Periscope-User`; a `Remote-User` that is present and differs from it (in anything but letter case) is refused with 403 and no session (C-155); Outpost stamps both equal, so cloud logins are unchanged (C-154)
   retry: 0
-  cause: suspected (code reading 2026-11-28; the details are with the manager)
+  cause: proven (code reading 2026-11-28 and TestOutpostSSO_IdentityFromSignedHeaderOnly; OutpostSSO now reads the email from X-Periscope-User only)
   expires: 2027-02-28
   todo: none
+  fixed-by: sso-signed-identity
 
 ## Venue
 
