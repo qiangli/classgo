@@ -84,3 +84,22 @@ Playwright reported the same skip reason for all 638 skips, `Admin credentials n
 | Role-scoped reports | The matrix covers anonymous report routes. The report browser spec requires the admin fixture, and `internal/reports` had no Go test files at this revision. Builder and role-scope characterization is S1b. |
 | Outpost login, logout and deep links | Go covers synthetic signed SSO, prefixed path handling and local cloud logout behavior. The simulated browser tunnel covers synthetic admin and parent login, mounted navigation, LAN-only gating and the cloud logout link target. The harness has no live Outpost, Cloudbox, OAuth round trip, or deployment-specific deep links. |
 | Backup, restore and legacy upgrade | The matrix covers anonymous data routes. The skipped `backup-restore.spec.ts` exercises scheduler backup and export, and the root Go restore test covers soft-deleted roster data. A full backup/restore round trip and old-schema upgrade fixture belong to S1b. Existing `MigrateUsersFromMemos` tests pass using a generated synthetic SQLite credential store. |
+
+## Credentialed browser comparison (manager, 2026-11-27)
+
+The sprint manager ran the full Playwright suite with admin test credentials, on the pre-sprint base (`main` at `56b8cd0`) and on the integrated sprint tip (`43205ce` code, merged S1–S4). Both runs used the same isolated venue: a fresh `HOME`, the synthetic fixture, the port 9090 claim, and the pinned Chromium headless shell. The credentials were never written to the repository.
+
+| Revision | Tests | Passed | Failed |
+|---|---:|---:|---:|
+| Base `56b8cd0` | 657 | 632 | 25 |
+| Tip (sprint 733) | 658 (adds the route matrix) | 632 | 26 |
+
+**No regressions.** Every failure on the tip also fails on the base, except `mobile-checkout.spec.ts › checkout after check-in succeeds` in the desktop project. That test is flaky on both revisions: three targeted runs of `mobile-checkout.spec.ts` failed 2, 2 and 1 of its 2 cases on the tip, and 1, 2 and 2 on the base. It is the same disabled sign-off submit button recorded in the uncredentialed baseline above.
+
+The 25 failures that already fail on base are tracked for follow-up and are not part of this sprint:
+
+- Mobile PIN flows (`mobile-pin-flows.spec.ts`, both projects): PIN off, center PIN on, and personal PIN.
+- Checkout with sign-off (`checkout-tracker.spec.ts`, `mobile-checkout.spec.ts`, both projects) and `late-signoff.spec.ts`.
+- PIN changes mid-session (`pin-mid-session.spec.ts`), `admin-pin.spec.ts`, and the wrong-PIN kiosk case.
+- Home-page edit mode and preferences (`home-page.spec.ts`).
+- The schedule edit modal pickers (`schedule-edit-ui.spec.ts`).
