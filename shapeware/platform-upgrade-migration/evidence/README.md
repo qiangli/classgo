@@ -51,6 +51,30 @@ The digest `cert.json` records for the reference is that of the launcher the
   the same way (U-07): such an install cannot start. The correct behaviour
   is the tbd feature `repeat-migrate-noop`.
 
+## Candidate check
+
+`checks/candidate.bsh` graded four git worktrees of the lift branch (commit
+`41687d3`). The trial fix (in `migrate.go`: run the copy into `task_items`
+after the schema, drop `requires_signoff` from its inserts, keep `due_date`,
+`is_late` and `responded_by` and recreate `idx_tr_due_date` when it rebuilds
+`tracker_responses`) was written only to test the grader and the tbd lines;
+it is not proposed here and was removed afterwards.
+
+| Work copy | Result |
+|---|---|
+| unchanged | passed: 12 PASS, 4 TBD, regression ok, `VARIANT 0.1.0+shaped.none` |
+| one comment line added to `main.go` (not a candidate file) | failed on `change within metadata.candidate-files` only |
+| the trial fix in `migrate.go` alone | failed: the four tbd lines now PASS, while the five verified lines that pin KI-1 and KI-2 (`legacy-upgrade#2`, `#3`, `interrupted-upgrade#1`, `#2`, `pinned-tests#1`) and the regression (`TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior`) fail; `VARIANT 0.1.0+shaped.85c42c0` |
+| the trial fix plus the pinned test changed to expect 2 legacy rows and a second `MigrateDB` that succeeds | failed on `change within metadata.candidate-files (internal/database/legacy_install_test.go)` and the four pinning lines; the regression passed |
+
+The third and fourth rows show what the fix story needs. The pinning lines
+change through a spec change with the candidate (`--spec-change`, spec
+§6a), which flips U-04 to U-08 and the verified lines with it. The pinned
+test, however, is outside `metadata.candidate-files`, so no candidate can
+both fix B2 and pass: the owner has to add
+`internal/database/legacy_install_test.go` to the candidate files (open
+question in `SKILL.md`).
+
 ## Read this before relying on it
 
 - **The venue was a shared development machine** (macOS, arm64), not a
