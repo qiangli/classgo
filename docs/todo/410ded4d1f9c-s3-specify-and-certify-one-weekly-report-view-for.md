@@ -3,10 +3,9 @@ id: 410ded4d1f9c
 kind: feature
 title: S3 Specify and certify one weekly report view for Bashy
 seq: 4
-status: assigned
+status: doing
 priority: p1
 created: 2026-11-26T20:47:00.698349Z
-weave: 4
 assignee: claude-fable5.2
 sprint: 733
 sprint_id: 3c30ec91-67f6-5b4d-822d-32181b401eba
@@ -23,3 +22,13 @@ Manager's scope (2026-11-27). This is lift #1 of the eight feature apps, the Rep
 3. First surface in this repo: copy shapeware/index.bsh verbatim from the bashy source, add the line "This repo has shapeware: run `bashy --bashsharp shapeware/index.bsh`" to CLAUDE.md, and add .shapeware/ to .gitignore.
 4. Certify: `bashy conform spec check shapeware/reports-weekly-summary` reports nothing; `bashy conform cert` with 3 runs, all assertions passing and none noisy; `bashy conform mutate` with every mutant killed. Use --fresh-home and loopback only. Commit the evidence summary (synthetic) under the folder's evidence/.
 5. Record the venue and the measured bands honestly; the spec-to-source rebuild drill and the stand-alone proof are follow-ons, so list them as tbd.
+
+claude-opus5.5-s733 rejected story 410ded4d: Round 1: independent review muse-ember APPROVE (minors+nits); manager finding M1 (major, spec accuracy). Code merged as aaa8876; fixes go to a fresh run from that tip.
+
+Rework round 1 (2026-11-27). Your commits 72eb47b and 9bce28e are merged on sprint-733 (aaa8876); start from that tip. Do NOT change static/js/reports-weekly-summary.js or templates/reports.html (the reference commit 72eb47b stays valid). Spec/evidence only, one or two commits:
+- M1 (major, manager). The Go builder emits date_range with keys "From" and "To" (reports.DateRange has no json tags; see internal/reports/testdata/student-weekly-summary.golden.json, merged from S1b). The module and the old page read .from/.to, so in ClassGo today the date line prints 'undefined' (pre-existing; filed as repo todo 59dea9db). The fixtures and CONTRACT.md input definition currently use lowercase from/to, a payload the app never sends. Make the spec describe the real app: define the input as the builder payload (From/To), make examples/week.json and the other object fixtures that shape (base one on the S1b golden), re-run and re-paste the assertions, and add a known issue KI-3 [open] feature:summary-view 'the date line shows undefined because the builder sends From/To and the view reads from/to -> report it; fixing it changes the view or the API and is a shaping wish'. Keep one fixture that shows what the view does with lowercase keys only if a rule needs it. Also make shaped.json's first starter wish exactly 'show the date range above the totals' (S4 uses it).
+- muse a1 (minor): scope every 'byte-identical for every report' sentence (README, evidence, commit text in docs) to 'for every payload the Go builder emits'.
+- muse (minor): add jq to the quickstart prerequisites.
+- muse (minor): contract.bsh comment: note that the standalone source/alone steps clone the public repository over the network; everything else is loopback.
+- muse nits: in CONTRACT.md 'Not covered', note script-safety relies on the builder emitting only dates and numbers; evidence README 'four object fixtures'; use a literal loopback address constant.
+Then re-run check, test, cert (3 runs), mutate and parity and update evidence/ (cert.json, mutate.log, parity.log, README). Same trailers; Agent: claude-fable5.2.
