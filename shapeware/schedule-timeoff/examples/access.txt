@@ -1,0 +1,10 @@
+# Who may call the time-off routes. Every refusal writes nothing.
+anon GET /api/v1/timeoff
+stale GET /api/v1/timeoff
+teacher:T001 GET /api/v1/timeoff
+anon POST /api/v1/timeoff/save {"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"sick"}
+teacher:T001 POST /api/v1/timeoff/save {"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"sick"}
+parent:P001 POST /api/v1/timeoff/delete {"id":1}
+anon GET /api/dashboard/my-timeoff
+stale GET /api/dashboard/my-timeoff
+rows

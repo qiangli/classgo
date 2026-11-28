@@ -1,0 +1,5 @@
+# An update that would make two rows share (user_id, user_type, date, schedule_type).
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"sick","schedule_type":"office"}
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"sick","schedule_type":"class"}
+admin:T009 POST /api/v1/timeoff/save {"id":2,"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"sick","schedule_type":"office"}
+rows

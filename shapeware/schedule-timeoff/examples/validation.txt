@@ -1,0 +1,13 @@
+# What save and delete refuse, and what they accept without a check.
+admin:T009 POST /api/v1/timeoff/save {"date":"2026-06-10","type":"sick"}
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","type":"sick"}
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","date":"2026-06-10"}
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","date":"2026-06-10","type":"vacation"}
+admin:T009 POST /api/v1/timeoff/save {
+admin:T009 POST /api/v1/timeoff/save {"id":"1","user_id":"T001","date":"2026-06-10","type":"sick"}
+admin:T009 GET /api/v1/timeoff/save
+admin:T009 POST /api/v1/timeoff
+admin:T009 POST /api/v1/timeoff/delete {
+admin:T009 POST /api/v1/timeoff/delete {"id":999}
+admin:T009 POST /api/v1/timeoff/save {"user_id":"NOBODY","user_type":"martian","date":"not-a-date","type":"holiday","hours":-3}
+rows

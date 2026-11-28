@@ -1,0 +1,4 @@
+# A second create for the same (user_id, user_type, date, schedule_type) (KI-2).
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T002","user_type":"teacher","date":"2026-06-12","type":"personal","hours":3,"notes":"dentist"}
+admin POST /api/v1/timeoff/save {"user_id":"T002","user_type":"teacher","date":"2026-06-12","type":"sick","notes":"replaced"}
+rows

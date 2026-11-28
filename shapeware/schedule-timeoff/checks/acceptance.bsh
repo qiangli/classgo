@@ -1,0 +1,154 @@
+# Acceptance (shapeware v0.1 checks contract), run from the INSTALLED folder.
+# Usage: bashy --bashsharp checks/acceptance.bsh [--strict] [IMPL]
+#   IMPL is the ClassGo checkout under grade. It is not read here: the
+#   lifecycle's build step compiled this folder's harness against it into the
+#   bin folder, and the checks run that build through its `timeoff`
+#   launcher. The bin folder is $SHAPEWARE_BIN, or .shapeware/bin in this
+#   folder. IMPL is accepted so that checks/candidate.bsh can name the work
+#   copy it graded.
+# Prints one line per example: PASS|FAIL|TBD <feature-id>#<n> <example>.
+# Example results are not feature status: a passing tbd example prints PASS
+# and the feature stays tbd until the owner promotes it.
+# Fails closed: a verified example that errors or differs is FAIL.
+# Then checks/selftest.bsh runs and prints its PASS|FAIL selftest:<case> lines.
+# Exit status: 1 if any FAIL (or if --strict and any TBD), else 0.
+#
+# Every example is independent: the harness makes a new SQLite file in a new
+# temporary directory and removes it. The examples run from this folder, in a
+# scratch HOME and TMPDIR made here. Synthetic data only.
+set -u
+export BASHY_HINTS=off
+
+strict=false
+if [[ "${1:-}" == "--strict" ]]; then
+  strict=true
+  shift
+fi
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+here=$(cd "$script_dir/.." && pwd -P)
+[[ -f "$here/features.yaml" ]] || { echo "FAIL - - missing $here/features.yaml"; exit 1; }
+
+bin=${SHAPEWARE_BIN:-$here/.shapeware/bin}
+launcher="$bin/timeoff"
+[[ -x "$launcher" ]] || { echo "FAIL - - no launcher at $launcher: run the build step"; exit 1; }
+command -v go >/dev/null 2>&1 || { echo "FAIL - - go is not on PATH"; exit 1; }
+
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/.timeoff-accept.XXXXXX")
+mkdir -p "$scratch/home" "$scratch/tmp"
+trap 'rm -rf "$scratch"' EXIT
+# tof runs the launcher. Lines a bashy shell may add on a non-zero exit (JSON
+# advice records starting {"schema_version":"bashy-) are not the launcher's
+# output and are dropped.
+tof() {
+  local out rc
+  out=$(env HOME="$scratch/home" TMPDIR="$scratch/tmp" "$launcher" "$@" 2>&1)
+  rc=$?
+  printf '%s\n' "$out" | grep -v '^{"schema_version":"bashy-'
+  return $rc
+}
+
+cd "$here" || exit 1
+
+fail=0
+tbd_count=0
+id=""
+status="tbd"
+n=0
+
+record_result() {
+  local ok=$1 detail=$2
+  if [[ $ok == true ]]; then
+    echo "PASS $id#$n $ex"
+  elif [[ $status == tbd ]]; then
+    echo "TBD $id#$n $ex"
+    tbd_count=$((tbd_count + 1))
+  else
+    echo "FAIL $id#$n $ex ($detail)"
+    fail=1
+  fi
+}
+
+# join_lines turns output into one line: each line trimmed, empty lines
+# dropped, joined by " / ".
+join_lines() {
+  local out="" line
+  while IFS= read -r line; do
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line%"${line##*[![:space:]]}"}
+    [[ -z "$line" ]] && continue
+    if [[ -z "$out" ]]; then out=$line; else out="$out / $line"; fi
+  done <<<"$1"
+  printf '%s' "$out"
+}
+
+# matches GOT WANT: exact, except that "..." in WANT matches any text.
+matches() {
+  local got=$1 want=$2 pat="" rest=$2 piece
+  [[ $want != *...* ]] && { [[ $got == "$want" ]]; return; }
+  while [[ $rest == *...* ]]; do
+    piece=${rest%%...*}
+    printf -v piece '%q' "$piece"
+    pat+="$piece*"
+    rest=${rest#*...}
+  done
+  printf -v piece '%q' "$rest"
+  pat+=$piece
+  eval "[[ \$got == $pat ]]"
+}
+
+while IFS= read -r line; do
+  case $line in
+    '- id: '*)
+      id=${line#- id: }
+      id=${id%%#*}
+      id=${id%"${id##*[![:space:]]}"}
+      status=tbd
+      n=0
+      ;;
+    '  status: '*)
+      status=${line#  status: }
+      status=${status%%#*}
+      status=${status%"${status##*[![:space:]]}"}
+      ;;
+    '    - '*' => '*)
+      ex=${line#    - }
+      n=$((n + 1))
+      lhs=${ex%% => *}
+      want=${ex#* => }
+      if [[ $lhs != timeoff && $lhs != 'timeoff '* ]]; then
+        record_result false "not a timeoff command; no check runs it yet"
+        continue
+      fi
+      mapfile -d '' -t argv < <(printf '%s' "${lhs#timeoff}" | xargs printf '%s\0')
+      got=$(tof "${argv[@]}" 2>&1)
+      rc=$?
+      if [[ $want == 'ERROR '* ]]; then
+        rest_want=${want#ERROR }
+        want_rc=${rest_want%% *}
+        want_msg=${rest_want#* }
+        if [[ $rc -eq $want_rc && $got == *"$want_msg"* ]]; then
+          record_result true ""
+        else
+          record_result false "exit $rc, got: $(join_lines "$got")"
+        fi
+      else
+        joined=$(join_lines "$got")
+        if [[ $rc -eq 0 ]] && matches "$joined" "$want"; then
+          record_result true ""
+        else
+          record_result false "exit $rc, got: ${joined:-<none>}"
+        fi
+      fi
+      ;;
+  esac
+done < "$here/features.yaml"
+
+# The surface's own tooling: the scenario reader's and gotest's refusals
+# (checks/selftest.bsh, PASS|FAIL selftest:<case> lines).
+SHAPEWARE_BIN=$bin "${BASHY:-bashy}" --bashsharp "$script_dir/selftest.bsh" || fail=1
+
+if [[ $strict == true && $tbd_count -gt 0 ]]; then
+  fail=1
+fi
+exit $fail

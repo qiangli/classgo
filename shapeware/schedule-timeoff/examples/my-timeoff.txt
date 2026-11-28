@@ -1,0 +1,8 @@
+# The teacher's own list: only rows with the caller's entity id and user type.
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"sick","hours":4,"notes":"mine"}
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T002","user_type":"teacher","date":"2026-06-11","type":"personal","notes":"other"}
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","user_type":"student","date":"2026-06-12","type":"holiday","notes":"wrong-type"}
+teacher:T001 GET /api/dashboard/my-timeoff
+teacher:T001 GET /api/dashboard/my-timeoff?from=2027-01-01&to=2027-12-31
+student:S001 GET /api/dashboard/my-timeoff
+teacher:T001 POST /api/dashboard/my-timeoff

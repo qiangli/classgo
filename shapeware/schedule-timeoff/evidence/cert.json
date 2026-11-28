@@ -1,0 +1,188 @@
+{
+  "conform_version": "0.1.1",
+  "contract_sha256": "e1cd137ef3840250a40cd383d675e54faa6664b2405418b30da26c5ff4262d7d",
+  "candidate": {
+    "name": "timeoff",
+    "digest": "sha256:f93da059a27f8fc7f510304bda69d28aca79e665f0c89b462fbeed824671d4b9"
+  },
+  "reference": {
+    "name": "timeoff",
+    "digest": "sha256:f93da059a27f8fc7f510304bda69d28aca79e665f0c89b462fbeed824671d4b9"
+  },
+  "environment": {
+    "os": "darwin",
+    "arch": "arm64",
+    "go_version": "go1.27.4",
+    "shell": "sh"
+  },
+  "baseline": {
+    "runs": 3,
+    "noisy": [],
+    "reference_runs": [
+      {
+        "T-01": "PASS",
+        "T-02": "PASS",
+        "T-03": "PASS",
+        "T-04": "PASS",
+        "T-05": "PASS",
+        "T-06": "PASS",
+        "T-07": "PASS",
+        "T-08": "PASS",
+        "T-09": "PASS",
+        "T-10": "PASS",
+        "T-11": "PASS",
+        "T-12": "PASS",
+        "T-13": "PASS",
+        "T-14": "PASS",
+        "T-15": "PASS"
+      },
+      {
+        "T-01": "PASS",
+        "T-02": "PASS",
+        "T-03": "PASS",
+        "T-04": "PASS",
+        "T-05": "PASS",
+        "T-06": "PASS",
+        "T-07": "PASS",
+        "T-08": "PASS",
+        "T-09": "PASS",
+        "T-10": "PASS",
+        "T-11": "PASS",
+        "T-12": "PASS",
+        "T-13": "PASS",
+        "T-14": "PASS",
+        "T-15": "PASS"
+      },
+      {
+        "T-01": "PASS",
+        "T-02": "PASS",
+        "T-03": "PASS",
+        "T-04": "PASS",
+        "T-05": "PASS",
+        "T-06": "PASS",
+        "T-07": "PASS",
+        "T-08": "PASS",
+        "T-09": "PASS",
+        "T-10": "PASS",
+        "T-11": "PASS",
+        "T-12": "PASS",
+        "T-13": "PASS",
+        "T-14": "PASS",
+        "T-15": "PASS"
+      }
+    ]
+  },
+  "layers": {
+    "cli": "PASS"
+  },
+  "verdict": "PASS",
+  "results": [
+    {
+      "layer": "cli",
+      "name": "T-01",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-02",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-03",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-04",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-05",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-06",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-07",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-08",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-09",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-10",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-11",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-12",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-13",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-14",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-15",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    }
+  ],
+  "timestamp": "2026-11-28T11:31:14Z",
+  "seal": "22cb049c93e7e962a408b61510c65a738223fde2bbd838ce19d1e0b1283a1ba1"
+}

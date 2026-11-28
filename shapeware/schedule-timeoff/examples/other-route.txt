@@ -1,0 +1,3 @@
+# A step that names a route outside this surface: the scenario is refused before it runs.
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","date":"2026-06-10","type":"sick"}
+admin:T009 GET /api/v1/schedule/week

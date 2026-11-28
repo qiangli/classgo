@@ -1,0 +1,4 @@
+# A save with an id that no record has (KI-1).
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"sick","notes":"flu"}
+admin:T009 POST /api/v1/timeoff/save {"id":999,"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"holiday","hours":1,"notes":"ghost"}
+rows
