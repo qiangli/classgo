@@ -220,7 +220,8 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		// Authorization model: cloudbox SSO is authentication only.
 		// Authorization (who counts as a user of *this* classgo
 		// install) lives in the local roster, exactly like the local
-		// email+password login flow. Three branches:
+		// email+password login flow, plus classgo's own administrators
+		// list. Four branches:
 		//
 		//   email == "" → anonymous cloud caller. No identity to
 		//     authorize against; fall through unauthenticated so
@@ -237,19 +238,27 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		//     middleware — they're cut off at the X-Forwarded-Prefix
 		//     gate above — so kiosk UX is unaffected.)
 		//
-		//   email != "" + roster miss → 403. SSO vouched for an
-		//     identity that this install doesn't know. Same outcome
-		//     local login gives an unknown email: rejected. Renders
-		//     a friendly HTML page explaining what to do (contact
-		//     the operator to be added) rather than a bare
-		//     "Forbidden".
+		//   email != "" + roster miss + configured admin email → an
+		//     admin session under that administrators entry's
+		//     username. The email must equal the entry's configured
+		//     email (resolveAdminByEmail, any letter case, never a
+		//     username match), and the entry's role must be "admin":
+		//     a "superadmin" email is never elevated over the cloud
+		//     and, with no roster entity, gets the 403 below.
+		//
+		//   email != "" + roster miss + no admin email → 403. SSO
+		//     vouched for an identity that this install doesn't know.
+		//     Same outcome local login gives an unknown email:
+		//     rejected. Renders a friendly HTML page explaining what
+		//     to do (contact the operator to be added) rather than a
+		//     bare "Forbidden".
 		//
 		//   email != "" + roster hit → mint a session with the
 		//     entity's EntityID/UserType/DisplayName, exactly as
 		//     local login would. Admin is granted ONLY when the email
-		//     is a configured email in classgo's own administrators
-		//     list (resolveAdminByEmail, never a username match) —
-		//     classgo is the authority for who is an admin. No
+		//     is also a configured email of an "admin" entry in
+		//     classgo's own administrators list (resolveAdminByEmail)
+		//     — classgo is the authority for who is an admin. No
 		//     proxy-stamped group or role header is read for this:
 		//     cloudbox's HostShare model stamps "admin" on every
 		//     sharee, so trusting it would make every shared user an
