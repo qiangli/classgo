@@ -33,9 +33,14 @@
         var out = '';
 
         if (data.date_range) {
+            // The Go builder sends From and To (reports.DateRange has no
+            // JSON key names); lowercase from and to are still read when
+            // From and To are absent.
             var range = data.date_range;
-            out += '<div class="text-xs text-gray-400 mb-4">' + range.from +
-                (range.from !== range.to ? ' to ' + range.to : '') + '</div>';
+            var from = range.From !== undefined ? range.From : range.from;
+            var to = range.To !== undefined ? range.To : range.to;
+            out += '<div class="text-xs text-gray-400 mb-4">' + from +
+                (from !== to ? ' to ' + to : '') + '</div>';
         }
 
         var cards = '';

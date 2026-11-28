@@ -32,13 +32,13 @@ The input is one report object: the JSON object ClassGo's Go builder returns for
 
 Rules:
 
-1. **The date line comes first, and for every builder payload it is the single word `undefined`** (W-01, W-03). The view reads the keys `from` and `to` of `date_range`; the builder sends `From` and `To`, so the view finds neither date. This is the behaviour of the running app, pinned here as it is, and it is known issue KI-3 in `SKILL.md`. The line appears whenever `date_range` is present; without `date_range` there is no date line (W-05).
-2. **With lowercase keys the date line shows the dates.** When `date_range` carries `from` and `to` and they differ, the line is `from`, the word `to`, then `to` (W-35). The builder does not send these keys; the rule records what the view was written to show, so that a fix of KI-3 has a target.
+1. **The date line comes first, and for every builder payload it shows the dates** (W-01, W-03). The view reads the keys `From` and `To` of `date_range`, the keys the builder sends. When they differ, the line is `From`, the word `to`, then `To` (W-01); when they are equal, the line is that one date (W-03). The line appears whenever `date_range` is present; without `date_range` there is no date line (W-05). Before this was fixed the view read only `from` and `to`, so the line was the word `undefined` for every builder payload (known issue KI-3 in `SKILL.md`, now fixed).
+2. **With lowercase keys the date line shows the dates.** When `date_range` carries `from` and `to` and not `From` and `To`, the view falls back to the lowercase keys: when they differ, the line is `from`, the word `to`, then `to` (W-35). The builder does not send these keys; the rule keeps the view's older reading working.
 3. **The cards are the seven rows of the table, in that order, and nothing else.** Each card shows its value, then its label. This table is the whole set: a key that is not in it is never shown, whatever its name or value (W-01 carries `student_id` and `student_name`).
 4. **A card is shown when its key is present and its value is not `null`.** Zero is a value and is shown. Boundary pair, both in `examples/sparse.json` (W-04): `late_count` is `null` and `tasks_total` is absent, so neither card appears, while the cards whose value is `0` do appear.
 5. **Numbers.** A whole number prints as it is (`4`, `100`, `0`). Any other number prints with exactly one decimal, rounded: `7.5` is `7.5` (W-01), `66.66666666666667` is `66.7` and `2.04` is `2.0` (W-03).
 6. **Nothing to show.** With no date line and no card, the view is the single line `No data for selected period` (W-05).
-7. **Markup and styling are implementation freedoms.** What is judged is the visible text, defined under "Commands". The reference keeps the markup of the page as it was before the lift; the lifecycle's `parity` step checks that, and it is not part of this contract.
+7. **Markup and styling are implementation freedoms.** What is judged is the visible text, defined under "Commands". The reference keeps the markup of the page as it was before the lift, except the text of the date line, which the fix of KI-3 changed; the lifecycle's `parity` step checks that, and it is not part of this contract.
 
 ## Fixtures
 
@@ -47,7 +47,7 @@ All fixtures are synthetic.
 | File | Builder payload | What it pins |
 |---|---|---|
 | `examples/week.json` | yes: the builder's golden output | the worked example (W-01, W-02) |
-| `examples/single-day.json` | yes, in shape | one-decimal rounding; the date line is the same when `From` equals `To` (W-03) |
+| `examples/single-day.json` | yes, in shape | one-decimal rounding; the date line is one date when `From` equals `To` (W-03) |
 | `examples/sparse.json` | no: the builder never sends `null` or leaves a key out | rule 4 (W-04) |
 | `examples/no-data.json` | no: the builder always sends `date_range` and the seven numbers | rule 6 (W-05) |
 | `examples/lowercase-range.json` | no: the builder sends `From` and `To` | rule 2 (W-35) |
@@ -95,7 +95,8 @@ All fixtures are synthetic.
 
 - The preview page in a real browser. `view` runs the served module on the served fixture outside a browser; the feature `page-in-browser` is `tbd`.
 - Values of other types than the table gives (a string where a number is expected, a date in another form). ClassGo does not produce them for this report.
-- Lowercase `from` and `to` that are equal. The view then shows the one date; no assertion pins it, because no builder payload reaches that branch.
+- Lowercase `from` and `to` that are equal. The view then shows the one date, as it does for equal `From` and `To` (W-03); no assertion pins the lowercase case, because no builder payload reaches it.
+- A `date_range` that mixes the two spellings (say `From` with `to`). The view reads each of `From` and `To` on its own, falling back to its lowercase key; no assertion pins a mixed range, because the builder never sends one.
 - Script safety of the values. The view puts values into the page's markup as they are. That is safe only because the builder sends nothing but dates and numbers for the keys that are shown; a builder that sent free text there would need the view to escape it.
 
 ## Assertions from real runs
@@ -103,10 +104,10 @@ All fixtures are synthetic.
 Captured on 2026-11-27 from the reference: the launcher built by this folder's lifecycle, with the module of the certified commit, on the venue recorded in `SKILL.md`.
 
 ### W-01
-The worked example, a builder payload: the date line is `undefined` (rule 1, KI-3), then the seven cards in order; the student's id and name are not shown.
+The worked example, a builder payload: the date line shows `From` to `To` (rule 1), then the seven cards in order; the student's id and name are not shown.
 ```console
 $ weekly-summary render examples/week.json
-undefined
+2026-02-09 to 2026-02-15
 7.5
 Total Hours
 4
@@ -133,10 +134,10 @@ match
 exit: 0
 
 ### W-03
-A builder-shaped payload whose `From` equals `To`: the date line is still `undefined`; `2.04` prints as `2.0` and `66.66666666666667` as `66.7`.
+A builder-shaped payload whose `From` equals `To`: the date line is the one date; `2.04` prints as `2.0` and `66.66666666666667` as `66.7`.
 ```console
 $ weekly-summary render examples/single-day.json
-undefined
+2026-11-18
 2.0
 Total Hours
 1
@@ -158,7 +159,7 @@ exit: 0
 A `null` value and an absent key give no card; a zero gives a card.
 ```console
 $ weekly-summary render examples/sparse.json
-undefined
+2026-11-23 to 2026-11-29
 0
 Total Hours
 0
@@ -336,7 +337,7 @@ exit: 0
 The served view of the default fixture is the worked example.
 ```console
 $ weekly-summary view
-undefined
+2026-02-09 to 2026-02-15
 7.5
 Total Hours
 4
@@ -358,7 +359,7 @@ exit: 0
 The served view of another fixture.
 ```console
 $ weekly-summary view --fixture sparse
-undefined
+2026-11-23 to 2026-11-29
 0
 Total Hours
 0
@@ -424,7 +425,7 @@ exit: 0
 The restarted preview serves the same fixtures.
 ```console
 $ weekly-summary view --fixture single-day
-undefined
+2026-11-18
 2.0
 Total Hours
 1

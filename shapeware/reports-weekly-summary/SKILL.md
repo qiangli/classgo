@@ -73,12 +73,13 @@ A candidate, a check or a preview run never reads a ClassGo database, session, c
   cause: proven (the judge compares command output and has no page interaction for this page)
   expires: 2027-02-28
   todo: none
-- KI-3 [open] feature:summary-view the date line shows `undefined` because the builder sends `From`/`To` and the view reads `from`/`to` -> report it; fixing it changes the view or the API and is a shaping wish
+- KI-3 [fixed] feature:summary-view the date line showed `undefined` because the builder sends `From`/`To` and the view read only `from`/`to` -> none needed: the view now reads `From`/`To`, falling back to `from`/`to`
   retry: 1
-  cause: proven (`reports.DateRange` has no JSON key names, so the builder's golden payload carries `From` and `To`; `CONTRACT.md` W-01 shows the result and W-35 shows the view with lowercase keys)
+  cause: proven (`reports.DateRange` has no JSON key names, so the builder's golden payload carries `From` and `To`; `CONTRACT.md` W-01 and W-03 show the dates, W-35 the lowercase fallback)
   forbidden: changing the builder, the API shape or a template from a work copy; editing a fixture so that the line looks right
   expires: 2027-02-28
   todo: 59dea9db
+  fixed-by: date-line
 
 
 Measured 2026-11-27 on one machine, the only venue this spec has been run on:
