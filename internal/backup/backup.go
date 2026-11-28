@@ -9,14 +9,82 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
+
+// Backups hold every table, including the users table with password
+// hashes, so they are written owner-only: the directory is 0700 and each
+// file is 0600, whatever the process umask.
+const (
+	backupDirMode  os.FileMode = 0o700
+	backupFileMode os.FileMode = 0o600
+)
+
+// tightenedDirs remembers which backup directories have already been
+// checked, so the permission notice is logged once per directory.
+var tightenedDirs sync.Map
+
+// ensurePrivateDir creates dir as 0700, or narrows an existing directory
+// that grants group or other access to 0700 and logs that once.
+func ensurePrivateDir(dir string) error {
+	if err := os.MkdirAll(dir, backupDirMode); err != nil {
+		return err
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm()&0o077 == 0 {
+		return nil
+	}
+	if _, seen := tightenedDirs.LoadOrStore(dir, true); seen {
+		// Already handled (or already failed and logged) in this process.
+		_ = os.Chmod(dir, backupDirMode)
+		return nil
+	}
+	old := info.Mode().Perm()
+	if err := os.Chmod(dir, backupDirMode); err != nil {
+		log.Printf("Backup: could not restrict %s to owner-only (mode %04o): %v", dir, old, err)
+		return nil
+	}
+	n := tightenExistingBackups(dir)
+	log.Printf("Backup: restricted backup directory %s from %04o to %04o (owner-only); %d existing backup file(s) set to %04o",
+		dir, old, backupDirMode, n, backupFileMode)
+	return nil
+}
+
+// tightenExistingBackups sets existing backup-*.zip files in dir to 0600.
+func tightenExistingBackups(dir string) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !isBackupName(e.Name()) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || info.Mode().Perm() == backupFileMode {
+			continue
+		}
+		if os.Chmod(filepath.Join(dir, e.Name()), backupFileMode) == nil {
+			n++
+		}
+	}
+	return n
+}
+
+func isBackupName(name string) bool {
+	return strings.HasPrefix(name, "backup-") && strings.HasSuffix(name, ".zip")
+}
 
 // Run creates a full backup of all tables in the given databases as a CSV ZIP file.
 // The ZIP is saved to backupDir with a timestamped filename.
 // Returns the path to the created backup file.
 func Run(backupDir string, databases map[string]*sql.DB) (string, error) {
-	if err := os.MkdirAll(backupDir, 0755); err != nil {
+	if err := ensurePrivateDir(backupDir); err != nil {
 		return "", fmt.Errorf("create backup dir: %w", err)
 	}
 
@@ -24,11 +92,16 @@ func Run(backupDir string, databases map[string]*sql.DB) (string, error) {
 	filename := fmt.Sprintf("backup-%s.zip", timestamp)
 	zipPath := filepath.Join(backupDir, filename)
 
-	f, err := os.Create(zipPath)
+	f, err := os.OpenFile(zipPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, backupFileMode)
 	if err != nil {
 		return "", fmt.Errorf("create backup file: %w", err)
 	}
 	defer f.Close()
+	// OpenFile only applies the mode when it creates the file; make sure a
+	// pre-existing file of the same name ends up owner-only too.
+	if err := f.Chmod(backupFileMode); err != nil {
+		return "", fmt.Errorf("set backup file mode: %w", err)
+	}
 
 	zw := zip.NewWriter(f)
 	defer zw.Close()
@@ -286,7 +359,7 @@ func findLatestBackup(dir string) (string, error) {
 			continue
 		}
 		name := e.Name()
-		if strings.HasPrefix(name, "backup-") && strings.HasSuffix(name, ".zip") {
+		if isBackupName(name) {
 			path := filepath.Join(dir, name)
 			if latest == "" || name > filepath.Base(latest) {
 				latest = path
