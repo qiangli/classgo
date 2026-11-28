@@ -7,5 +7,8 @@ KILLED cli U-11/output
 KILLED cli U-13/output
 KILLED cli U-15/output
 KILLED cli U-17/output
-shard 0/4 of 36 mutants
-strength 9/9
+KILLED cli U-19/output
+KILLED cli U-21/output
+KILLED cli U-23/output
+shard 0/4 of 48 mutants
+strength 12/12

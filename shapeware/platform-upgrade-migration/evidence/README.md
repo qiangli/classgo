@@ -80,6 +80,44 @@ On commit `9522465` (before the review fixes; the grader is unchanged since):
 The `task_items: 2` of the trial spec assumes no sample items on an upgraded
 install; that is the owner's open question in `SKILL.md`, not a decision.
 
+## KI-3: recovery of a buggy-upgraded install (story B2b, 2026-11-28)
+
+Issue to spec, then the shaped fix, on sprint-741 after B2 (commit `448e7fc`).
+
+- **Reproduced.** `examples/buggy-upgrade-sample-items.sql` is one boot of commit
+  `1dd6064` (the build before the KI-1/KI-2 fix) on `legacy-tracker-items.sql`,
+  dumped, plus two responses made since. On the B2 build, `upgrade` and
+  `remigrate` of it report `rows task_items: 31`, `rows task_items (legacy): 0`
+  and `legacy item: none` (U-22, U-23 as first pinned); the tbd lines of
+  `recover-buggy-upgrade` printed TBD (acceptance 44 PASS, 3 TBD, 0 FAIL).
+- **Go test.** `TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered` failed on
+  the B2 build (no legacy row, no log line, 31 items instead of 34) and passes
+  on the fix.
+- **Candidate.** Graded from the installed folder of the main checkout with
+  `IMPL` a `git archive sprint-741` export and `--spec-change`: passed, 2
+  candidate files changed, self-test 16 PASS, regression ok,
+  `SPEC-CHANGE files: CONTRACT.md SKILL.md examples/buggy-upgrade-sample-items.sql features.yaml`,
+  assertions U-22, U-23, U-24 added (and U-21 listed as changed: its block now
+  ends at the U-22 heading, one blank line; its text is unchanged),
+  `VARIANT 0.1.1+shaped.2814526`.
+- **Gates on the changed contract, fixed build.** `migrate.go` sha256
+  `d53ea5041c756d6e98693e88c6e6a0582e2d6d19c77849da172f3c69d9958a39`, harness
+  unchanged, `CONTRACT.md` sha256
+  `bd9dadaa59d76d6171a0d12e8c656883da3a5891d065cf65837f96d2ef643a8a`, 24
+  assertions. `check`: no finding (conform main `75bc1c2`). `test`: 31 PASS
+  and self-test 16 PASS, no TBD, no FAIL. `cert`: 24 of 24 in each of 3 runs,
+  none noisy (`cert.json`). `mutate`: 48 mutants in 4 shards, strength 12/12 in
+  each, all killed. Repository `make test`: 8 packages ok, 565 PASS, 0 FAIL;
+  `go vet ./...` and `gofmt -l .` clean.
+- **Boot of the real binary.** A copy of the fixture as a SQLite file, a temp
+  data folder, database, HOME and working directory, a random port, booted
+  twice (HTTP 200 each time). Boot 1 logged
+  `Recovered 2 legacy tracker item(s) into task_items` and left 33 task items
+  (`tracker_items #1 -> #32`, `student_tracker_items #1 -> #33`, both active),
+  the 31 sample rows byte-identical and `tracker_responses` unchanged. Boot 2
+  logged no recovery and changed nothing (same digests of `task_items` and
+  `tracker_responses`).
+
 ## Review fixes (codex review, 2026-11-28), each with a check that fails before
 
 | Finding | Check | Before | After |
