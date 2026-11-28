@@ -71,8 +71,11 @@ serve)
     curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$port/" && continue # taken
     : >"$state/log"
     rm -f "$state/pid.new"
-    # The child records its own process id, then becomes the app.
-    HOME="$state/home" sh -c 'cd "$1" && echo $$ >"$2" && shift 2 && exec "$@"' sh \
+    # The child records its own process id, then becomes the app. /bin/sh by
+    # path: a shell found on PATH may run exec as a child process, and the
+    # recorded id would then not be the app's (the stops below also end any
+    # child of the recorded process, for the same reason).
+    HOME="$state/home" /bin/sh -c 'cd "$1" && echo $$ >"$2" && shift 2 && exec "$@"' sh \
       "$state/run" "$state/pid.new" "$app" --data-dir "$state/data" --db "$state/classgo.db" \
       --backup-dir "$state/backups" --export-dir "$state/exports" --report-dir "$state/reports" \
       --port "$port" </dev/null >>"$state/log" 2>&1 &
@@ -100,7 +103,7 @@ serve)
             sleep 2
             t=$((t + 1))
           done
-          kill "$pid" 2>/dev/null
+          pkill -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null
         ) >/dev/null 2>&1 &
         echo "http://127.0.0.1:$port/"
         exit 0
@@ -108,7 +111,7 @@ serve)
       sleep 0.1
       n=$((n + 1))
     done
-    kill "$pid" 2>/dev/null
+    pkill -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     grep -q 'address already in use' "$state/log" || break
   done
@@ -175,13 +178,13 @@ stop)
   [ $# -eq 1 ] || usage
   if running; then
     pid=$(cat "$state/pid")
-    kill "$pid" 2>/dev/null
+    pkill -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null
     n=0
     while kill -0 "$pid" 2>/dev/null && [ $n -lt 100 ]; do
       sleep 0.1
       n=$((n + 1))
     done
-    kill -9 "$pid" 2>/dev/null
+    pkill -9 -P "$pid" 2>/dev/null; kill -9 "$pid" 2>/dev/null
     rm -f "$state/pid"
     echo stopped
   else

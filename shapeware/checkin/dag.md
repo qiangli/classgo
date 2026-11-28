@@ -63,7 +63,7 @@ export GOWORK=off
 modcache=$(cd "$impl" && go env GOMODCACHE)
 (cd "$impl" && go build -o "$bin/classgo-checkin" .)
 (cd "$impl" && GOCACHE="$bin/gocache" GOFLAGS=-mod=readonly GOPROXY=off GOMODCACHE="$modcache" go test -count=1 -run '^$' . >/dev/null)
-printf '#!/bin/sh\nLAUNCHER_IMPL=%s LAUNCHER_APP=%s GOCACHE=%s GOMODCACHE=%s GOFLAGS=-mod=readonly GOPROXY=off GOWORK=off exec sh %s "$@"\n' \
+printf '#!/bin/sh\nLAUNCHER_IMPL=%s LAUNCHER_APP=%s GOCACHE=%s GOMODCACHE=%s GOFLAGS=-mod=readonly GOPROXY=off GOWORK=off exec /bin/sh %s "$@"\n' \
   "$(quote "$impl")" "$(quote "$bin/classgo-checkin")" "$(quote "$bin/gocache")" "$(quote "$modcache")" "$(quote "$PWD/scripts/launcher.sh")" > "$bin/checkin"
 chmod +x "$bin/checkin"
 printf 'build: ok (%s)\n' "$(go version | cut -d' ' -f3)"

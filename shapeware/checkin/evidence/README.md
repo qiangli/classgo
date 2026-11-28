@@ -25,7 +25,7 @@ The digest `cert.json` records for the reference is that of the launcher the
 | `check` | `conform spec check`: no finding; `shapeware/index.bsh check`: PASS for `checkin` and `reports-weekly-summary` | under 1 s |
 | `test` | 100 PASS, 2 TBD (`respond-unknown-student`, `one-open-checkin`), no FAIL | 18 s |
 | `cert` | PASS: 102 of 102 assertions in each of 3 runs, fresh HOME per run, none noisy (`cert.json`) | 53 s |
-| `mutate` | 212 mutants in 4 shards run side by side, strength 53/53 in each: every mutant killed (`mutate.K-of-4.log`) | 981 s |
+| `mutate` | 212 mutants in 4 shards run side by side, strength 53/53 in each: every mutant killed (`mutate.K-of-4.log`) | 939 s |
 | `alone` | the mechanical half only, from a local mirror: source (a clone at the reference commit), build, test all ok (100 PASS, 2 TBD) | 28 s |
 | repository `make test` | all 8 packages ok, 553 tests passed, none failed; the route golden `e2e/golden/route-matrix.json` is unchanged | not timed |
 
@@ -86,8 +86,16 @@ behaviour; the fix promotes the feature, sets KI-1 to `fixed` with
 - A first mutate attempt with four shards failed its baseline: the launcher
   then seeded its random port from the time in seconds, so shards started in
   the same second picked the same port. The launcher now reads
-  `/dev/urandom`; the results above are from the fixed launcher, and `cert`
-  was rerun on it.
+  `/dev/urandom`.
+- A second defect was found after that run: the launcher started the app
+  through the `sh` found on PATH, which on this machine was a shell that runs
+  `exec` as a child process. The recorded process id was then that shell's,
+  so `stop` and the watchdog ended the shell and left the app running (452
+  stray apps after the mutation run, all on synthetic temp folders; they
+  were stopped by hand). The launcher now starts the app with `/bin/sh` by
+  path, and every stop also ends the children of the recorded process; a
+  run then leaves no app behind. `test`, `cert`, `mutate`, `alone` and the
+  candidate trials above were all rerun on the fixed launcher.
 - `bashy dag` prints `effect cap` lines for `build` (it does not know that
   `go build` here uses only the local module cache, nor `chmod`). They are
   warnings; no step was refused.
