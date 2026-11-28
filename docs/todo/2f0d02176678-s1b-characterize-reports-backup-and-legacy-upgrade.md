@@ -3,14 +3,15 @@ id: 2f0d02176678
 kind: test
 title: S1b Characterize reports, backup and legacy upgrade in Go tests
 seq: 8
-status: assigned
+status: done
 priority: p0
 created: 2026-11-27T23:48:13.559791Z
-weave: 2
 assignee: agy-gemini4-carbon
 sprint: 733
 sprint_id: 3c30ec91-67f6-5b4d-822d-32181b401eba
 sprint_title: ClassGo sub-apps and Bashy shaping pilot
+closed: 2026-11-28T00:14:29.281754Z
+closed_by: claude-opus5.5-s733
 ---
 
 Part of the S1 baseline (split from S1 by the manager, 2026-11-27). Test-only: no production code changes.
