@@ -1,0 +1,42 @@
+{
+  "date_range": {
+    "From": "2026-02-09",
+    "To": "2026-02-15"
+  },
+  "teachers": [
+    {
+      "teacher_id": "T01",
+      "teacher_name": "Teacher Alpha",
+      "class_count": 2,
+      "total_hours": 4,
+      "enrolled_count": 2,
+      "attended_count": 2,
+      "tasks_created": 3
+    },
+    {
+      "teacher_id": "T02",
+      "teacher_name": "Teacher Beta",
+      "class_count": 1,
+      "total_hours": 1.5,
+      "enrolled_count": 1,
+      "attended_count": 1,
+      "tasks_created": 1
+    }
+  ],
+  "rooms": [
+    {
+      "room_id": "R01",
+      "room_name": "Room Alpha",
+      "capacity": 10,
+      "avg_enrolled": 2,
+      "utilization_pct": 20
+    },
+    {
+      "room_id": "R02",
+      "room_name": "Room Beta",
+      "capacity": 6,
+      "avg_enrolled": 1,
+      "utilization_pct": 16.666666666666664
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "date_range": {
+    "From": "2026-02-09",
+    "To": "2026-02-15"
+  },
+  "students": [
+    {
+      "student_id": "S004",
+      "student_name": "Student Four",
+      "grade": "11",
+      "school": "Synthetic High",
+      "attendance_score": 0,
+      "completion_score": 0,
+      "duration_score": 0,
+      "composite_score": 0,
+      "at_risk": true
+    },
+    {
+      "student_id": "S005",
+      "student_name": "Student Five",
+      "grade": "12",
+      "school": "Synthetic High",
+      "attendance_score": 0,
+      "completion_score": 0,
+      "duration_score": 0,
+      "composite_score": 0,
+      "at_risk": false
+    },
+    {
+      "student_id": "S002",
+      "student_name": "Student Two",
+      "grade": "9",
+      "school": "Synthetic High",
+      "attendance_score": 20,
+      "completion_score": 0,
+      "duration_score": 0,
+      "composite_score": 8,
+      "at_risk": false
+    },
+    {
+      "student_id": "S003",
+      "student_name": "Student Three",
+      "grade": "",
+      "school": "Synthetic Middle",
+      "attendance_score": 40,
+      "completion_score": 100,
+      "duration_score": 62.500000186264515,
+      "composite_score": 68.5000000372529,
+      "at_risk": false
+    },
+    {
+      "student_id": "S001",
+      "student_name": "Student One",
+      "grade": "10",
+      "school": "Synthetic High",
+      "attendance_score": 80,
+      "completion_score": 100,
+      "duration_score": 93.75,
+      "composite_score": 90.75,
+      "at_risk": false
+    }
+  ],
+  "at_risk_count": 1,
+  "avg_score": 33.45000000745058
+}

@@ -1,0 +1,128 @@
+[
+  {
+    "type": "admin-daily-attendance",
+    "name": "Daily Attendance Record",
+    "description": "Full attendance log with check-in/out times, duration, open sessions, device breakdown",
+    "roles": [
+      "admin"
+    ],
+    "schedulable": false
+  },
+  {
+    "type": "admin-weekly-performance",
+    "name": "Weekly Center Performance",
+    "description": "Attendance trends, no-shows, new students, week-over-week comparison",
+    "roles": [
+      "admin"
+    ],
+    "schedulable": false
+  },
+  {
+    "type": "admin-teacher-workload",
+    "name": "Teacher Workload \u0026 Utilization",
+    "description": "Per-teacher hours, classes, students, room utilization",
+    "roles": [
+      "admin"
+    ],
+    "schedulable": false
+  },
+  {
+    "type": "admin-monthly-dashboard",
+    "name": "Monthly Center Dashboard",
+    "description": "Enrollment growth, completion rates, utilization, profile gaps",
+    "roles": [
+      "admin"
+    ],
+    "schedulable": false
+  },
+  {
+    "type": "admin-engagement-scorecard",
+    "name": "Student Engagement Scorecard",
+    "description": "Per-student composite score, at-risk identification, trends",
+    "roles": [
+      "admin"
+    ],
+    "schedulable": false
+  },
+  {
+    "type": "admin-audit-compliance",
+    "name": "Audit \u0026 Compliance Log",
+    "description": "Fraud flags, device analysis, repeat offenders",
+    "roles": [
+      "admin"
+    ],
+    "schedulable": false
+  },
+  {
+    "type": "teacher-weekly-hours",
+    "name": "Weekly Hours \u0026 Activity",
+    "description": "Total hours taught, classes conducted, students served",
+    "roles": [
+      "teacher"
+    ],
+    "schedulable": false
+  },
+  {
+    "type": "teacher-biweekly-summary",
+    "name": "Biweekly Student Summary",
+    "description": "Per-student attendance and completion over 2 weeks",
+    "roles": [
+      "teacher"
+    ],
+    "schedulable": false
+  },
+  {
+    "type": "teacher-monthly-summary",
+    "name": "Monthly Teaching Summary",
+    "description": "Monthly hours with per-student breakdown",
+    "roles": [
+      "teacher"
+    ],
+    "schedulable": false
+  },
+  {
+    "type": "parent-child-activity",
+    "name": "Child Attendance \u0026 Progress",
+    "description": "Per-child attendance, hours, task completion, upcoming tasks",
+    "roles": [
+      "parent"
+    ],
+    "schedulable": true
+  },
+  {
+    "type": "student-weekly-summary",
+    "name": "My Weekly Summary",
+    "description": "Days attended, hours, completion, streak",
+    "roles": [
+      "student"
+    ],
+    "schedulable": false
+  },
+  {
+    "type": "student-monthly-progress",
+    "name": "My Monthly Progress",
+    "description": "Monthly trends, category breakdown, engagement level",
+    "roles": [
+      "student"
+    ],
+    "schedulable": false
+  },
+  {
+    "type": "admin-staff-timesheet",
+    "name": "Staff Timesheet",
+    "description": "Staff hours with time-off deductions for payroll reference",
+    "roles": [
+      "admin"
+    ],
+    "schedulable": true
+  },
+  {
+    "type": "teacher-timesheet",
+    "name": "My Timesheet",
+    "description": "Personal timesheet with scheduled hours and time off",
+    "roles": [
+      "teacher"
+    ],
+    "schedulable": true
+  }
+]

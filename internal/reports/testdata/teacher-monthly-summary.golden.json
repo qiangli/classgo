@@ -1,0 +1,51 @@
+{
+  "date_range": {
+    "From": "2026-02-01",
+    "To": "2026-02-28"
+  },
+  "teacher_id": "T01",
+  "teacher_name": "Teacher Alpha",
+  "total_hours": 15.428571428571429,
+  "weekly_hours": [
+    {
+      "week_label": "Week 1",
+      "hours": 4
+    },
+    {
+      "week_label": "Week 2",
+      "hours": 4
+    },
+    {
+      "week_label": "Week 3",
+      "hours": 4
+    },
+    {
+      "week_label": "Week 4",
+      "hours": 4
+    }
+  ],
+  "students": [
+    {
+      "student_id": "S002",
+      "student_name": "Student Two",
+      "days_attended": 1,
+      "total_hours": 0,
+      "completion_pct": 0,
+      "trend": "",
+      "at_risk": true,
+      "incomplete_items": 0
+    },
+    {
+      "student_id": "S001",
+      "student_name": "Student One",
+      "days_attended": 7,
+      "total_hours": 13.500000011175871,
+      "completion_pct": 50,
+      "trend": "",
+      "at_risk": false,
+      "incomplete_items": 0
+    }
+  ],
+  "class_avg_attendance": 50,
+  "class_avg_completion": 25
+}

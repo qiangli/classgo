@@ -1,0 +1,40 @@
+{
+  "date_range": {
+    "From": "2026-02-01",
+    "To": "2026-02-28"
+  },
+  "student_id": "S001",
+  "student_name": "Student One",
+  "days_attended": 7,
+  "total_hours": 13.500000011175871,
+  "completion_pct": 50,
+  "engagement_level": "Good",
+  "category_breakdown": [
+    {
+      "category": "Math",
+      "completion_pct": 100
+    },
+    {
+      "category": "Reflection",
+      "completion_pct": 100
+    }
+  ],
+  "weekly_trend": [
+    {
+      "week_label": "Week 1",
+      "completion_pct": 50
+    },
+    {
+      "week_label": "Week 2",
+      "completion_pct": 66.66666666666666
+    },
+    {
+      "week_label": "Week 3",
+      "completion_pct": 0
+    },
+    {
+      "week_label": "Week 4",
+      "completion_pct": 0
+    }
+  ]
+}

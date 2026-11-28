@@ -1,0 +1,68 @@
+{
+  "date": "2026-02-11",
+  "total_checkins": 3,
+  "unique_students": 3,
+  "total_checkouts": 2,
+  "open_sessions": 1,
+  "avg_duration_mins": 90,
+  "device_breakdown": {
+    "kiosk": 2,
+    "mobile": 2
+  },
+  "fraud_flags": 3,
+  "records": [
+    {
+      "student_id": "S002",
+      "student_name": "Student Two",
+      "device_type": "kiosk",
+      "check_in": "2:05 PM",
+      "check_out": "",
+      "duration": "",
+      "duration_min": 0
+    },
+    {
+      "student_id": "S001",
+      "student_name": "Student One",
+      "device_type": "mobile",
+      "check_in": "2:00 PM",
+      "check_out": "4:00 PM",
+      "duration": "2h 0m",
+      "duration_min": 120
+    },
+    {
+      "student_id": "S003",
+      "student_name": "Student Three",
+      "device_type": "mobile",
+      "check_in": "10:00 AM",
+      "check_out": "11:00 AM",
+      "duration": "1h 0m",
+      "duration_min": 60
+    },
+    {
+      "student_id": "T01",
+      "student_name": "Teacher Alpha",
+      "device_type": "kiosk",
+      "check_in": "8:45 AM",
+      "check_out": "4:15 PM",
+      "duration": "7h 30m",
+      "duration_min": 450
+    }
+  ],
+  "open_session_list": [
+    {
+      "student_id": "S002",
+      "student_name": "Student Two",
+      "device_type": "kiosk",
+      "check_in": "2:05 PM",
+      "check_out": "",
+      "duration": "",
+      "duration_min": 0
+    }
+  ],
+  "prev_week_compare": {
+    "prev_checkins": 1,
+    "prev_unique": 1,
+    "delta_checkins": 2,
+    "delta_unique": 2
+  }
+}

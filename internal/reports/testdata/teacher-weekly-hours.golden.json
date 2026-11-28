@@ -1,0 +1,37 @@
+{
+  "date_range": {
+    "From": "2026-02-09",
+    "To": "2026-02-15"
+  },
+  "teacher_id": "T01",
+  "teacher_name": "Teacher Alpha",
+  "total_hours": 4,
+  "class_count": 2,
+  "unique_students": 2,
+  "classes": [
+    {
+      "schedule_id": "SCH01",
+      "day_of_week": "Monday",
+      "start_time": "09:00",
+      "end_time": "11:00",
+      "subject": "Math",
+      "room_name": "Room Alpha",
+      "enrolled": 2,
+      "attended": 1,
+      "absent": [
+        "Student Two"
+      ]
+    },
+    {
+      "schedule_id": "SCH02",
+      "day_of_week": "Wednesday",
+      "start_time": "14:00",
+      "end_time": "16:00",
+      "subject": "Science",
+      "room_name": "Room Alpha",
+      "enrolled": 2,
+      "attended": 2,
+      "absent": null
+    }
+  ]
+}

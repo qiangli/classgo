@@ -1,0 +1,71 @@
+{
+  "date_range": {
+    "From": "2026-02-09",
+    "To": "2026-02-15"
+  },
+  "total_checkins": 7,
+  "unique_students": 3,
+  "avg_daily_attendance": 1.4,
+  "by_day": [
+    {
+      "date": "2026-02-09",
+      "day_name": "Monday",
+      "checkins": 1,
+      "avg_mins": 120.00000022351742
+    },
+    {
+      "date": "2026-02-10",
+      "day_name": "Tuesday",
+      "checkins": 1,
+      "avg_mins": 90
+    },
+    {
+      "date": "2026-02-11",
+      "day_name": "Wednesday",
+      "checkins": 3,
+      "avg_mins": 90
+    },
+    {
+      "date": "2026-02-14",
+      "day_name": "Saturday",
+      "checkins": 1,
+      "avg_mins": 120.00000022351742
+    },
+    {
+      "date": "2026-02-15",
+      "day_name": "Sunday",
+      "checkins": 1,
+      "avg_mins": 90
+    }
+  ],
+  "no_shows": [
+    {
+      "id": "S004",
+      "name": "Student Four"
+    },
+    {
+      "id": "S005",
+      "name": "Student Five"
+    }
+  ],
+  "new_students": [
+    {
+      "id": "S002",
+      "name": "Student Two"
+    },
+    {
+      "id": "S003",
+      "name": "Student Three"
+    }
+  ],
+  "consistent_count": 1,
+  "sporadic_count": 1,
+  "prev_week_compare": {
+    "prev_checkins": 3,
+    "prev_unique": 1,
+    "delta_checkins": 4,
+    "delta_unique": 2
+  },
+  "completion_rate": 42.857142857142854,
+  "fraud_flag_count": 3
+}
