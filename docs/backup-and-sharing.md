@@ -55,3 +55,50 @@ To prevent "accidental sharing" with the wrong person, the app implements progra
 
 This plan delivers a professional, cloud-synced experience for users while keeping the technical complexity hidden and the data 100% under the tutoring center's control.
 
+
+---
+
+## ClassGo backups (current behaviour)
+
+ClassGo writes a CSV-in-ZIP backup of `classgo.db` every day at 10:00 PM and
+on shutdown, as `backup-YYYY-MM-DD_HHMMSS.zip` in the backup directory
+(`--backup-dir`, default `<data-dir>/backups`).
+
+* **Permissions.** Backups contain every table, including the `users` table,
+  so they are written owner-only: the backup directory is `0700` and each
+  backup file is `0600`. An existing backup directory that is open to group
+  or other users is narrowed to `0700` on the next backup, with one log line.
+* **Manifest.** Every backup ClassGo writes is recorded in
+  `backup-manifest.json` (file name, size, SHA-256, time), kept next to
+  `classgo.db` with mode `0600`.
+* **Automatic restore.** When ClassGo starts with an empty `attendance`
+  table, it restores empty tables from the newest backup whose SHA-256
+  matches its manifest record. Any `backup-*.zip` that is not recorded, or
+  whose contents changed, is skipped with a log line and is never restored
+  automatically. Installs upgraded from an earlier version have no manifest
+  yet, so their existing backups are skipped until the operator restores one
+  deliberately, as below. New backups are recorded from the first run.
+
+### Restoring a backup manually
+
+There is no restore button or CLI flag; restoring is an operator action.
+
+1. Stop ClassGo.
+2. Copy the backup ZIP to a private working folder and unzip it. Review its
+   contents before using it, in particular `classgo/users.csv` (login
+   accounts and password hashes): only restore a backup you know ClassGo
+   wrote for this install.
+3. Make a copy of the current `classgo.db`.
+4. Either:
+   * **Let ClassGo restore it.** Add an entry for the file to
+     `backup-manifest.json` next to `classgo.db` (create it with
+     `{"version": 1, "backups": []}` if missing), using its file name, its
+     size in bytes, and its SHA-256 (`shasum -a 256 <file>` or
+     `sha256sum <file>`). Keep the file `0600`. Start ClassGo with an empty
+     `attendance` table; it restores tables that are empty and logs
+     `Restored N tables from <file>`.
+   * **Or import tables yourself** with the `sqlite3` shell, one CSV per
+     table, into tables you have emptied:
+     `sqlite3 classgo.db ".import --csv --skip 1 classgo/rooms.csv rooms"`.
+     The CSV columns follow the table's column order at backup time.
+5. Start ClassGo and check the data.

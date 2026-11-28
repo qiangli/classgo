@@ -206,6 +206,41 @@ func initHomeDir(homeDir string, cfg *models.Config) {
 
 var rebuildDB bool
 
+// backupManifestPath is where classgo records the backups it writes. It
+// lives next to the SQLite database rather than in the backup folder (or
+// the spreadsheet data dir, which by default contains the backup folder):
+// anyone able to write the database's directory can already change the
+// database directly, so the manifest is no weaker than the data it guards.
+// See backup.ManifestName for the limits of that guarantee.
+func backupManifestPath(cfg models.Config) string {
+	dir := filepath.Dir(cfg.DBPath)
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	if b, err := filepath.Abs(cfg.BackupDir); err == nil && b == dir {
+		log.Printf("WARN: backup dir %s is the database directory; keep backups in their own folder so the backup manifest is not alongside them", b)
+	}
+	return filepath.Join(dir, backup.ManifestName)
+}
+
+// autoRestoreIfEmpty restores empty tables at startup when attendance is
+// empty (the DB appears to have lost data). Only a backup recorded in the
+// manifest with a matching SHA-256 is used; see backup.RestoreRecorded.
+func autoRestoreIfEmpty(db *sql.DB, backupDir, manifestPath string) (string, int) {
+	var attendanceCount int
+	db.QueryRow("SELECT COUNT(*) FROM attendance").Scan(&attendanceCount)
+	if attendanceCount != 0 {
+		return "", 0
+	}
+	backupFile, restored, err := backup.RestoreRecorded(backupDir, manifestPath, map[string]*sql.DB{"classgo": db})
+	if err != nil {
+		log.Printf("Warning: backup restore had errors: %v", err)
+	} else if restored > 0 {
+		log.Printf("Restored %d tables from %s", restored, filepath.Base(backupFile))
+	}
+	return backupFile, restored
+}
+
 func main() {
 	cfg := loadConfig()
 
@@ -240,17 +275,11 @@ func main() {
 		log.Printf("Migrated %d user credential(s) from legacy Memos store", n)
 	}
 
-	// Auto-restore from latest backup only if DB appears to have lost data
+	// Auto-restore only if DB appears to have lost data, and only from a
+	// backup classgo itself recorded in the manifest.
 	backupDir := cfg.BackupDir
-	var attendanceCount int
-	db.QueryRow("SELECT COUNT(*) FROM attendance").Scan(&attendanceCount)
-	if attendanceCount == 0 {
-		if backupFile, restored, err := backup.Restore(backupDir, map[string]*sql.DB{"classgo": db}); err != nil {
-			log.Printf("Warning: backup restore had errors: %v", err)
-		} else if restored > 0 {
-			log.Printf("Restored %d tables from %s", restored, filepath.Base(backupFile))
-		}
-	}
+	manifestPath := backupManifestPath(cfg)
+	autoRestoreIfEmpty(db, backupDir, manifestPath)
 
 	// Import spreadsheet data
 	entityData, err := datastore.ReadAll(cfg.DataDir)
@@ -373,7 +402,7 @@ func main() {
 			gocron.CronJob("0 22 * * *", false), // 10:00 PM daily
 			gocron.NewTask(func() {
 				dbs := backupDBs()
-				backup.Run(backupDir, dbs)
+				backup.RunRecorded(backupDir, manifestPath, dbs)
 			}),
 			gocron.WithName("daily-backup"),
 		)
@@ -461,7 +490,7 @@ func main() {
 
 		// Shutdown backup on exit
 		dbs := backupDBs()
-		backup.RunOnShutdown(backupDir, dbs)
+		backup.RunOnShutdownRecorded(backupDir, manifestPath, dbs)
 
 		if sched != nil {
 			sched.Shutdown()

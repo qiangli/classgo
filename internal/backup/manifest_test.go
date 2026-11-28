@@ -1,0 +1,177 @@
+//go:build !windows
+
+package backup_test
+
+import (
+	"archive/zip"
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"classgo/internal/backup"
+)
+
+// writeForeignBackup writes a backup-shaped ZIP that classgo did not
+// produce, holding one users row.
+func writeForeignBackup(t *testing.T, path, username string) {
+	t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	w, err := zw.Create("classgo/users.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Write([]byte("username,password_hash,nickname,email\n" + username + ",$2a$10$abcdefghijklmnopqrstuv,x,x@example.test\n"))
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+}
+
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	return &buf
+}
+
+func countUsers(t *testing.T, db *sql.DB, username string) int {
+	t.Helper()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM users WHERE username = ?`, username).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestRunRecorded_WritesOwnerOnlyManifestMatchingFile(t *testing.T) {
+	withUmask022(t)
+	tmp := t.TempDir()
+	dbs := openMigrated(t, tmp)
+	manifestPath := filepath.Join(tmp, "state", backup.ManifestName)
+
+	zipPath, err := backup.RunRecorded(filepath.Join(tmp, "backups"), manifestPath, dbs)
+	if err != nil {
+		t.Fatalf("RunRecorded: %v", err)
+	}
+	if got := modeOf(t, manifestPath); got != 0o600 {
+		t.Errorf("manifest mode = %04o, want 0600", got)
+	}
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m backup.Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("manifest json: %v", err)
+	}
+	if len(m.Backups) != 1 || m.Backups[0].File != filepath.Base(zipPath) {
+		t.Fatalf("manifest entries = %+v, want one for %s", m.Backups, filepath.Base(zipPath))
+	}
+	info, _ := os.Stat(zipPath)
+	if m.Backups[0].Size != info.Size() || len(m.Backups[0].SHA256) != 64 || m.Backups[0].CreatedAt.IsZero() {
+		t.Errorf("entry incomplete: %+v (file size %d)", m.Backups[0], info.Size())
+	}
+}
+
+func TestRestoreRecorded_UsesRecordedBackupAndSkipsUnrecorded(t *testing.T) {
+	tmp := t.TempDir()
+	dbs := openMigrated(t, tmp)
+	db := dbs["classgo"]
+	backupDir := filepath.Join(tmp, "backups")
+	manifestPath := filepath.Join(tmp, backup.ManifestName)
+
+	if _, err := db.Exec(`INSERT INTO rooms (id, name, capacity, deleted) VALUES ('R01', 'Room One', 8, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	recorded, err := backup.RunRecorded(backupDir, manifestPath, dbs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Newer-sorting file that classgo never wrote.
+	planted := filepath.Join(backupDir, "backup-zzzz.zip")
+	writeForeignBackup(t, planted, "zz-unrecorded")
+
+	db.Exec(`DELETE FROM rooms`)
+	buf := captureLog(t)
+	used, restored, err := backup.RestoreRecorded(backupDir, manifestPath, dbs)
+	if err != nil {
+		t.Fatalf("RestoreRecorded: %v", err)
+	}
+	if used != recorded || restored < 1 {
+		t.Errorf("used %q (%d tables), want recorded %q", used, restored, recorded)
+	}
+	if countUsers(t, db, "zz-unrecorded") != 0 {
+		t.Error("users row from an unrecorded backup was restored")
+	}
+	var rooms int
+	db.QueryRow(`SELECT COUNT(*) FROM rooms`).Scan(&rooms)
+	if rooms != 1 {
+		t.Errorf("rooms = %d, want 1 from recorded backup", rooms)
+	}
+	if !strings.Contains(buf.String(), "skipped "+planted) {
+		t.Errorf("no skip line for %s; log:\n%s", planted, buf.String())
+	}
+}
+
+func TestRestoreRecorded_SkipsRecordedFileWhoseContentsChanged(t *testing.T) {
+	tmp := t.TempDir()
+	dbs := openMigrated(t, tmp)
+	db := dbs["classgo"]
+	backupDir := filepath.Join(tmp, "backups")
+	manifestPath := filepath.Join(tmp, backup.ManifestName)
+
+	recorded, err := backup.RunRecorded(backupDir, manifestPath, dbs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Same name, different contents.
+	writeForeignBackup(t, recorded, "zz-changed")
+
+	buf := captureLog(t)
+	used, restored, err := backup.RestoreRecorded(backupDir, manifestPath, dbs)
+	if err != nil || used != "" || restored != 0 {
+		t.Fatalf("RestoreRecorded = (%q, %d, %v), want nothing restored", used, restored, err)
+	}
+	if countUsers(t, db, "zz-changed") != 0 {
+		t.Error("users row from a changed backup was restored")
+	}
+	if !strings.Contains(buf.String(), "do not match its manifest record") {
+		t.Errorf("no mismatch line; log:\n%s", buf.String())
+	}
+}
+
+func TestRestoreRecorded_NoManifestRestoresNothingAndSaysHow(t *testing.T) {
+	tmp := t.TempDir()
+	dbs := openMigrated(t, tmp)
+	db := dbs["classgo"]
+	backupDir := filepath.Join(tmp, "backups")
+	os.MkdirAll(backupDir, 0o700)
+	// An existing install: backups on disk, no manifest yet.
+	older := filepath.Join(backupDir, "backup-2026-01-01_000000.zip")
+	writeForeignBackup(t, older, "zz-old")
+	newest := filepath.Join(backupDir, "backup-2026-02-01_000000.zip")
+	writeForeignBackup(t, newest, "zz-new")
+
+	buf := captureLog(t)
+	used, restored, err := backup.RestoreRecorded(backupDir, filepath.Join(tmp, backup.ManifestName), dbs)
+	if err != nil || used != "" || restored != 0 {
+		t.Fatalf("RestoreRecorded = (%q, %d, %v), want nothing restored", used, restored, err)
+	}
+	if countUsers(t, db, "zz-new")+countUsers(t, db, "zz-old") != 0 {
+		t.Error("an unrecorded backup was restored with no manifest")
+	}
+	out := buf.String()
+	if !strings.Contains(out, "skipped "+newest) || !strings.Contains(out, "docs/backup-and-sharing.md") {
+		t.Errorf("want a skip line naming %s and the manual restore doc; log:\n%s", newest, out)
+	}
+}

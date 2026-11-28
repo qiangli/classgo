@@ -242,7 +242,9 @@ func formatValue(v any) string {
 	}
 }
 
-// Restore restores tables from the latest backup ZIP file in backupDir.
+// Restore restores tables from the latest backup ZIP file in backupDir,
+// whoever wrote it. It does not consult the manifest, so it is not used
+// for the automatic startup restore; that is RestoreRecorded.
 // It only restores tables that are empty in the target database.
 // Returns the backup file used, the number of tables restored, and any error.
 func Restore(backupDir string, databases map[string]*sql.DB) (string, int, error) {
@@ -250,10 +252,15 @@ func Restore(backupDir string, databases map[string]*sql.DB) (string, int, error
 	if err != nil || latest == "" {
 		return "", 0, nil // no backups found — not an error
 	}
+	restored, err := restoreFrom(latest, databases)
+	return latest, restored, err
+}
 
-	f, err := zip.OpenReader(latest)
+// restoreFrom restores the empty tables of databases from one backup ZIP.
+func restoreFrom(path string, databases map[string]*sql.DB) (int, error) {
+	f, err := zip.OpenReader(path)
 	if err != nil {
-		return latest, 0, fmt.Errorf("open backup: %w", err)
+		return 0, fmt.Errorf("open backup: %w", err)
 	}
 	defer f.Close()
 
@@ -343,7 +350,7 @@ func Restore(backupDir string, databases map[string]*sql.DB) (string, int, error
 		}
 	}
 
-	return latest, restored, restoreErr
+	return restored, restoreErr
 }
 
 // findLatestBackup returns the path to the most recent backup-*.zip file.
