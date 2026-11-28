@@ -14,14 +14,16 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"classgo/internal/fsperm"
 )
 
 // Backups hold every table, including the users table with password
 // hashes, so they are written owner-only: the directory is 0700 and each
 // file is 0600, whatever the process umask.
 const (
-	backupDirMode  os.FileMode = 0o700
-	backupFileMode os.FileMode = 0o600
+	backupDirMode  = fsperm.DirMode
+	backupFileMode = fsperm.FileMode
 )
 
 // dirNotices remembers which once-per-directory notices were logged.
@@ -32,13 +34,8 @@ func noticeOnce(kind, dir string) bool {
 	return !seen
 }
 
-// isOwnedByCurrentUser reports whether info belongs to the process user
-// (always true where the platform has no uid, e.g. Windows). A variable so
-// tests can stand in a foreign owner.
-var isOwnedByCurrentUser = ownedByCurrentUser
-
 // ensurePrivateDir creates dir as 0700 and keeps it and its backups
-// owner-only:
+// owner-only (see fsperm for the rule):
 //   - a group- or other-accessible directory is narrowed to 0700 (logged
 //     once per directory);
 //   - existing regular backup-*.zip files open to group or other are set to
@@ -49,14 +46,11 @@ var isOwnedByCurrentUser = ownedByCurrentUser
 // New backup files are still created 0600 either way.
 func ensurePrivateDir(dir string) error {
 	dir = filepath.Clean(dir)
-	if err := os.MkdirAll(dir, backupDirMode); err != nil {
-		return err
-	}
-	info, err := os.Lstat(dir)
+	res, err := fsperm.PrivateDir(dir)
 	if err != nil {
 		return err
 	}
-	if info.Mode()&os.ModeSymlink != 0 || !isOwnedByCurrentUser(info) {
+	if res.Shared {
 		if noticeOnce("shared", dir) {
 			log.Printf("Backup: WARNING: backup directory %s is a symlink or is not owned by this user; it is treated as shared "+
 				"and its permissions are left unchanged, so backups there may be readable by others. New backup files are still written %04o.",
@@ -64,20 +58,12 @@ func ensurePrivateDir(dir string) error {
 		}
 		return nil
 	}
-	if !info.IsDir() {
-		return fmt.Errorf("%s is not a directory", dir)
-	}
-	if !permsApply {
-		return nil
-	}
-	if old := info.Mode().Perm(); old&0o077 != 0 {
-		if err := os.Chmod(dir, backupDirMode); err != nil {
-			if noticeOnce("chmod-failed", dir) {
-				log.Printf("Backup: could not restrict %s to owner-only (mode %04o): %v", dir, old, err)
-			}
-		} else if noticeOnce("tightened", dir) {
-			log.Printf("Backup: restricted backup directory %s from %04o to %04o (owner-only)", dir, old, backupDirMode)
+	if res.ChmodErr != nil {
+		if noticeOnce("chmod-failed", dir) {
+			log.Printf("Backup: could not restrict %s to owner-only (mode %04o): %v", dir, res.OldMode, res.ChmodErr)
 		}
+	} else if res.Tightened && noticeOnce("tightened", dir) {
+		log.Printf("Backup: restricted backup directory %s from %04o to %04o (owner-only)", dir, res.OldMode, backupDirMode)
 	}
 	if n := tightenExistingBackups(dir); n > 0 {
 		log.Printf("Backup: set %d existing backup file(s) in %s to %04o (owner-only)", n, dir, backupFileMode)
@@ -98,12 +84,7 @@ func tightenExistingBackups(dir string) int {
 		if !isBackupName(e.Name()) {
 			continue
 		}
-		p := filepath.Join(dir, e.Name())
-		info, err := os.Lstat(p)
-		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 == 0 || !isOwnedByCurrentUser(info) {
-			continue
-		}
-		if os.Chmod(p, backupFileMode) == nil {
+		if changed, _ := fsperm.TightenFile(filepath.Join(dir, e.Name())); changed {
 			n++
 		}
 	}
