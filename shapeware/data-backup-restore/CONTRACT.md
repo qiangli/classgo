@@ -1,0 +1,182 @@
+# Backup and restore contract (`CONTRACT.md`)
+
+Behaviour of ClassGo's database backup export (`backup.Run`) and restore (`backup.Restore`), the narrow first part of the Data management app (app G of `docs/sub-apps.md`). Spec v0.1 (2026-11-28), lifted from the reference on synthetic temporary databases. Nothing here reads a real ClassGo database, data folder, configuration or credential, nothing starts ClassGo, and nothing logs in.
+
+## Where this behaviour runs in ClassGo
+
+- **Export.** ClassGo writes a backup of its database into its backup folder every day at 22:00 local time and when it shuts down. Both call `backup.Run`.
+- **Restore.** ClassGo restores from its backup folder only at start-up, and only when the `attendance` table is empty. It calls `backup.Restore`; the outcome reaches only the log. **No HTTP route restores a backup.** The route `/api/v1/restore` (superadmin only) is something else: it un-deletes one soft-deleted record (`{"type","id"}`), and it is not part of this surface.
+- Neither path can be driven from outside without starting ClassGo on real folders, so this surface drives the two functions directly through a small harness (`harness/main.go`), compiled against the implementation by the `build` step. The harness is surface tooling: it is not part of ClassGo and is never built into its binary.
+
+## How assertions are judged
+
+- Commands run from this folder. `backup-restore` is the launcher the lifecycle's `build` step writes; it runs the verbs under "Commands".
+- **State model: independent assertions.** Every `roundtrip` makes its own temporary folder, with its own source database, backup folder and target database, and removes it on exit. Nothing carries over from one assertion to the next, and the order does not matter.
+- Every output is plain text and compared exactly, as a console block gives it. Standard output and standard error are judged together. There are no placeholders: no output carries a time, a path or a port.
+
+## Rules
+
+1. **A backup is one ZIP of CSV files.** `backup.Run` writes `backup-YYYY-MM-DD_HHMMSS.zip` into the backup folder, with one entry `classgo/<table>.csv` for every table of the database (every `sqlite_master` table whose name does not start with `sqlite_`), a header row of column names, and one CSV row per table row. A NULL is written as an empty field, so a NULL and the empty text `''` look the same in a backup. Today's schema has 20 such tables (B-01 to B-03).
+2. **Restore uses the latest backup.** It reads the `backup-*.zip` whose name sorts last in the backup folder. A missing or empty backup folder is not an error: nothing is restored (B-10).
+3. **Restore fills empty tables only.** A table that holds at least one row in the target is left as it is, whatever the backup holds for it (B-03, B-10). Boundary pair: `parents` with one row in the target is skipped; `rooms` with none is filled.
+4. **A restored row comes back unchanged when every text value in it is non-empty.** Into an empty table, every such row returns with the same values (B-01, B-08).
+5. **Today a row with an empty TEXT NOT NULL column does not come back, and nothing says so.** Restore turns every empty field into NULL before it inserts, and inserts with `INSERT OR IGNORE`; a NULL in a `NOT NULL` column makes SQLite skip the row without an error. Restore returns no error, counts the table as restored, and logs the number of rows it *tried*. Boundary pair: student `S002` with `profile_status` `''` is lost; student `S001` with `complete` returns (B-02, B-09). This is known issue KI-1; the correct behaviour is the tbd feature `restore-keeps-empty-text`.
+6. **The restored-table count** is the number of tables into which restore tried to insert at least one row (B-01 to B-03): it does not show whether the rows arrived (B-02).
+
+## Commands
+
+- **`backup-restore roundtrip FIXTURE`** runs one round trip on synthetic temporary databases:
+  1. makes a source database, an SQLite file with ClassGo's schema (`database.OpenDB`, then `database.MigrateDB`, which creates every table and adds no row), and runs the fixture's source part on it;
+  2. backs it up with `backup.Run` into a temporary backup folder;
+  3. makes a second database the same way, the target, and runs the fixture's target part on it;
+  4. restores the backup into the target with `backup.Restore`;
+  5. prints the lines under "Output rules" and exits 0, whatever came back.
+- **`backup-restore gotest PKG NAME`** runs ClassGo's own go test `NAME` in package `PKG` of the implementation and prints exactly `PASS NAME` with exit 0, or `FAIL NAME` with exit 1 (shapeware spec §6). `PKG` is `.` or `./` and a clean relative path; `NAME` starts with `Test`. Anything else prints `FAIL NAME` with exit 1.
+- A command line that names neither form prints `usage: backup-restore roundtrip FIXTURE | gotest PKG NAME` on standard error with exit 2 (B-07).
+
+## Input: the fixture file
+
+- A fixture is a UTF-8 text file of SQLite statements, separated by `;`. Lines starting with `--` are SQL comments.
+- A line that is exactly `-- @target` (no other text, no leading space) splits the file: the statements before it are the **source part**, run on the source database before the backup; the statements after it are the **target part**, run on the target database before the restore. A file without that line has an empty target part, so the target is empty. Boundary pair: `-- @target` splits (`examples/target-not-empty.sql`); `-- @target rows` is an ordinary comment.
+- Each part runs as one batch. An empty part (only comments or white space) runs nothing.
+- The fixtures of this folder, all synthetic:
+
+| File | Source part | Target part | Used by |
+|---|---|---|---|
+| `examples/non-empty.sql` | 2 students, 2 users, 2 attendance rows; every TEXT NOT NULL value non-empty | none | B-01 |
+| `examples/empty-not-null.sql` | the same kinds of rows; one of each has `''` in a TEXT NOT NULL column (`profile_status`, `email`, `student_id`) | none | B-02 |
+| `examples/target-not-empty.sql` | 2 rooms, 1 parent | 1 other parent | B-03 |
+| `examples/not-sql.sql` | a statement that is not SQL | none | B-04 |
+
+## Output rules
+
+`roundtrip` prints these lines, in this order, and nothing else:
+
+1. `backup: entries=E rows=R`: E is the number of CSV entries in the backup ZIP, R the number of data rows in them (header rows not counted).
+2. `restore: tables=N error=ERR`: N is the count `backup.Restore` returned (rule 6); ERR is `none` or the error it returned.
+3. `log: restored K rows into classgo.TABLE`, once for each such line the backup package logged during the restore, in its order. K is the number of rows restore tried to insert (rule 6).
+4. `table NAME source=S target=T after=A MODE`, one line per table that holds rows in the source or in the target before the restore, sorted by name. S, T and A are the row counts of the table in the source, in the target before the restore, and in the target after it. MODE is `filled` when T is 0, else `skipped` (rule 3).
+5. For each `filled` table, in table order, then key order: `missing TABLE KEY` for a source row that is not in the target after the restore, and `changed TABLE KEY` for one that is there with other values. KEY is the row's primary key values joined by `|` (a table without a primary key is keyed by all its values). Rows of `skipped` tables are not compared.
+6. `result: complete` when there is no `missing` and no `changed` line, else `result: lossy (M missing, C changed)`.
+
+Errors: a fixture that cannot be read prints `error: read fixture: <reason>`; a source or target part that fails prints `error: fixture source part: <SQLite error>` or `error: fixture target part: <SQLite error>`. Each exits 1, and nothing else is printed (B-04, B-05).
+
+## Open questions (for the owner)
+
+- **An empty text in a nullable column.** A backup cannot tell NULL from `''` (rule 1). Today restore reads both as NULL, so a nullable column that held `''` comes back as NULL (a run of 2026-11-28 with a room whose `notes` was `''` printed `changed rooms R01`). Is that the intended reading, or should restore keep `''` where the column's default is `''`? No fixture of this folder has `''` in a nullable column, so `restore-keeps-empty-text` holds whichever answer is chosen.
+- **What restore reports.** Should the logged row count and the restored-table count report the rows that arrived, rather than the rows tried (rule 6)? Not decided here; the tbd feature does not pin the `log:` lines.
+
+## Not covered
+
+- The start-up condition (restore only when `attendance` is empty) and the daily and shutdown schedules: they live in `main.go`, outside this surface's candidate files, and are described above but not asserted.
+- Backups of more than one database at once: ClassGo passes only `classgo`.
+- A backup whose CSV no longer matches the target's columns (a schema change between backup and restore): restore skips such a table without an error today; no fixture exercises it.
+- The other Data management routes (exports, imports, purge, the soft-delete un-delete at `/api/v1/restore`): they belong to the full Data management lift.
+
+## Assertions from real runs
+
+Captured on 2026-11-28 from the reference: the harness and launcher built by this folder's lifecycle against the certified commit, on the venue recorded in `SKILL.md`.
+
+### B-01
+A round trip whose text values are all non-empty brings every row back (rules 1, 4).
+```console
+$ backup-restore roundtrip examples/non-empty.sql
+backup: entries=20 rows=6
+restore: tables=3 error=none
+log: restored 2 rows into classgo.attendance
+log: restored 2 rows into classgo.students
+log: restored 2 rows into classgo.users
+table attendance source=2 target=0 after=2 filled
+table students source=2 target=0 after=2 filled
+table users source=2 target=0 after=2 filled
+result: complete
+```
+exit: 0
+
+### B-02
+Pins KI-1, today's behaviour: all six rows are exported, but each row with `''` in a TEXT NOT NULL column is lost on restore, with no error, while the log claims two rows per table (rules 5, 6).
+```console
+$ backup-restore roundtrip examples/empty-not-null.sql
+backup: entries=20 rows=6
+restore: tables=3 error=none
+log: restored 2 rows into classgo.attendance
+log: restored 2 rows into classgo.students
+log: restored 2 rows into classgo.users
+table attendance source=2 target=0 after=1 filled
+table students source=2 target=0 after=1 filled
+table users source=2 target=0 after=1 filled
+missing attendance 2
+missing students S002
+missing users u2
+result: lossy (3 missing, 0 changed)
+```
+exit: 0
+
+### B-03
+A table that already holds rows in the target is skipped; an empty one is filled (rule 3).
+```console
+$ backup-restore roundtrip examples/target-not-empty.sql
+backup: entries=20 rows=3
+restore: tables=1 error=none
+log: restored 2 rows into classgo.rooms
+table parents source=1 target=1 after=1 skipped
+table rooms source=2 target=0 after=2 filled
+result: complete
+```
+exit: 0
+
+### B-04
+A fixture part that is not SQL is refused.
+```console
+$ backup-restore roundtrip examples/not-sql.sql
+error: fixture source part: SQL logic error: near "this": syntax error (1)
+```
+exit: 1
+
+### B-05
+A fixture that does not exist is refused.
+```console
+$ backup-restore roundtrip examples/no-such-file.sql
+error: read fixture: open examples/no-such-file.sql: no such file or directory
+```
+exit: 1
+
+### B-06
+`roundtrip` takes exactly one fixture.
+```console
+$ backup-restore roundtrip
+usage: backup-restore roundtrip FIXTURE | gotest PKG NAME
+```
+exit: 2
+
+### B-07
+No verb prints the usage.
+```console
+$ backup-restore
+usage: backup-restore roundtrip FIXTURE | gotest PKG NAME
+```
+exit: 2
+
+### B-08
+ClassGo's own round-trip test: every table seeded with non-empty text values, backed up, wiped, restored in place and into a fresh database, compared row for row (rules 1, 4).
+```console
+$ backup-restore gotest ./internal/backup TestBackupWipeRestore_CompareRowCountsAndContents
+PASS TestBackupWipeRestore_CompareRowCountsAndContents
+```
+exit: 0
+
+### B-09
+Pins KI-1, today's behaviour: ClassGo's characterization test expects the student with `profile_status` `''` and the user with `email` `''` to be lost on restore, and passes because they are (rule 5). The fix of KI-1 flips this test in the same change.
+```console
+$ backup-restore gotest ./internal/backup TestBackupWipeRestore_EmptyNotNullColumnsPinnedBehavior
+PASS TestBackupWipeRestore_EmptyNotNullColumnsPinnedBehavior
+```
+exit: 0
+
+### B-10
+ClassGo's own test of the edges: a missing backup folder restores nothing without an error, the latest backup is used, and a non-empty table is left untouched (rules 2, 3).
+```console
+$ backup-restore gotest ./internal/backup TestBackupRestore_SkipsNonEmptyTablesAndPicksLatest
+PASS TestBackupRestore_SkipsNonEmptyTablesAndPicksLatest
+```
+exit: 0

@@ -1,0 +1,20 @@
+# Shaping contract: the base effect cap the checks and the launcher run under.
+#
+#   read   the resolved ClassGo checkout (its source, to build this folder's
+#          harness against it and to run its pinned go tests), the host's Go
+#          module cache, and this folder (the fixtures under examples/)
+#   exec   Go (build and the pinned go tests) and the compiled harness,
+#          through the `backup-restore` launcher
+#   write  only scratch: the bin folder the build step writes (harness,
+#          launcher, Go build cache) and the temporary folder each harness
+#          run makes and removes (two SQLite files and a backup folder).
+#          Never the ClassGo checkout, ~/.classgo, a repository config.json
+#          or a real data folder
+#
+# Not in the cap, and never needed: net (Go runs with GOPROXY=off; nothing
+# listens and nothing is fetched), priv, destroy, production data,
+# credentials, a sign-in, ClassGo's superadmin login. The one exception is
+# stated rather than hidden: when this folder stands alone, the lifecycle's
+# `source` step (and so `alone`) clones the public ClassGo repository over
+# the network; no check runs it.
+@effects("read,write,exec")
