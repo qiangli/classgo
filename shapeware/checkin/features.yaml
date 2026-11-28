@@ -81,11 +81,11 @@
     - checkin gotest . TestS1C_TrackerRespond_ChecksOutAndRecordsResponses => PASS TestS1C_TrackerRespond_ChecksOutAndRecordsResponses
     - checkin gotest . TestTrackerRespond_RequiresEveryPendingSignoff => PASS TestTrackerRespond_RequiresEveryPendingSignoff
 - id: respond-unknown-student
-  status: tbd
+  status: verified
   critical: false
   effort: 1
   resolves: KI-1
-  intent: The sign-off checkout refuses a name that is not on the roster before it writes anything, with the status and message the plain check-in gives for an unknown name.
+  intent: The sign-off checkout refuses a name that is not on the roster, sent without a student id, before it writes anything, with the status and message the plain check-in gives for an unknown name.
   acceptance:
     - checkin request POST /api/tracker/respond '{"student_name":"Ghost Student","responses":[]}' => 400 application/json / {"error":"Student not found. Please check the name and try again.","ok":false}
 - id: respond-class-item

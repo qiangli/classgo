@@ -10,7 +10,7 @@ Behaviour of ClassGo's Check-in app (app B of `docs/sub-apps.md`: the front desk
 - `--json` outputs are compared structurally. An object without `"...": "..."` is **closed**: exactly the keys shown.
 - Every other output, including the JSON bodies `request` prints, is compared as text, exactly as a console block gives it. Standard output and standard error are judged together.
 - The dates the app writes are those of the day of the run, so a run must not cross local midnight.
-- An assertion that pins a known bug says so and names the issue (KI-1, KI-2, KI-5, KI-6). Its correct behaviour is a `tbd` feature in `features.yaml`; the fix changes the assertion and closes the issue in the same change.
+- An assertion that pins a known bug says so and names the issue (KI-2, KI-5, KI-6). Its correct behaviour is a `tbd` feature in `features.yaml`; the fix changes the assertion and closes the issue in the same change.
 
 ## The data
 
@@ -39,7 +39,7 @@ The other task items are the ones ClassGo seeds into an empty database: S001 has
 | `/kiosk` | front desk | LAN only | C-069, C-071 |
 | `/api/checkin`, `/api/checkout`, `/api/status` | student | LAN only | C-005 to C-016, C-020, C-022, C-024, C-035, C-043 to C-046, C-048 to C-051, C-072 to C-074, C-082, C-103, C-105 to C-108 |
 | `/api/teacher/checkin`, `/api/teacher/checkout`, `/api/teacher/status` | staff | LAN only | C-052 to C-063, C-075 to C-077, C-110, C-111 |
-| `/api/tracker/due`, `/api/tracker/respond` | student, at checkout | LAN only | C-019, C-021, C-023, C-025 to C-042, C-078, C-079, C-109 |
+| `/api/tracker/due`, `/api/tracker/respond` | student, at checkout | LAN only | C-019, C-021, C-023, C-025 to C-042, C-078, C-079, C-109, C-125 |
 | `/api/pin/check`, `/api/student/pin/setup` | student | LAN only | C-064 to C-066, C-080, C-081, C-093, C-104 |
 | `/api/tracker/late-signoff` | staff, admin (session) | session required | C-092, C-097 |
 | `/api/admin/pin`, `/api/admin/pin/toggle`, `/api/admin/pin/mode` | admin (session) | admin API | C-084 to C-086, C-094 |
@@ -54,7 +54,7 @@ Parents have no feature in this app.
 2. **Only active roster names are accepted at check-in.** A name is a roster name when it equals an active student's first and last name joined by one space, ignoring case, or an active student's first name alone (the first such student; known issue KI-6). Boundary pair: `Ghost Student` is refused with 400 (C-010); `Alice Wang` is accepted (C-006). `Leo Martinez` is on the roster but not active and is refused the same way (C-011). A request with neither name nor id is refused (C-012); a body that is not JSON is refused (C-013). The same holds for teachers against the teacher roster (C-059 to C-061).
 3. **A device cannot check in a second student within its cooldown:** two minutes from the mobile page, 30 seconds from the kiosk. A device is the caller's address plus the `fingerprint` and `device_id` the page sends. The refusal is 429 with the seconds left (C-016 to C-018). The same student again is not refused (C-007).
 4. **Pending sign-off tasks block the plain checkout.** A student with a due to-do that requires sign-off, personal or class-scoped, gets `pending_tasks: true` and the list of those tasks, and stays checked in (C-019, C-020, C-022 to C-024). Teachers have no such gate (C-056).
-5. **The sign-off checkout commits every pending answer and the checkout together.** `/api/tracker/respond` takes one response per task, with `status` `done` or `not_done` and `item_type` `global` or `personal`; anything else refuses the whole request before anything is written. Boundary pairs: `finished` is refused and `not_done` accepted (C-025, C-031); `other` is refused and `personal` accepted (C-026, C-031). `class`, the type the due list gives a class-scoped task, is refused today: known issue KI-5 (C-041). While sign-off tasks are pending, an empty or partial answer is refused with the same `pending_tasks` reply as the plain checkout, listing the tasks still unanswered, and writes nothing (C-027 to C-030, C-039). When every pending task is answered, the student is checked out and the responses are stored with that attendance row (C-031, C-032, C-038); a task answered `not_done` stays due (C-033). With nothing pending, an empty answer checks out (C-036). A name not on the roster is not refused as such today: known issue KI-1 (C-040).
+5. **The sign-off checkout commits every pending answer and the checkout together.** `/api/tracker/respond` takes one response per task, with `status` `done` or `not_done` and `item_type` `global` or `personal`; anything else refuses the whole request before anything is written. Boundary pairs: `finished` is refused and `not_done` accepted (C-025, C-031); `other` is refused and `personal` accepted (C-026, C-031). `class`, the type the due list gives a class-scoped task, is refused today: known issue KI-5 (C-041). While sign-off tasks are pending, an empty or partial answer is refused with the same `pending_tasks` reply as the plain checkout, listing the tasks still unanswered, and writes nothing (C-027 to C-030, C-039). When every pending task is answered, the student is checked out and the responses are stored with that attendance row (C-031, C-032, C-038); a task answered `not_done` stays due (C-033). With nothing pending, an empty answer checks out (C-036). A request that carries no `student_id` and whose name resolves to no student is refused before anything is checked or written, with the 400 and message the plain check-in gives (C-040 against C-010). A request that carries a `student_id` is not resolved by name: the checks and the open check-in of that id apply, whatever the name (C-125).
 6. **A checkout closes the open check-ins of the day of the resolved student id** (C-044, C-047) and needs one (C-045, C-057). A first name alone resolves to the first active student with it, so a checkout by a shared first name can close another student's check-in: known issue KI-6 (C-050, C-051).
 7. **PIN modes.** The app's PIN mode is `off` or `center`; the launcher sets it in the app's configuration at start (C-002, C-101) and refuses any other value (C-122). With `off`, no PIN is asked (C-064, C-065). With `center`, every student check-in, plain checkout and sign-off checkout needs the day's center PIN: without one the reply is 200 with `needs_pin: true`, a wrong one is 401 `Invalid PIN` (C-104 to C-109), the right one is accepted (C-112, C-113). Teachers never need a PIN (C-110, C-111, C-114). A student the admin flagged needs their own daily PIN in either mode (C-115 to C-117).
 8. **Students cannot set a PIN.** The setup route refuses every request with 403 (C-066); known issue KI-3.
@@ -175,7 +175,7 @@ $ checkin request POST /api/checkin '{"student_id":"S002","device_type":"kiosk",
 exit: 0
 
 ### C-010
-A name that is not on the roster is refused (the status KI-1's fix must reuse).
+A name that is not on the roster is refused (the sign-off checkout gives the same reply, C-040).
 ```console
 $ checkin request POST /api/checkin '{"student_name":"Ghost Student"}'
 400 application/json
@@ -439,11 +439,20 @@ PASS TestTrackerRespond_RequiresEveryPendingSignoff
 exit: 0
 
 ### C-040
-Today's behaviour for a name not on the roster, PIN mode `off`: the no-check-in message with 200 (KI-1).
+A name not on the roster is refused by the sign-off checkout as by the plain check-in (C-010); KI-1, fixed. That nothing is written, in either PIN mode, is pinned by ClassGo's test `TestS1C_TrackerRespond_UnknownStudentName`.
 ```console
 $ checkin request POST /api/tracker/respond '{"student_name":"Ghost Student","responses":[]}'
+400 application/json
+{"error":"Student not found. Please check the name and try again.","ok":false}
+```
+exit: 0
+
+### C-125
+With a `student_id`, the name is not resolved: an unknown name with Alice Wang's id gets her pending-task refusal, the same reply as C-034, and writes nothing.
+```console
+$ checkin request POST /api/tracker/respond '{"student_name":"Ghost Student","student_id":"S001","responses":[]}'
 200 application/json
-{"error":"No active check-in found","ok":false}
+{"error":"Please complete required tasks before checking out","items":[{"category":"English","end_date":"","item_id":23,"item_type":"personal","name":"Essay Draft: My Summer","priority":"medium","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"}],"ok":false,"pending_tasks":true}
 ```
 exit: 0
 
