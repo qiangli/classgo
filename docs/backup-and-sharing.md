@@ -72,6 +72,19 @@ on shutdown, as `backup-YYYY-MM-DD_HHMMSS.zip` in the backup directory
   a symlink or is owned by another user, ClassGo treats it as shared: it
   leaves its permissions alone and logs one warning that backups there may
   be readable by others.
+* **Database, data folder and config.json.** `classgo.db` holds the
+  `users` table and `config.json` may hold the outpost SSO secret, so both
+  are kept owner-only. A new database is created `0600`, and SQLite gives
+  its `-journal`, `-wal` and `-shm` files the same mode. At startup, before
+  the database is opened, ClassGo narrows the database's folder, the data
+  folder (`--data-dir`) and `~/.classgo` (when it holds the loaded
+  `config.json`) to `0700`, and an existing database, its side files and the
+  loaded `config.json` to `0600`. Upgraded installs therefore see
+  one log line, `Restricted to owner-only: ...`, on the first start that
+  changes anything, and none afterwards. ClassGo writes `config.json`
+  `0600`. Spreadsheet files in the data folder are left as they are. A
+  folder that is a symlink or is owned by another user is treated as
+  shared: it and the files in it are left alone, with one warning per start.
 * **Manifest.** Every backup ClassGo writes is recorded in
   `backup-manifest.json` (file name, size, SHA-256, time), kept next to
   `classgo.db` with mode `0600`. Each update re-reads the manifest just
@@ -90,10 +103,10 @@ on shutdown, as `backup-YYYY-MM-DD_HHMMSS.zip` in the backup directory
 ### Known limits
 
 * **Windows permissions.** ClassGo does not inspect or tighten Windows ACLs;
-  the Unix-style `0700`/`0600` modes do not apply there. Set the backup
-  folder's ACL (and the folder holding `classgo.db` and the manifest) so
-  only the account ClassGo runs as, such as its service account, can read
-  it.
+  the Unix-style `0700`/`0600` modes do not apply there. Set the ACLs of
+  the backup folder and of the folders holding `classgo.db`, the manifest
+  and `config.json` so only the account ClassGo runs as, such as its
+  service account, can read them.
 * **Large backups.** Automatic restore reads at most 512 MiB. A valid
   backup larger than 512 MiB is skipped with a log line and must be
   restored manually, as below.

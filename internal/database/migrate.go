@@ -5,10 +5,23 @@ import (
 	"os"
 	"strings"
 
+	"classgo/internal/fsperm"
+
 	_ "modernc.org/sqlite"
 )
 
+// OpenDB opens the SQLite database at path. A database file that does not
+// exist yet is first created empty with mode 0600, so the database is
+// created owner-only whatever the umask. SQLite gives the -journal, -wal
+// and -shm files it creates the same mode as the database file, so they
+// are owner-only too. In-memory databases and "file:" URIs are passed
+// through unchanged.
 func OpenDB(path string) (*sql.DB, error) {
+	if path != "" && path != ":memory:" && !strings.HasPrefix(path, "file:") {
+		// Best effort: if this fails (e.g. a missing directory), the open
+		// below reports the real error.
+		_ = fsperm.CreatePrivateFile(path)
+	}
 	return sql.Open("sqlite", path)
 }
 

@@ -21,6 +21,7 @@ import (
 	"classgo/internal/auth"
 	"classgo/internal/database"
 	"classgo/internal/datastore"
+	"classgo/internal/fsperm"
 	"classgo/internal/models"
 	"classgo/internal/users"
 )
@@ -1142,9 +1143,15 @@ func (a *App) saveConfig() {
 		log.Printf("Failed to marshal config: %v", err)
 		return
 	}
-	if err := os.WriteFile(path, data, 0644); err != nil {
+	// config.json may hold the outpost SSO secret, so it is written
+	// owner-only. WriteFile keeps an existing file's mode, hence the
+	// TightenFile (a no-op for symlinks, files owned by someone else and
+	// on Windows).
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		log.Printf("Failed to write %s: %v", path, err)
+		return
 	}
+	fsperm.TightenFile(path)
 }
 
 // HandleStudentRequirePIN toggles the require_pin flag for a student.
