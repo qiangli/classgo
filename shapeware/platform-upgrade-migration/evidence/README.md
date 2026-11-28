@@ -118,6 +118,41 @@ Issue to spec, then the shaped fix, on sprint-741 after B2 (commit `448e7fc`).
   logged no recovery and changed nothing (same digests of `task_items` and
   `tracker_responses`).
 
+### KI-3 review fixes (codex gpt-6-sol review of `cd9d99c`, 2026-11-28)
+
+Five findings, fixed in one change (`df75f8a`); each has a check that fails
+on `cd9d99c` and passes after: the subtests of
+`TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered` named below, and the
+fixture `buggy-upgrade-orphan-student.sql` (U-25).
+
+| Finding | Check | Before (`cd9d99c`) | After |
+|---|---|---|---|
+| 1 (high): a `task_items` without `legacy_table`/`legacy_id` made `MigrateDB` fail | `TaskItemsWithoutMarkerColumns` | `MigrateDB` failed: `no such column: ti.legacy_table` | succeeds; one skip line per start |
+| 2 (high): a correlated, unindexed marker scan at every start | the gate of 3 (`PartlyMarkedInstallIsLeftAlone`, `InstallUpgradedByFixedCopy`) | every start ran the scan, and appended a legacy row added later | a few `EXISTS` checks; no scan, nothing appended |
+| 3 (medium): a half marker (NULL `legacy_table` or `legacy_id`) duplicated items | `PartlyMarkedInstallIsLeftAlone` | recovered 3 again | nothing recovered, `task_items` unchanged |
+| 4 (medium): a hard-deleted recovered item came back | `HardDeletedRecoveredItemStaysDeleted` | recovered 1 again | stays deleted |
+| 5 (medium): an item of a student not in `students` was copied | `UnknownStudentItemSkipped`, U-25; and `DeferredWhileStudentsEmpty` for the empty-`students` case | orphan recovered as `#34` (U-25), and with no student at all, everything recovered at once | skipped and counted; with `students` empty the step waits |
+
+Re-graded from the installed folder of the main checkout, `IMPL` a
+`git archive sprint-741` export, work copy a `git archive df75f8a` export
+with `evidence/` as on sprint-741: passed, 2 candidate files, self-test 16
+PASS, regression ok, U-22 to U-25 added (U-21 listed as changed, as above),
+`VARIANT 0.1.1+shaped.35a78e2`.
+
+Gates on the fixed build: `migrate.go` sha256 `ec7878b6a081693ad85fd81329d5c715a65602430005f083bd5c549c9f573982`,
+`CONTRACT.md` sha256 `4bd87cb910345ff48aa3f9ecc911feb6af7400890e40a12c39d24e7e11d60511`, 25 assertions. `check`: no
+finding. `test`: 32 PASS and self-test 16 PASS, no TBD, no FAIL. `cert`: 25
+of 25 in each of 3 runs, none noisy. `mutate`: 50 mutants in 4 shards
+(13/13, 13/13, 12/12, 12/12), all killed. `make test`: 8 packages ok, 570
+PASS, 0 FAIL; `go vet ./...` and `gofmt -l .` clean. Two boots of the real
+binary (temp data folder, database, HOME and working directory, random
+port, HTTP 200 each), on each of the two buggy-upgrade fixtures: boot 1
+logged `Recovered 2 legacy tracker item(s) into task_items` (and, on the
+orphan fixture, `Skipped 1 legacy student tracker item(s) whose student is
+not in students`), giving 33 task items (`#32`, `#33`), the 31 sample rows
+and the responses byte-identical; boot 2 logged nothing and changed
+nothing.
+
 ## Review fixes (codex review, 2026-11-28), each with a check that fails before
 
 | Finding | Check | Before | After |
