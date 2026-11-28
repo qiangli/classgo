@@ -2563,7 +2563,10 @@
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(body)
                 });
-                const data = await res.json();
+                // Executing an import is a superadmin action, LAN only.
+                const data = (res.status === 403 || res.status === 404)
+                    ? { ok: false, error: 'Executing an import requires the superadmin on the local network' }
+                    : await res.json();
                 const resultEl = document.getElementById('import-result');
                 if (data.ok) {
                     resultEl.className = 'text-sm px-4 py-2 rounded-lg bg-green-100 text-green-700';

@@ -567,3 +567,42 @@ func TestTrackerDeleteScope(t *testing.T) {
 		t.Error("final state: the center item must stay live")
 	}
 }
+
+// TestImportExecuteIsSuperAdminOnly: executing a staged import is a
+// superadmin action through the shared check: 404 over the cloud tunnel
+// whatever the session, 401 without a session, 403 for a plain admin on the
+// LAN. Uploading and previewing stays open to every admin, cloud included.
+func TestImportExecuteIsSuperAdminOnly(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	do := superadminHandler(t, app)
+
+	super := app.Sessions.Create("owner", "admin", "", "")
+	app.Sessions.SetSuperAdmin(super)
+	admin := app.Sessions.Create("pat", "admin", "", "")
+	body := `{"upload_id":"missing"}`
+
+	for _, tok := range []string{super, admin, ""} {
+		if w := do(http.MethodPost, "/api/v1/import/execute", body, tok, true); w.Code != http.StatusNotFound {
+			t.Errorf("cloud execute: status %d, want 404", w.Code)
+		}
+	}
+	if w := do(http.MethodPost, "/api/v1/import/execute", body, "", false); w.Code != http.StatusUnauthorized {
+		t.Errorf("LAN execute without a session: status %d, want 401", w.Code)
+	}
+	if w := do(http.MethodPost, "/api/v1/import/execute", body, admin, false); w.Code != http.StatusForbidden {
+		t.Errorf("LAN execute by a plain admin: status %d, want 403", w.Code)
+	}
+	// The superadmin reaches the handler, which reports the unknown upload.
+	if w := do(http.MethodPost, "/api/v1/import/execute", body, super, false); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "upload the file again") {
+		t.Errorf("LAN execute by the superadmin: status %d body %s, want 400 from the handler", w.Code, w.Body.String())
+	}
+	// Upload stays an admin route on the LAN and over the cloud: a plain
+	// admin reaches the handler (400 for a request without a file).
+	for _, cloud := range []bool{false, true} {
+		if w := do(http.MethodPost, "/api/v1/import/upload", "", admin, cloud); w.Code != http.StatusBadRequest {
+			t.Errorf("upload by a plain admin (cloud %v): status %d body %s, want 400 from the handler", cloud, w.Code, w.Body.String())
+		}
+	}
+}
