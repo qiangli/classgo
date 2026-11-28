@@ -179,7 +179,7 @@ func TestS1C_TrackerRespond_PinModes(t *testing.T) {
 	app, cleanup := setupS1CTest(t)
 	defer cleanup()
 
-	createSignoffItem(t, app, "S001", "Finish Worksheet")
+	itemID := createSignoffItem(t, app, "S001", "Finish Worksheet")
 	// Check in once so there IS an active row to close.
 	if resp := decodeResp(t, postJSON(app.HandleCheckIn, `{"student_name":"Alice","pin":"1234","device_type":"mobile"}`)); resp["ok"] != true {
 		t.Fatalf("check-in failed: %v", resp)
@@ -216,8 +216,11 @@ func TestS1C_TrackerRespond_PinModes(t *testing.T) {
 		t.Errorf("attendance should still be open, got %v err=%v", checkOut, err)
 	}
 
-	// Correct PIN: proceeds (the empty-array commit is pinned separately).
-	w = postJSON(app.HandleTrackerRespond, respondBody("Alice", "S001", "1234", `[]`))
+	// Correct PIN with the pending sign-off answered: proceeds. (An empty list
+	// is refused while a sign-off task is pending; see
+	// TestTrackerRespond_RequiresEveryPendingSignoff.)
+	w = postJSON(app.HandleTrackerRespond, respondBody("Alice", "S001", "1234", fmt.Sprintf(
+		`[{"item_type":"personal","item_id":%d,"item_name":"Finish Worksheet","status":"done"}]`, itemID)))
 	resp = decodeResp(t, w)
 	if w.Code != http.StatusOK || resp["ok"] != true {
 		t.Errorf("center-mode correct PIN: code=%d resp=%v", w.Code, resp)
