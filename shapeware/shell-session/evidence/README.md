@@ -51,3 +51,10 @@ The digest `cert.json` records for the reference is that of the launcher the
 - `alone`, the stand-alone proof and a rebuild drill have not run.
 - `bashy dag` prints `effect cap` warnings for `build` (`go`, `rm`, `chmod`);
   no step was refused.
+
+## Mutate (manager run, 2026-11-28)
+
+286/286 mutants killed in four shards (72 + 72 + 71 + 71; `evidence/mutate.K-of-4.log`),
+run by the sprint manager with a standalone conform that supports `--shards`
+(`CONFORM=<that build> SHARDS=4 SHARD=0..3 bashy dag -f dag.md mutate`), because the
+judge inside bashy 0.1.1 cannot shard. This closes the gate step BLOCKERS.md recorded.
