@@ -3,9 +3,10 @@ id: 9b682cd03b5a
 kind: refactor
 title: S2 Organize routes into eight ClassGo feature apps
 seq: 3
-status: todo
+status: assigned
 priority: p1
 created: 2026-11-26T20:47:00.485081Z
+weave: 7
 assignee: codex-gpt6.2-sol
 sprint: 733
 sprint_id: 3c30ec91-67f6-5b4d-822d-32181b401eba
