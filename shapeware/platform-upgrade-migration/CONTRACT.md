@@ -1,0 +1,264 @@
+# Upgrade and migration contract (`CONTRACT.md`)
+
+Behaviour of ClassGo's database upgrade path: what the production boot order, `database.MigrateDB` then `database.SeedSampleData` (as `main.go` runs them at every start), does to a SQLite database, a fresh one or one from an older install. Spec v0.1 (2026-11-28), lifted from the running code on synthetic legacy-schema databases. Nothing here reads a real ClassGo database, data folder, configuration or credential, and nothing reaches the network.
+
+This is a narrow surface of the platform (the Shell), which is otherwise not lifted: it covers the upgrade of the database only.
+
+## How assertions are judged
+
+- Commands run from this folder, so `examples/` paths are relative to it. `migration` is the launcher the lifecycle's `build` step writes; it runs the verbs under "Commands".
+- **State model: independent assertions.** Every `upgrade`, `remigrate` and `fresh` makes a new SQLite file in a new temporary directory, loads the fixture into it, runs the steps, prints the report and removes the directory. No assertion depends on another, and a run leaves nothing behind.
+- Plain text is compared exactly as a console block gives it. Standard output and standard error are judged together. No output of this surface is JSON, so there is no open marker and no placeholder.
+- The reports hold no time, path or other run-specific value.
+
+## Scope
+
+| Part | Where it lives | In this spec |
+|---|---|---|
+| `MigrateDB` and the steps it runs (column renames, the `adhoc` to `personal` item type, added columns, the copy into `task_items`, `user_preferences`, the schema) | `internal/database/migrate.go` | yes; the only candidate file |
+| `SeedSampleData` (the sample task items of an empty `task_items`) | `internal/database/seed.go` | yes, as the second boot step; not a candidate file |
+| The boot order | `main.go` (`MigrateDB`, then `SeedSampleData`, then the legacy Memos credential import) | the first two steps; not a candidate file |
+| The legacy Memos credential import (`MigrateUsersFromMemos`) | `internal/database/migrate.go` | cited only, through ClassGo's own test (U-09) |
+| `--rebuild-db` (`DropIndexTables`), the spreadsheet import, backup and restore | Go | no |
+
+## Fixtures
+
+All fixtures are synthetic: made-up names, `example.test` addresses, no real data. Each is a plain SQL file that the harness runs on an empty SQLite file before the boot order.
+
+| File | What it is | Assertions |
+|---|---|---|
+| `examples/legacy-no-tracker-items.sql` | an install from before the schema migrations, with no legacy tracker items: the control | U-02, U-03 |
+| `examples/legacy-tracker-items.sql` | the same install with one legacy global tracker item (`tracker_items`) and one legacy per-student item (`student_tracker_items`): the B2 case | U-04, U-05 |
+| `examples/upgraded-once-empty-task-items.sql` | the B2 install after exactly one `MigrateDB` and no `SeedSampleData`: a first start that stopped between the two. The schema is current, `task_items` exists and is empty, the two legacy items are still there | U-06, U-07 |
+| `examples/not-sql.sql` | a file that is not SQL | U-11 |
+
+The two legacy fixtures mirror `legacyfixture.CreateOldSchemaClassGoDB` (`internal/database/testdata/legacyfixture`), which ClassGo's own tests use: `sign_in_time` and `sign_out_time` on `attendance`, the item type `adhoc` on `tracker_responses`, `due_date` on the tracker tables, a two-column key on `user_preferences`, and no `users` or `task_items` table. The third was made by running that one `MigrateDB` on the second fixture and dumping the result with the `sqlite3` shell's `.dump`; it is the state the second subtest of `TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior` reaches.
+
+## Rules
+
+1. **The boot order is the production one.** Step 1 is `MigrateDB`; step 2 is `SeedSampleData`, and it runs only when step 1 succeeded, because `main.go` stops the program when `MigrateDB` fails (U-06). `remigrate` adds step 3, a second `MigrateDB`: the next start of the program. It runs whether or not step 1 succeeded, because the next start runs `MigrateDB` again either way (U-07).
+2. **A fresh database gets the current schema and the sample items.** `SeedSampleData` adds its 31 sample task items only when `task_items` has no row that is not deleted (U-01). A legacy install with no legacy items gets the same 31 (U-02).
+3. **An upgrade keeps the tracker responses**: the two legacy responses are still there after it (U-02, U-04, U-06).
+4. **Legacy tracker items should arrive in `task_items`; today they do not** (known issue KI-1). A row of `task_items` that came from a legacy table carries that table's name in `legacy_table`; the report counts those rows as `rows task_items (legacy)`. On the B2 fixture the count is `0` after the first start (U-04) and after the next (U-05), while the two legacy rows stay in `tracker_items` and `student_tracker_items`. The correct behaviour, the tbd feature `legacy-items-carried`, is a count of `2`, and the same `2` after a second start.
+5. **A repeated `MigrateDB` should be a no-op; today it can fail** (known issue KI-2). When `task_items` is empty and a legacy tracker table has rows, `MigrateDB` fails with `SQL logic error: no such column: due_date (1)` and leaves `tracker_responses` without its `due_date` column and without the index `idx_tr_due_date` (U-06); every later start fails the same way (U-07). When `task_items` has rows, a second `MigrateDB` succeeds (U-03, U-05). The correct behaviour, the tbd feature `repeat-migrate-noop`, is `ok` for every `MigrateDB` on an already migrated database.
+6. **ClassGo's own tests pin today's behaviour** (U-08, U-09). A fix of KI-1 or KI-2 changes what `TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior` pins, so the fix changes that test in the same change.
+7. **A fixture is refused when it cannot be read or does not load**, and then no step runs (U-10, U-11).
+
+## Commands
+
+- **`migration upgrade FIXTURE`** loads `FIXTURE` (a path to a SQL file) into a new SQLite file, runs steps 1 and 2, and prints the report (U-02, U-04, U-06).
+- **`migration remigrate FIXTURE`** does the same, then step 3, and prints the report (U-03, U-05, U-07).
+- **`migration fresh`** runs steps 1 and 2 on an empty SQLite file, with no fixture, and prints the report (U-01).
+- **`migration gotest PKG NAME`** runs ClassGo's own go test `NAME` in package `PKG` of the implementation and prints exactly `PASS NAME` with exit 0, or `FAIL NAME` with exit 1 (shapeware spec §6) (U-08, U-09).
+- These are the only forms. Any other command line, including a verb with too few or too many operands, prints the usage text `usage: migration upgrade FIXTURE | remigrate FIXTURE | fresh | gotest PKG NAME` on standard error with exit 2 (U-12 to U-15).
+
+## Output rules
+
+The report is closed: exactly these lines, in this order, and nothing else, with exit 0 whatever a step returned. It describes the surface, not the implementation's internals, so an implementation has nothing to add.
+
+1. One line per step that the verb has: `step 1 MigrateDB: R`, `step 2 SeedSampleData: R`, and for `remigrate` `step 3 MigrateDB: R`. `R` is `ok`; or `error: ` and the error text; or `not run` (rule 1). The error text is the error as the database layer returns it, normalized: every run of white space, line breaks included, becomes one space, and the ends are trimmed.
+2. `rows T: N` for `T` = `tracker_items`, `student_tracker_items`, `task_items`, in that order; then `rows task_items (legacy): N`, the rows of `task_items` whose `legacy_table` is not null; then `rows T: N` for `tracker_responses` and `users`. `N` is the row count, or the word `absent` when the table does not exist.
+3. `column tracker_responses.due_date: present` or `absent`.
+4. `index idx_tr_due_date: present` or `absent`.
+
+Errors of the launcher itself go to standard error as one line, exit 1: `error: cannot read fixture FIXTURE` (U-10), and `error: fixture FIXTURE does not load: TEXT`, the database layer's error normalized as above (U-11).
+
+## Not covered
+
+- The legacy Memos credential import, beyond ClassGo's own test (U-09).
+- Which items a fixed upgrade leaves in `task_items` besides the legacy ones (whether the 31 sample items are added to an upgraded install). The tbd features leave that count open (`...`); it is an open question for the owner.
+- Whether the responses of legacy items are relinked to the new `task_items` ids; the report counts responses only.
+- Databases from versions between the oldest legacy schema and today, other than the interrupted first start.
+- A `gotest` of a test that fails: the lint allows a `gotest` assertion only in its passing form.
+- Concurrency (two processes starting on one file), file permissions, a full disk.
+
+## Assertions from real runs
+
+Captured on 2026-11-28 from the reference: the harness built by this folder's lifecycle against the certified commit, on the venue recorded in `SKILL.md`. Assertions U-04 to U-08 pin today's behaviour, known issues KI-1 and KI-2 included.
+
+### U-01
+A new install: an empty database through the boot order gets the current schema and the 31 sample task items.
+```console
+$ migration fresh
+step 1 MigrateDB: ok
+step 2 SeedSampleData: ok
+rows tracker_items: 0
+rows student_tracker_items: 0
+rows task_items: 31
+rows task_items (legacy): 0
+rows tracker_responses: 0
+rows users: 0
+column tracker_responses.due_date: present
+index idx_tr_due_date: present
+```
+exit: 0
+
+### U-02
+The control: a legacy install with no legacy tracker items upgrades; its two tracker responses are kept.
+```console
+$ migration upgrade examples/legacy-no-tracker-items.sql
+step 1 MigrateDB: ok
+step 2 SeedSampleData: ok
+rows tracker_items: 0
+rows student_tracker_items: 0
+rows task_items: 31
+rows task_items (legacy): 0
+rows tracker_responses: 2
+rows users: 0
+column tracker_responses.due_date: present
+index idx_tr_due_date: present
+```
+exit: 0
+
+### U-03
+The control started again: the second MigrateDB is a no-op.
+```console
+$ migration remigrate examples/legacy-no-tracker-items.sql
+step 1 MigrateDB: ok
+step 2 SeedSampleData: ok
+step 3 MigrateDB: ok
+rows tracker_items: 0
+rows student_tracker_items: 0
+rows task_items: 31
+rows task_items (legacy): 0
+rows tracker_responses: 2
+rows users: 0
+column tracker_responses.due_date: present
+index idx_tr_due_date: present
+```
+exit: 0
+
+### U-04
+Today's behaviour for a legacy install with tracker items (KI-1): the upgrade succeeds, but neither legacy item reaches task_items; only the sample items are there.
+```console
+$ migration upgrade examples/legacy-tracker-items.sql
+step 1 MigrateDB: ok
+step 2 SeedSampleData: ok
+rows tracker_items: 1
+rows student_tracker_items: 1
+rows task_items: 31
+rows task_items (legacy): 0
+rows tracker_responses: 2
+rows users: 0
+column tracker_responses.due_date: present
+index idx_tr_due_date: present
+```
+exit: 0
+
+### U-05
+Today's behaviour on the next start (KI-1): MigrateDB succeeds because the sample items made task_items non-empty, so the legacy items are never carried over.
+```console
+$ migration remigrate examples/legacy-tracker-items.sql
+step 1 MigrateDB: ok
+step 2 SeedSampleData: ok
+step 3 MigrateDB: ok
+rows tracker_items: 1
+rows student_tracker_items: 1
+rows task_items: 31
+rows task_items (legacy): 0
+rows tracker_responses: 2
+rows users: 0
+column tracker_responses.due_date: present
+index idx_tr_due_date: present
+```
+exit: 0
+
+### U-06
+Today's behaviour for an install whose first start stopped between MigrateDB and SeedSampleData (KI-2): MigrateDB enters the task_items migration, rebuilds tracker_responses without due_date and fails creating idx_tr_due_date; the start stops there.
+```console
+$ migration upgrade examples/upgraded-once-empty-task-items.sql
+step 1 MigrateDB: error: SQL logic error: no such column: due_date (1)
+step 2 SeedSampleData: not run
+rows tracker_items: 1
+rows student_tracker_items: 1
+rows task_items: 0
+rows task_items (legacy): 0
+rows tracker_responses: 2
+rows users: 0
+column tracker_responses.due_date: absent
+index idx_tr_due_date: absent
+```
+exit: 0
+
+### U-07
+Today's behaviour on the next start (KI-2): MigrateDB fails the same way again, so the install cannot start.
+```console
+$ migration remigrate examples/upgraded-once-empty-task-items.sql
+step 1 MigrateDB: error: SQL logic error: no such column: due_date (1)
+step 2 SeedSampleData: not run
+step 3 MigrateDB: error: SQL logic error: no such column: due_date (1)
+rows tracker_items: 1
+rows student_tracker_items: 1
+rows task_items: 0
+rows task_items (legacy): 0
+rows tracker_responses: 2
+rows users: 0
+column tracker_responses.due_date: absent
+index idx_tr_due_date: absent
+```
+exit: 0
+
+### U-08
+ClassGo's characterization test of the legacy tracker items passes: it pins KI-1 (boot order) and KI-2 (second MigrateDB) as today's behaviour.
+```console
+$ migration gotest ./internal/database TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior
+PASS TestLegacyInstall_LegacyTrackerItemsMigration_PinnedBehavior
+```
+exit: 0
+
+### U-09
+ClassGo's characterization test of the legacy install without tracker items passes: three MigrateDB runs succeed and the Memos credential import is idempotent and leaves its source untouched.
+```console
+$ migration gotest ./internal/database TestLegacyInstall_MigrateDBAndMemos_IdempotentAndUntouched
+PASS TestLegacyInstall_MigrateDBAndMemos_IdempotentAndUntouched
+```
+exit: 0
+
+### U-10
+A fixture that does not exist is refused.
+```console
+$ migration upgrade examples/missing.sql
+error: cannot read fixture examples/missing.sql
+```
+exit: 1
+
+### U-11
+A fixture that is not SQL is refused, with the driver's error.
+```console
+$ migration upgrade examples/not-sql.sql
+error: fixture examples/not-sql.sql does not load: SQL logic error: near "this": syntax error (1)
+```
+exit: 1
+
+### U-12
+A verb without its fixture prints the usage.
+```console
+$ migration upgrade
+usage: migration upgrade FIXTURE | remigrate FIXTURE | fresh | gotest PKG NAME
+```
+exit: 2
+
+### U-13
+No verb prints the usage.
+```console
+$ migration
+usage: migration upgrade FIXTURE | remigrate FIXTURE | fresh | gotest PKG NAME
+```
+exit: 2
+
+### U-14
+An unknown verb prints the usage.
+```console
+$ migration downgrade examples/legacy-tracker-items.sql
+usage: migration upgrade FIXTURE | remigrate FIXTURE | fresh | gotest PKG NAME
+```
+exit: 2
+
+### U-15
+`fresh` takes no fixture.
+```console
+$ migration fresh examples/legacy-tracker-items.sql
+usage: migration upgrade FIXTURE | remigrate FIXTURE | fresh | gotest PKG NAME
+```
+exit: 2
+
