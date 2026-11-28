@@ -9,7 +9,7 @@ metadata:
   implementation: "https://github.com/qiangli/classgo.git"
   reference-commit: "1dd60641b46b27c3f2defeb2208873aee65da0b0"
   candidate-files: "internal/backup/*.go"
-  build-outputs: "bin config.json"
+  build-outputs: "bin"
   regression: "go test -count=1 ./internal/... ."
   check-tests: "bashy --bashsharp checks/acceptance.bsh"
 ---
@@ -40,7 +40,7 @@ This folder specifies the `data-backup-restore` surface of `https://github.com/q
 2. If a band floor is set (`metadata.min-band` or the feature's `band:`) and your registered band is lower or unknown: stop and ask the operator. No floor is set today; every band in `dag.md` is `none` or `unmeasured`.
 3. Make a work copy of the **implementation**, not of this folder: a fresh clone or `git worktree` of the resolved repository under `.shapeware/work/data-backup-restore-<YYYYMMDD-HHMMSS>/` (UTC), a new one every time.
 4. Change only the files `metadata.candidate-files` lists. Never change this folder's `CONTRACT.md`, `checks/`, `contract.bsh`, `dag.md`, `harness/` or `scripts/`; you may add `features.yaml` lines. A spec change is the owner's decision, offered separately (`checks/candidate.bsh --spec-change`).
-5. From this folder run `bashy --bashsharp checks/candidate.bsh <work copy>`. It builds the copy into a scratch folder, runs this folder's checks and ClassGo's regression suite (`metadata.regression`) on it, and prints the copy's variant id (`VARIANT ...`); use it as printed.
+5. From this folder run `bashy --bashsharp checks/candidate.bsh <work copy>`. It builds the copy into a scratch folder, runs this folder's checks and ClassGo's regression suite (`metadata.regression`, in a scratch copy) on it, and prints the copy's variant id (`VARIANT ...`); use it as printed.
 6. Only if no line says FAIL: report the copy and its lines (**Report**). Do not merge, deploy or approve it yourself; the owner decides.
 
 **Report**: what you ran, the PASS/FAIL/TBD lines, the feature or known-issue id, the variant id if any, and every claim you did not measure.
@@ -60,7 +60,9 @@ This folder specifies the `data-backup-restore` surface of `https://github.com/q
 | `/api/v1/restore` | `internal/handlers/purge.go` | no: it un-deletes one soft-deleted record and does not read a backup |
 | Exports, imports, purge | `internal/handlers/` | no; the full Data management lift |
 
-The harness (`harness/main.go`, `package main`) is part of this folder, not of ClassGo: the `build` step compiles this folder's copy against the implementation with `go build -overlay`, so a work copy cannot change what judges it, and the classgo binary never contains it. It opens only the SQLite files it makes under a fresh temporary folder, never `~/.classgo`, a repository `config.json`, a real data folder or a credential, and it uses no network.
+The harness (`harness/main.go`, `package main`) is part of this folder, not of ClassGo: the `build` step compiles this folder's copy, alone, against the implementation with `go build -overlay`, so a work copy cannot change what judges it, and the classgo binary never contains it. It opens only the SQLite files it makes under a fresh temporary folder, never `~/.classgo`, a repository `config.json`, a real data folder or a credential, and it uses no network. A fixture may only insert rows: any other statement (`ATTACH`, `VACUUM INTO`, `PRAGMA`, ...) is refused before anything runs, and the fixture's connection may attach no database (`CONTRACT.md`, "Input: the fixture file").
+
+`checks/candidate.bsh` fails fast: it compares every file first and builds or runs nothing of a copy that fails a comparison. `checks/selftest.bsh` shows that, and that the regression suite writes nothing into the copy.
 
 ## Known issues
 
@@ -103,5 +105,5 @@ Not required of other implementations; this is how this build is operated.
 
 - The `build` step compiles this folder's harness against the implementation into the bin folder as `backup-harness`, compiles the `internal/backup` test package once into a Go build cache in the same folder, and writes the launcher `backup-restore` there, a wrapper of `scripts/launcher.sh` that names the implementation, the harness and the Go caches.
 - Go always runs with `GOPROXY=off`, `GOFLAGS=-mod=readonly` and `GOWORK=off`, so it never downloads a module and no `go.work` above the implementation changes what is built or tested.
-- `checks/candidate.bsh` is the reusable lifted-surface grader with one addition (step 3a): it runs `metadata.regression` in the work copy and fails the candidate if that fails.
-- `metadata.build-outputs` leaves out `bin/` (what `make build` writes) and the root `config.json`: ClassGo's root-package tests (`go test .`, part of `make test` and of `metadata.regression`) write a `config.json` into the checkout they run in, so a checkout that has run its tests holds one that a fresh work copy does not.
+- `checks/candidate.bsh` is the reusable lifted-surface grader with two additions: it fails fast (no build or run after a failed comparison), and (step 3a) it runs `metadata.regression` on a scratch copy of the work copy and fails the candidate if that fails.
+- `metadata.build-outputs` leaves out `bin/` (what `make build` writes) and nothing else. ClassGo's root-package tests (`go test .`, part of `make test` and of `metadata.regression`) write a `config.json` into the checkout they run in; `checks/candidate.bsh` compares every file before it runs anything and runs the regression suite in a scratch copy, so that file never reaches a work copy. An installed checkout that has run `make test` holds one, though, and every candidate then fails on `config.json`: remove that test-written file before grading.

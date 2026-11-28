@@ -48,7 +48,7 @@ printf 'implementation: %s\n' "$impl"
 ```
 
 ### build
-Compile this folder's harness (`harness/main.go`, laid over the implementation with `go build -overlay`, so the implementation's own copy of the folder, if any, is never used) against the resolved implementation (or the work copy named by `IMPL`) into the bin folder, compile the backup test package once into the bin folder's Go build cache (outside any Go workspace, offline), and write the `backup-restore` launcher beside the harness.
+Compile this folder's harness, `harness/main.go` and nothing else, against the resolved implementation (or the work copy named by `IMPL`) into the bin folder, compile the backup test package once into the bin folder's Go build cache (outside any Go workspace, offline), and write the `backup-restore` launcher beside the harness. The harness is laid over the implementation with `go build -overlay` as the only file of a package directory that does not exist there (a fresh random name, checked absent), so no file of the implementation, its copy of this folder included, joins the harness package.
 Effects: read, write, exec
 Band: unmeasured
 
@@ -61,7 +61,8 @@ bin=$(cd "$bin" && pwd -P)
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 export GOWORK=off GOFLAGS=-mod=readonly GOPROXY=off GOCACHE="$bin/gocache"
 modcache=$(cd "$impl" && go env GOMODCACHE)
-pkg=shapeware/data-backup-restore/harness
+pkg=zz_shapeware_harness_$(od -An -N4 -tx4 /dev/urandom | tr -d ' ')
+[ ! -e "$impl/$pkg" ] || { echo "build: $impl/$pkg exists; run build again" >&2; exit 1; }
 printf '{"Replace":{"%s/%s/main.go":"%s/harness/main.go"}}\n' "$impl" "$pkg" "$(pwd -P)" > "$bin/overlay.json"
 (cd "$impl" && go build -overlay "$bin/overlay.json" -o "$bin/backup-harness" "./$pkg")
 (cd "$impl" && go test -count=1 -run '^$' ./internal/backup >/dev/null)

@@ -32,11 +32,17 @@ roundtrip)
 gotest)
   [ $# -eq 3 ] || { echo "usage: gotest PKG NAME" >&2; exit 2; }
   pkg=$2 name=$3
+  # NAME is one top-level test: Test and then letters, digits or "_", so
+  # it can never be a regular expression that matches other tests.
   case $name in
     Test*) ;;
     *) echo "FAIL $name"; exit 1 ;;
   esac
-  # One package inside the implementation: "." or "./" and a clean path.
+  case ${name#Test} in
+    "" | *[!A-Za-z0-9_]*) echo "FAIL $name"; exit 1 ;;
+  esac
+  # One package inside the implementation: "." or "./" and a clean path,
+  # with no empty, "." or ".." segment and no "..." pattern.
   case $pkg in
     .) ;;
     ./*)
@@ -47,10 +53,12 @@ gotest)
     *) echo "FAIL $name"; exit 1 ;;
   esac
   # -v so a run that matched no test ("no tests to run", exit 0) is a FAIL:
-  # the named test itself must report "--- PASS: NAME".
+  # the named test itself must report "--- PASS: NAME", exactly once.
   log=$(cd "$impl" && go test -count=1 -v -run "^${name}\$" "$pkg" 2>&1)
   rc=$?
-  if [ $rc -eq 0 ] && printf '%s\n' "$log" | grep -q "^--- PASS: ${name} "; then
+  passes=$(printf '%s\n' "$log" | grep -c -- "^--- PASS: ${name} ")
+  others=$(printf '%s\n' "$log" | grep -c -- "^--- ")
+  if [ $rc -eq 0 ] && [ "$passes" -eq 1 ] && [ "$others" -eq 1 ]; then
     echo "PASS $name"
     exit 0
   fi
