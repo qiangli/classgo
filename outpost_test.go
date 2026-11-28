@@ -933,3 +933,37 @@ func TestOutpostSSO_IdentityFromSignedHeaderOnly(t *testing.T) {
 		}
 	}
 }
+
+// TestClientIP_TrustsForwardedOnlyFromLoopback: X-Forwarded-For and X-Real-IP
+// name the client only when the direct peer is loopback (Outpost on the same
+// host); from any other peer the peer's own address is the client address.
+func TestClientIP_TrustsForwardedOnlyFromLoopback(t *testing.T) {
+	tests := []struct {
+		name, remote, xff, xri, want string
+	}{
+		{"LAN peer, no headers", "192.0.2.7:5000", "", "", "192.0.2.7"},
+		{"LAN peer ignores X-Forwarded-For", "192.0.2.7:5000", "203.0.113.9", "", "192.0.2.7"},
+		{"LAN peer ignores X-Real-IP", "192.0.2.7:5000", "", "203.0.113.9", "192.0.2.7"},
+		{"IPv6 LAN peer ignores headers", "[2001:db8::7]:5000", "203.0.113.9", "", "2001:db8::7"},
+		{"loopback peer, X-Forwarded-For", "127.0.0.1:5000", "203.0.113.9", "", "203.0.113.9"},
+		{"loopback peer, first X-Forwarded-For entry", "127.0.0.1:5000", "203.0.113.9, 198.51.100.1", "", "203.0.113.9"},
+		{"loopback peer, X-Real-IP", "127.0.0.1:5000", "", "203.0.113.9", "203.0.113.9"},
+		{"IPv6 loopback peer, X-Forwarded-For", "[::1]:5000", "203.0.113.9", "", "203.0.113.9"},
+		{"loopback peer, no headers", "127.0.0.1:5000", "", "", "127.0.0.1"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.RemoteAddr = tc.remote
+			if tc.xff != "" {
+				req.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			if tc.xri != "" {
+				req.Header.Set("X-Real-IP", tc.xri)
+			}
+			if got := handlers.ClientIP(req); got != tc.want {
+				t.Errorf("ClientIP = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

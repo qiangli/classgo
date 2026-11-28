@@ -65,6 +65,14 @@
     - session request POST /api/login '{"email":"nora.quinn@example.test","password":"pw-nora-2","action":"setup"}' => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
     - session request POST /api/login '{"email":"smith@example.com","password":"wrong-1"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
     - session gotest . TestLogin_RateLimitLocksOutAfterFailures => PASS TestLogin_RateLimitLocksOutAfterFailures
+- id: client-address
+  status: verified
+  critical: true
+  effort: 1
+  resolves: KI-8
+  intent: The client address the lockouts count by is the direct peer's address; X-Forwarded-For and X-Real-IP name the client only when the direct peer is loopback, where Outpost runs and overwrites X-Forwarded-For.
+  acceptance:
+    - session gotest . TestClientIP_TrustsForwardedOnlyFromLoopback => PASS TestClientIP_TrustsForwardedOnlyFromLoopback
 - id: require-auth
   status: verified
   critical: true

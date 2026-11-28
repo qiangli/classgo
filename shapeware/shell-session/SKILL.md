@@ -109,11 +109,12 @@ The launcher never reads a real ClassGo database, `~/.classgo`, a repository `co
   expires: 2027-02-28
   todo: none
   fixed-by: switcher-lockout
-- KI-8 [open] feature:login-lockout security finding, see manager
+- KI-8 [fixed] feature:login-lockout the client address did not come from the direct peer only -> fixed: the client address is the direct peer's; `X-Forwarded-For` and `X-Real-IP` count only when the direct peer is loopback, where Outpost runs (C-165); requests from the local network are counted by their own address
   retry: 0
-  cause: suspected (code reading 2026-11-28; the details are with the manager)
+  cause: proven (code reading 2026-11-28 and TestClientIP_TrustsForwardedOnlyFromLoopback; ClientIP now trusts the forwarding headers from a loopback peer only)
   expires: 2027-02-28
   todo: none
+  fixed-by: client-address
 - KI-9 [fixed] feature:sso-refusals the SSO identity did not come only from the signed header -> fixed: the identity is the signed `X-Periscope-User`; a `Remote-User` that is present and differs from it (in anything but letter case) is refused with 403 and no session (C-155); Outpost stamps both equal, so cloud logins are unchanged (C-154)
   retry: 0
   cause: proven (code reading 2026-11-28 and TestOutpostSSO_IdentityFromSignedHeaderOnly; OutpostSSO now reads the email from X-Periscope-User only)

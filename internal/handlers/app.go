@@ -993,22 +993,30 @@ func (a *App) HandleSettings(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ClientIP extracts the real client IP from the request.
+// ClientIP returns the client address the request came from. The
+// X-Forwarded-For and X-Real-IP headers are trusted only when the direct peer
+// (RemoteAddr) is a loopback address: Outpost, the only proxy in front of
+// ClassGo, runs on the same host and overwrites X-Forwarded-For. From any
+// other peer the headers are ignored and the peer's own address is used, so a
+// caller cannot choose the address the lockouts and the audit see.
 func ClientIP(r *http.Request) string {
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		if idx := strings.Index(fwd, ","); idx != -1 {
-			return strings.TrimSpace(fwd[:idx])
-		}
-		return strings.TrimSpace(fwd)
+	peer := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(peer); err == nil {
+		peer = host
 	}
-	if ip := r.Header.Get("X-Real-IP"); ip != "" {
+	if ip := net.ParseIP(peer); ip == nil || !ip.IsLoopback() {
+		return peer
+	}
+	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+		first, _, _ := strings.Cut(fwd, ",")
+		if first = strings.TrimSpace(first); first != "" {
+			return first
+		}
+	}
+	if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); ip != "" {
 		return ip
 	}
-	host := r.RemoteAddr
-	if idx := strings.LastIndex(host, ":"); idx != -1 {
-		return host[:idx]
-	}
-	return host
+	return peer
 }
 
 // ValidatePIN checks the PIN based on the current mode.
