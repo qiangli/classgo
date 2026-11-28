@@ -3,9 +3,11 @@ id: 8c071f1a9c56
 kind: test
 title: S1c Characterize cross-app seams and handlers in Go tests
 seq: 9
-status: todo
+status: assigned
 priority: p0
 created: 2026-11-27T23:48:13.869876Z
+weave: 3
+assignee: genie-glm-5.3
 sprint: 733
 sprint_id: 3c30ec91-67f6-5b4d-822d-32181b401eba
 sprint_title: ClassGo sub-apps and Bashy shaping pilot
