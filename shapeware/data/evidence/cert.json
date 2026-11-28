@@ -1,13 +1,13 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "36edd9efc22bedb6d3d52dbad1d94c8f8a6b628956f811e5eb0eca6b5b802fa7",
+  "contract_sha256": "bdc8cd6a46fa99da13be02f29069013f383eec91ff78414908573c4d13dd9a86",
   "candidate": {
     "name": "cg-data",
-    "digest": "sha256:d69e0de8634c2ba27b349b30a4eb776bb1fcc1dd02243002be09e88d9f13b28e"
+    "digest": "sha256:d74437f32322cd3fe4cad511e92cabb9cc2f997a2ea2a831624bcaa9a6e24773"
   },
   "reference": {
     "name": "cg-data",
-    "digest": "sha256:d69e0de8634c2ba27b349b30a4eb776bb1fcc1dd02243002be09e88d9f13b28e"
+    "digest": "sha256:d74437f32322cd3fe4cad511e92cabb9cc2f997a2ea2a831624bcaa9a6e24773"
   },
   "environment": {
     "os": "darwin",
@@ -120,7 +120,11 @@
         "D-098": "PASS",
         "D-099": "PASS",
         "D-100": "PASS",
-        "D-101": "PASS"
+        "D-101": "PASS",
+        "D-102": "PASS",
+        "D-103": "PASS",
+        "D-104": "PASS",
+        "D-105": "PASS"
       },
       {
         "D-001": "PASS",
@@ -223,7 +227,11 @@
         "D-098": "PASS",
         "D-099": "PASS",
         "D-100": "PASS",
-        "D-101": "PASS"
+        "D-101": "PASS",
+        "D-102": "PASS",
+        "D-103": "PASS",
+        "D-104": "PASS",
+        "D-105": "PASS"
       },
       {
         "D-001": "PASS",
@@ -326,7 +334,11 @@
         "D-098": "PASS",
         "D-099": "PASS",
         "D-100": "PASS",
-        "D-101": "PASS"
+        "D-101": "PASS",
+        "D-102": "PASS",
+        "D-103": "PASS",
+        "D-104": "PASS",
+        "D-105": "PASS"
       }
     ]
   },
@@ -1041,8 +1053,36 @@
       "status": "PASS",
       "detail": "ok",
       "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "D-102",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "D-103",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "D-104",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "D-105",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T18:54:13Z",
-  "seal": "94c26594166739066b4ca9ac3f54ac1e069846904de0f8e8e95aeabfe3e24917"
+  "timestamp": "2026-11-28T19:47:15Z",
+  "seal": "a1a79b835ebbb4a093821af49afd4e5e8aa21784d4a45471e0beb7462b777b33"
 }

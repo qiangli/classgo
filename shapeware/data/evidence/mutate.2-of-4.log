@@ -176,5 +176,12 @@ KILLED cli D-095/key/teacher_attendance
 KILLED cli D-096/exit
 KILLED cli D-098/exit
 KILLED cli D-100/exit
-shard 2/4 of 713 mutants
-strength 178/178
+KILLED cli D-102/exit
+KILLED cli D-103/key/summary
+KILLED cli D-103/key/students
+KILLED cli D-103/key/location
+KILLED cli D-104/key/body
+KILLED cli D-104/key/status
+KILLED cli D-105/exit
+shard 2/4 of 739 mutants
+strength 185/185
