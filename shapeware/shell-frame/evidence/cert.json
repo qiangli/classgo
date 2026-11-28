@@ -1,13 +1,13 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "dd7c366aa69cc80a965532a8e9e2a2907569232ee8ffeed6089071e219cd7097",
+  "contract_sha256": "ac6dbd337af76e665b97c5e57a3ebfb5ced53d9a0aa499d0267348c91784f1b0",
   "candidate": {
     "name": "shellframe",
-    "digest": "sha256:ace206423a915ba578be2124f71f8b963bf58f4292131bb8ce122a4bbb764c4a"
+    "digest": "sha256:63c22d5a3b6dc7da169beaa7793ce471020754377801ddb9479f3c938c828f18"
   },
   "reference": {
     "name": "shellframe",
-    "digest": "sha256:ace206423a915ba578be2124f71f8b963bf58f4292131bb8ce122a4bbb764c4a"
+    "digest": "sha256:63c22d5a3b6dc7da169beaa7793ce471020754377801ddb9479f3c938c828f18"
   },
   "environment": {
     "os": "darwin",
@@ -1583,6 +1583,6 @@
       "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T21:09:04Z",
-  "seal": "6b13fba56ec05c12eb644f3767dc0a8810445ffe67344713a5ad19643225c1f4"
+  "timestamp": "2026-11-28T22:15:08Z",
+  "seal": "5e1ceeda2b44c16c58ee67567b18a256418782746fd03630c3b879cf93117e5b"
 }

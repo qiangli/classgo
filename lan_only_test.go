@@ -250,6 +250,14 @@ func TestSchedulerWebSocketSameOrigin(t *testing.T) {
 		{"malformed: user info", []string{"http://u@" + host}, "", "", http.StatusForbidden},
 		{"malformed: empty port", []string{"http://127.0.0.1:"}, "", "", http.StatusForbidden},
 		{"malformed: bad port", []string{"http://127.0.0.1:99999"}, "", "", http.StatusForbidden},
+		{"IPv6 literal in brackets", []string{"http://[::1]:8080"}, "[::1]:8080", "", http.StatusSwitchingProtocols},
+		{"IPv6 literal, default port", []string{"http://[2001:db8::1]"}, "[2001:db8::1]", "", http.StatusSwitchingProtocols},
+		{"brackets around a name", []string{"http://[classgo.test]"}, "[classgo.test]", "", http.StatusForbidden},
+		{"brackets around a name, with port", []string{"http://[classgo.test]:8080"}, "[classgo.test]:8080", "", http.StatusForbidden},
+		{"brackets around IPv4", []string{"http://[127.0.0.1]:" + port}, "[127.0.0.1]:" + port, "", http.StatusForbidden},
+		{"brackets around IPv4-mapped IPv6", []string{"http://[::ffff:127.0.0.1]"}, "[::ffff:127.0.0.1]", "", http.StatusForbidden},
+		{"unclosed bracket", []string{"http://[::1"}, "[::1", "", http.StatusForbidden},
+		{"empty brackets", []string{"http://[]:8080"}, "[]:8080", "", http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := http.Header{}
