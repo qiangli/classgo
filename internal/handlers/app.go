@@ -316,7 +316,9 @@ func (a *App) resolveAdmin(idOrEmail string) (username, role string) {
 // administrators entry matched by email alias or by username — never from the
 // typed form, so every way of naming one account ("John", "COMPUTER\John",
 // "JOHN", its email alias) spends one LoginLimiter budget. It is "admin:" and
-// the record's bare, lower-cased account name; an entry for the process owner
+// the record's lower-cased canonical name: on Windows the full principal
+// (DOMAIN\user), so two principals with the same account part never share
+// one; elsewhere the bare account name. An entry for the process owner
 // shares the owner's key. On Windows the returned username, the OS
 // authentication input, is the matched record's principal, so the account
 // authorized is the account authenticated; elsewhere it is the typed name.
@@ -340,6 +342,15 @@ func (a *App) resolveAdminAccount(idOrEmail string) (username, role, limiterKey 
 		if a.windowsNames() {
 			username = record
 		}
+	}
+	if a.windowsNames() {
+		// On Windows the account is the full principal, DOMAIN\user: its
+		// bare, qualified and email forms all resolved to this record, and
+		// two principals with the same account part are two accounts.
+		if strings.EqualFold(strings.TrimSpace(record), strings.TrimSpace(a.ProcessUser)) {
+			record = a.ProcessUser
+		}
+		return username, role, "admin:" + strings.ToLower(strings.TrimSpace(record))
 	}
 	if sameUser(record, a.ProcessUser) {
 		record = a.ProcessUser

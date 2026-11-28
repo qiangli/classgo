@@ -301,3 +301,56 @@ func TestAdminWindowsPrincipal(t *testing.T) {
 		}
 	}
 }
+
+// TestAdminLockoutKeyWindowsPrincipal: on Windows the admin lockout key is the
+// canonical full principal, DOMAIN\user. Its bare, qualified (any letter
+// case) and email forms share one budget, and two principals with the same
+// account part in different domains never share one.
+func TestAdminLockoutKeyWindowsPrincipal(t *testing.T) {
+	app := &App{
+		principalOS: "windows",
+		ProcessUser: `DESKTOP-ABC\John`,
+		Administrators: []models.Administrator{
+			{Username: `OFFICE\Pat`, Email: "pat.admin@example.org", Role: "admin"},
+			{Username: `HOME\Pat`, Email: "pat.home@example.org", Role: "admin"},
+			{Username: `OFFICE\John`, Role: "admin"},
+			{Username: `desktop-abc\john`, Email: "john.owner@example.org", Role: "admin"},
+		},
+		LoginLimiter: NewLoginLimiter(),
+	}
+	groups := map[string][]string{
+		`OFFICE\Pat`:  {`OFFICE\Pat`, `office\PAT`, "Pat", "pat.admin@example.org", "PAT.Admin@Example.org"},
+		`HOME\Pat`:    {`HOME\Pat`, `home\pat`, "pat.home@example.org"},
+		"owner":       {`DESKTOP-ABC\John`, `desktop-abc\JOHN`, "John", "john.owner@example.org"},
+		`OFFICE\John`: {`OFFICE\John`, `office\john`},
+	}
+	seen := map[string]string{}
+	for name, forms := range groups {
+		_, _, want := app.resolveAdminAccount(forms[0])
+		if want == "" {
+			t.Fatalf("%s: no key for %q", name, forms[0])
+		}
+		for _, f := range forms {
+			if _, _, got := app.resolveAdminAccount(f); got != want {
+				t.Errorf("%s: key for %q = %q, want %q", name, f, got, want)
+			}
+		}
+		if other, ok := seen[want]; ok {
+			t.Errorf("%s and %s share the key %q", name, other, want)
+		}
+		seen[want] = name
+	}
+
+	// Locking one Pat leaves the other Pat open, from the same address.
+	_, _, home := app.resolveAdminAccount("pat.home@example.org")
+	_, _, office := app.resolveAdminAccount("Pat")
+	for i := 0; i < 5; i++ {
+		app.LoginLimiter.RecordFailure(home, "192.0.2.1")
+	}
+	if app.LoginLimiter.Check(home, "192.0.2.1") <= 0 {
+		t.Errorf("HOME\\Pat not locked after five failures")
+	}
+	if app.LoginLimiter.Check(office, "192.0.2.1") > 0 {
+		t.Errorf("OFFICE\\Pat locked by HOME\\Pat's failures")
+	}
+}
