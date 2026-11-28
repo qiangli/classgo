@@ -8,11 +8,20 @@
   status: verified
   critical: false
   effort: 3
-  intent: A student sees a date line, then seven totals in a fixed order, and never their id or name. Today the date line reads "undefined" for every report the app builds (known issue KI-3).
+  intent: A student sees a date line, then seven totals in a fixed order, and never their id or name.
   acceptance:
     - weekly-summary render examples/week.json --expect examples/week.txt => match
     - weekly-summary render examples/single-day.json --expect examples/week.txt => ERROR 1 mismatch
     - weekly-summary render examples/lowercase-range.json => 2026-11-16 to 2026-11-22 / 6 / Total Hours / 3 / Days Attended / 1 / Tasks Done / 4 / Tasks Total / 25 / Completion % / 0 / Late / 3 / Streak
+- id: date-line
+  status: verified
+  critical: false
+  effort: 1
+  resolves: KI-3
+  intent: A student sees the dates of the report above the totals; one date when the report covers one day.
+  acceptance:
+    - weekly-summary render examples/week.json => 2026-02-09 to 2026-02-15 / 7.5 / Total Hours / 4 / Days Attended / 2 / Tasks Done / 2 / Tasks Total / 100 / Completion % / 1 / Late / 2 / Streak
+    - weekly-summary render examples/single-day.json => 2026-11-18 / 2.0 / Total Hours / 1 / Days Attended / 2 / Tasks Done / 3 / Tasks Total / 66.7 / Completion % / 0 / Late / 1 / Streak
 - id: card-rules
   status: verified
   critical: false
@@ -20,8 +29,8 @@
   intent: A total with no value gives no card, a zero still gives one, and a week with nothing to show says so.
   acceptance:
     - weekly-summary render examples/no-data.json => No data for selected period
-    - weekly-summary render examples/sparse.json => undefined / 0 / Total Hours / 0 / Days Attended / 0 / Tasks Done / 0 / Completion % / 0 / Streak
-    - weekly-summary render examples/single-day.json => undefined / 2.0 / Total Hours / 1 / Days Attended / 2 / Tasks Done / 3 / Tasks Total / 66.7 / Completion % / 0 / Late / 1 / Streak
+    - weekly-summary render examples/sparse.json => 2026-11-23 to 2026-11-29 / 0 / Total Hours / 0 / Days Attended / 0 / Tasks Done / 0 / Completion % / 0 / Streak
+    - weekly-summary render examples/single-day.json => 2026-11-18 / 2.0 / Total Hours / 1 / Days Attended / 2 / Tasks Done / 3 / Tasks Total / 66.7 / Completion % / 0 / Late / 1 / Streak
 - id: report-input
   status: verified
   critical: false
