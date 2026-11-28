@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"classgo/internal/auth"
@@ -826,5 +827,55 @@ func TestSetInitialPassword_CreateOnly(t *testing.T) {
 	u, _ = users.Get(db, "t001")
 	if users.VerifyPassword(u, "pw") != nil {
 		t.Error("password not set on a row that had none")
+	}
+}
+
+// TestLoginLockoutHoldsUnderConcurrency: the lockout check and the recording
+// of a failure are one step per (account, address). A burst of concurrent
+// wrong-password attempts on one account from one address, through the user
+// login and the switcher's user add together, gets exactly five credential
+// checks (401); every other attempt is refused with 429, and afterwards the
+// right password is locked out too.
+func TestLoginLockoutHoldsUnderConcurrency(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+	signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"mypassword"}`)
+	token := app.Sessions.Create("p010", "user", "parent", "P010")
+
+	const n = 24
+	codes := make(chan int, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			var req *http.Request
+			if i%2 == 0 {
+				req = httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(`{"action":"login","email":"henry@example.com","password":"wrongpass"}`))
+			} else {
+				req = httptest.NewRequest(http.MethodPost, "/api/account/add", strings.NewReader(`{"type":"user","entity_id":"S011","password":"wrongpass"}`))
+				req.AddCookie(&http.Cookie{Name: "classgo_session", Value: token})
+			}
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			if i%2 == 0 {
+				app.HandleLoginAPI(w, req)
+			} else {
+				app.HandleAccountAdd(w, req)
+			}
+			codes <- w.Code
+		}(i)
+	}
+	wg.Wait()
+	close(codes)
+	got := map[int]int{}
+	for c := range codes {
+		got[c]++
+	}
+	if got[http.StatusUnauthorized] != 5 || got[http.StatusTooManyRequests] != n-5 {
+		t.Errorf("concurrent wrong passwords: %v, want 5 × 401 and %d × 429", got, n-5)
+	}
+	if w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"mypassword"}`); w.Code != http.StatusTooManyRequests {
+		t.Errorf("right password after the burst: status %d, want 429", w.Code)
 	}
 }

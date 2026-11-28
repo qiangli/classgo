@@ -66,6 +66,7 @@
     - session request POST /api/login '{"email":"nora.quinn@example.test","password":"pw-nora-2","action":"setup"}' => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
     - session request POST /api/login '{"email":"smith@example.com","password":"wrong-1"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
     - session gotest . TestLogin_RateLimitLocksOutAfterFailures => PASS TestLogin_RateLimitLocksOutAfterFailures
+    - session gotest . TestLoginLockoutHoldsUnderConcurrency => PASS TestLoginLockoutHoldsUnderConcurrency
 - id: client-address
   status: verified
   critical: true

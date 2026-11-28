@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -469,24 +468,18 @@ func (a *App) HandleAdminLoginAPI(w http.ResponseWriter, r *http.Request) {
 	// its username and its email alias share one budget, with the switcher's
 	// admin add too.
 	clientIP := ClientIP(r)
-	if a.LoginLimiter != nil {
-		if retryAfter := a.LoginLimiter.Check(limiterKey, clientIP); retryAfter > 0 {
-			w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
-			writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
-			return
-		}
+	att, locked := a.beginLogin(w, limiterKey, clientIP)
+	if locked {
+		return
 	}
+	defer att.End()
 	if err := auth.Authenticate(osUser, req.Password); err != nil {
-		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordFailure(limiterKey, clientIP)
-		}
+		att.Fail()
 		log.Printf("Admin login failed for %q: %v", osUser, err)
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 		return
 	}
-	if a.LoginLimiter != nil {
-		a.LoginLimiter.RecordSuccess(limiterKey, clientIP)
-	}
+	att.Succeed()
 
 	id := auth.Identity{
 		Username:     osUser,
@@ -562,9 +555,11 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		// bypass the limiter that the login endpoint enforces.
 		entityID, name, ambiguous := a.resolveLoginEntityByEmail(email)
 		limiterKey := userLimiterKey(entityID, email)
-		if a.limitLogin(w, limiterKey, clientIP) {
+		att, locked := a.beginLogin(w, limiterKey, clientIP)
+		if locked {
 			return
 		}
+		defer att.End()
 		// Both "unknown email" and "ambiguous email" return the same
 		// generic rejection. Distinct messages would let an attacker
 		// probe the setup endpoint to enumerate which emails are on
@@ -572,9 +567,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		// the per-(email, IP) limiter so repeated probing trips the
 		// same lockout the login endpoint uses.
 		if ambiguous || entityID == "" {
-			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
-			}
+			att.Fail()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account setup is not available for this email. Please contact your administrator."})
 			return
 		}
@@ -589,9 +582,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !created {
-			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
-			}
+			att.Fail()
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
@@ -609,9 +600,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		// classgo tile on their cloudbox dashboard. No-op when outpost
 		// isn't wired.
 		a.ProvisionUser(email, name, "user")
-		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordSuccess(limiterKey, clientIP)
-		}
+		att.Succeed()
 		log.Printf("User setup + login: %s (%s, %s)", name, username, userType)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": PrefixPath(r, "/profile")})
 
@@ -631,39 +620,33 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		// locked-out caller learns nothing about the email.
 		entityID, displayName, ambiguous := a.resolveLoginEntityByEmail(email)
 		limiterKey := userLimiterKey(entityID, email)
-		if a.limitLogin(w, limiterKey, clientIP) {
+		att, locked := a.beginLogin(w, limiterKey, clientIP)
+		if locked {
 			return
 		}
+		defer att.End()
 		if ambiguous {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is associated with more than one account. Please contact your administrator."})
 			return
 		}
 		if entityID == "" {
-			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
-			}
+			att.Fail()
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		username := strings.ToLower(entityID)
 		user, err := users.Get(a.DB, username)
 		if err != nil || user == nil {
-			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
-			}
+			att.Fail()
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		if err := users.VerifyPassword(user, req.Password); err != nil {
-			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(limiterKey, clientIP)
-			}
+			att.Fail()
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
-		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordSuccess(limiterKey, clientIP)
-		}
+		att.Succeed()
 		userType := a.detectUserType(entityID)
 		if user.Nickname != "" {
 			displayName = user.Nickname
