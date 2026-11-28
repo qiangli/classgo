@@ -1,6 +1,6 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "ae278f52b17a4e9ab64e757fa0ae6d5e76a8199d0959a1514878cc00b1080a49",
+  "contract_sha256": "4ec1939391925b979fe69fed8c3ffa166b5adeee4b255731decf4a7c230a65ea",
   "candidate": {
     "name": "backup-restore",
     "digest": "sha256:05fae556d3fcded9da075e354a1c35099f410709d2470245fbaade30f1fc9c4e"
@@ -29,7 +29,13 @@
         "B-07": "PASS",
         "B-08": "PASS",
         "B-09": "PASS",
-        "B-10": "PASS"
+        "B-10": "PASS",
+        "B-11": "PASS",
+        "B-12": "PASS",
+        "B-13": "PASS",
+        "B-14": "PASS",
+        "B-15": "PASS",
+        "B-16": "PASS"
       },
       {
         "B-01": "PASS",
@@ -41,7 +47,13 @@
         "B-07": "PASS",
         "B-08": "PASS",
         "B-09": "PASS",
-        "B-10": "PASS"
+        "B-10": "PASS",
+        "B-11": "PASS",
+        "B-12": "PASS",
+        "B-13": "PASS",
+        "B-14": "PASS",
+        "B-15": "PASS",
+        "B-16": "PASS"
       },
       {
         "B-01": "PASS",
@@ -53,7 +65,13 @@
         "B-07": "PASS",
         "B-08": "PASS",
         "B-09": "PASS",
-        "B-10": "PASS"
+        "B-10": "PASS",
+        "B-11": "PASS",
+        "B-12": "PASS",
+        "B-13": "PASS",
+        "B-14": "PASS",
+        "B-15": "PASS",
+        "B-16": "PASS"
       }
     ]
   },
@@ -131,8 +149,50 @@
       "status": "PASS",
       "detail": "ok",
       "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-11",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-12",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-13",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-14",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-15",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "B-16",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T10:08:52Z",
-  "seal": "95af91ad6bc2f6239ba64850cd30761fbdc3cc76c6e3a29c19e41caa754311a9"
+  "timestamp": "2026-11-28T10:32:42Z",
+  "seal": "3b27f0024873192a9f4fa750857fc10ba6dcc4b69747252e86f92d58480de531"
 }

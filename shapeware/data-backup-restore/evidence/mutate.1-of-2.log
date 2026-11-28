@@ -8,5 +8,11 @@ KILLED cli B-07/exit
 KILLED cli B-08/exit
 KILLED cli B-09/exit
 KILLED cli B-10/exit
-shard 1/2 of 20 mutants
-strength 10/10
+KILLED cli B-11/exit
+KILLED cli B-12/exit
+KILLED cli B-13/exit
+KILLED cli B-14/exit
+KILLED cli B-15/exit
+KILLED cli B-16/exit
+shard 1/2 of 32 mutants
+strength 16/16
