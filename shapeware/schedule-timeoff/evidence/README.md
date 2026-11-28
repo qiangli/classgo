@@ -1,21 +1,41 @@
-# Evidence (Sprint 741, story L-E1: lift a narrow staff time-off surface)
+# Evidence (Sprint 741: refresh after the owner-approved fixes B4 and B4c)
 
-Gate runs of 2026-11-28 through this folder's lifecycle targets
-(`bashy dag -f dag.md <target>`). All data is synthetic: the scenarios under
-`examples/`, sent in-process to ClassGo's real handler chain on SQLite files
-the harness made under a fresh temporary folder per run and removed
-afterwards. Every session was minted in that run's in-memory session store.
-No real ClassGo database, data folder, configuration, login or credential
-was used, no ClassGo server was started, nothing listened on a port, and
-nothing but `alone` used the network.
+Gate runs of 2026-11-28 on the sprint-741 tree at `6faaea5` (merged into
+`sprint-741-evidence`), through this folder's lifecycle targets
+(`bashy dag -f dag.md <target>`). They certify the contract of version 0.1.2
+as it ships after two owner-approved shaped fixes:
+
+- **B4** (`572eb73`, merged by `bf04ff5`; version 0.1.1): **KI-1** fixed, a
+  save of a missing id answers `404 {"error":"Time off not found"}` and
+  writes nothing (T-02); **KI-2** fixed, a duplicate create answers `409` and
+  the existing record is kept (T-03).
+- **B4c** (`6a05e19`, merged by `6faaea5`; version 0.1.2): **KI-3** fixed, an
+  edit of the date moves the record, keeping its id, person, user type and
+  creator (T-04, T-16); onto a date the person already has it answers `409`
+  and changes nothing (T-17); an edit that keeps the date updates in place
+  (T-18). Dates are now checked: a date that is not a valid calendar date
+  written `YYYY-MM-DD` is refused with 400 on a create and on an edit (T-19,
+  and the `not-a-date` create of T-06).
+
+The first certification of this folder (contract `e1cd137e...2d7d`, 15
+assertions) described the build before both fixes; its grader trials are
+kept below as history.
+
+All data is synthetic: the scenarios under `examples/`, sent in-process to
+ClassGo's real handler chain on SQLite files the harness made under a fresh
+temporary folder per run and removed afterwards. Every session was minted in
+that run's in-memory session store. No real ClassGo database, data folder,
+configuration, login or credential was used, no ClassGo server was started,
+nothing listened on a port, and nothing but `alone` used the network (and
+that only to clone a local mirror).
 
 ## What was judged
 
 | Item | Identity |
 |---|---|
-| Reference implementation | ClassGo commit `1dd60641b46b27c3f2defeb2208873aee65da0b0`; no Go file outside `shapeware/`, template, route, config or schema differs from it on the lift branch |
-| Contract | `CONTRACT.md`, sha256 `e1cd137ef3840250a40cd383d675e54faa6664b2405418b30da26c5ff4262d7d` (the `contract_sha256` in `cert.json`), 15 assertions |
-| Judge | conform, a standalone build of commit `75bc1c2`, passed in as `CONFORM` |
+| Reference implementation | ClassGo commit `6faaea5421699df49ae8b524465d2f649c460794` (the sprint-741 tip with every code fix; `SKILL.md` `metadata.reference-commit` and the `source` pin name it). The work tree differs from it only in `shapeware/` |
+| Contract | `CONTRACT.md`, sha256 `917214405f2400ad12dd52bf66eb966c6831fe3ae6bba70e77b9896e98d761aa` (the `contract_sha256` in `cert.json`), 19 assertions |
+| Judge | conform 0.1.1, a standalone build of conform `main` at `75bc1c2`, built with `GOWORK=off` outside the repository, passed in as `CONFORM` |
 | Go | `go1.26.1 darwin/arm64` (`go-version.txt`; the `go_version` in `cert.json` is the judge's own build) |
 
 The digest `cert.json` records for the reference is that of the launcher the
@@ -25,14 +45,16 @@ The digest `cert.json` records for the reference is that of the launcher the
 
 | Target | Result | Wall |
 |---|---|---|
-| `check` | `conform spec check`: no finding; `shapeware/index.bsh check`: PASS for all four surfaces | under 1 s |
-| `test` | 14 PASS, 2 TBD (`timeoff-save-reports-missing-id`, `timeoff-refuses-duplicate`), no FAIL; `checks/selftest.bsh` 24 of 24 PASS | about 10 s |
-| `cert` | PASS: 15 of 15 assertions in each of 3 runs, fresh HOME per run, none noisy (`cert.json`) | 9 s |
-| `mutate` | 30 mutants in 3 shards run side by side, strength 10/10 in each: every mutant killed (`mutate.K-of-3.log`) | under 1 min |
-| `alone` | the mechanical half only: source (a clone of the public repository at the reference commit), build, test all ok (14 PASS, 2 TBD, selftest 24 PASS) | 19 s |
-| repository `make test` | all 8 packages ok, no test failed; the `config.json` it leaves in the checkout was removed | about 15 s |
+| `check` | `conform spec check`: no finding; `shapeware/index.bsh check`: PASS for all five surfaces | under 1 s |
+| `test` | 22 PASS, no TBD, no FAIL from the acceptance lines (the former TBD lines of KI-1, KI-2 and KI-3 now PASS); `checks/selftest.bsh` 24 of 24 PASS | 10 s |
+| `cert` | PASS: 19 of 19 assertions in each of 3 runs, fresh HOME per run, none noisy (`cert.json`) | 13 s |
+| `mutate` | 38 mutants in 3 shards run side by side, strength 13/13, 13/13 and 12/12: every mutant killed (`mutate.K-of-3.log`) | 64 s |
+| `alone` | the mechanical half only: source (a clone of a local mirror, `REPO=<local checkout>`, at the pinned `6faaea5`), build, test all ok (22 PASS, selftest 24 PASS) | 26 s |
 
-## Candidate-grader trials
+The candidate-grader trials and the repository `make test` were not
+repeated in this refresh.
+
+## Candidate-grader trials (history, before B4)
 
 `checks/candidate.bsh` run from this folder on four throwaway `git worktree`
 copies of the lift commit under `.shapeware/work/` (removed afterwards; none
@@ -50,29 +72,38 @@ the candidate files and that the grader carries the spec change with it. It
 was a check of the spec, not the fix of bug B4: that fix, its messages and
 its review belong to story B4.
 
-## The known issues, as observed
+## The known issues, now fixed
 
-**KI-1** (todo `2e4900ff3135`). `timeoff run examples/update-missing-id.txt`:
-after one create (id 1), a save with `"id":999` answered
-`200 {"id":999,"ok":true}`, and the table still held only row 1, unchanged
-(T-02). ClassGo's `TestS1C_TimeOffListSaveDelete` passes because it expects
-exactly that for id 999999 (T-14).
+As first observed, before the fixes:
 
-**KI-2** (todo `2e4900ff3135`). `timeoff run examples/duplicate.txt`: two
-creates for `T002`, `teacher`, `2026-06-12`, schedule type `""` answered ids
-1 and 2, both `ok`; the table then held only row 2, with the second request's
-type (`sick`), hours (`0`), notes (`replaced`) and creator (`frontdesk`): row
-1, its hours `3`, notes `dentist` and creator `T009`, was gone (T-03). The
-same test expects the duplicate collapsed into one replaced row (T-14).
+- **KI-1** (todo `2e4900ff3135`): after one create (id 1), a save with
+  `"id":999` answered `200 {"id":999,"ok":true}` and wrote nothing. Now
+  `404 {"error":"Time off not found"}`, nothing written (T-02).
+- **KI-2** (todo `2e4900ff3135`): a second create for the same person, user
+  type, date and schedule type replaced the first record under a new id. Now
+  `409 {"error":"Time off already exists for this date and schedule type"}`,
+  and the first record keeps its id, type, hours, notes and creator (T-03).
+- **KI-3**: an edit of id 1 from `2026-06-10` to `2026-07-01` answered
+  `200 {"id":1,"ok":true}` and the row kept `2026-06-10`. Now the row moves to
+  `2026-07-01` (T-04, T-16), a move onto a date already taken answers `409`
+  (T-17), and an edit that keeps the date updates in place (T-18).
 
-**KI-3** (no todo yet). `timeoff run examples/edit-date.txt`: an edit of id 1
-from `2026-06-10` to `2026-07-01` answered `200 {"id":1,"ok":true}`; the row
-kept `2026-06-10` (T-04).
+Still recorded as today's behaviour, not as known issues (open questions in
+`CONTRACT.md`): save does not check that `user_id` is a teacher, that `hours`
+is not negative, or the `schedule_type` (rule 5); the first runs saw a create
+with an unknown user, user type `martian` and hours `-3` stored as sent (that
+create's `not-a-date` date is now refused, T-06). The own list, reached
+without a valid session, redirects to `/login` rather than answering the
+handler's `401` (T-08).
 
-Seen in the same runs and recorded as today's behaviour, not as known issues
-(open questions in `CONTRACT.md`): an update that would duplicate another
-record answers `500 {"error":"Database error"}` and writes nothing (T-05); a
-create with an unknown `user_id`, a `user_type` of `martian`, a `date` of
-`not-a-date` and `hours` `-3` is stored as sent (T-06); the own list,
-reached without a valid session, redirects to `/login` rather than answering
-the handler's `401` (T-08).
+## Read this before relying on it
+
+- **The venue was a shared development machine** (macOS, arm64), not a
+  disposable test host. Each run used a fresh HOME and no port. A run on a
+  test host, and one on Linux, are owed.
+- **`alone` did not clone from the network.** The copy's `source` step cloned
+  a local mirror at the reference commit `6faaea5`. The stand-alone proof,
+  where an agent given only this folder reaches a passing Check, is tbd.
+- **No rebuild drill has run.** Every model band in `dag.md` is `unmeasured`
+  and no minimum band is set.
+- **The admin page is read, not driven**: no browser runs here.
