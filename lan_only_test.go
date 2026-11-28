@@ -255,7 +255,8 @@ func TestSchedulerWebSocketSameOrigin(t *testing.T) {
 		{"brackets around a name", []string{"http://[classgo.test]"}, "[classgo.test]", "", http.StatusForbidden},
 		{"brackets around a name, with port", []string{"http://[classgo.test]:8080"}, "[classgo.test]:8080", "", http.StatusForbidden},
 		{"brackets around IPv4", []string{"http://[127.0.0.1]:" + port}, "[127.0.0.1]:" + port, "", http.StatusForbidden},
-		{"brackets around IPv4-mapped IPv6", []string{"http://[::ffff:127.0.0.1]"}, "[::ffff:127.0.0.1]", "", http.StatusForbidden},
+		{"IPv4-mapped IPv6 literal in brackets", []string{"http://[::ffff:127.0.0.1]"}, "[::ffff:127.0.0.1]", "", http.StatusSwitchingProtocols},
+		{"zoned IPv6 literal", []string{"http://[fe80::1%25eth0]"}, "[fe80::1%25eth0]", "", http.StatusForbidden},
 		{"unclosed bracket", []string{"http://[::1"}, "[::1", "", http.StatusForbidden},
 		{"empty brackets", []string{"http://[]:8080"}, "[]:8080", "", http.StatusForbidden},
 	} {
