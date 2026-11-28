@@ -296,15 +296,16 @@ func (a *App) HandleTrackerItems(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// HandleTrackerItemDelete soft-deletes a global tracker item (admin only).
+// HandleTrackerItemDelete soft-deletes a global tracker item (superadmin
+// only, LAN-only). The route is registered behind RequireSuperAdminAPI; the
+// handler repeats the same shared check because it needs the session.
 func (a *App) HandleTrackerItemDelete(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	sess := a.GetSession(r)
-	if sess == nil || !sess.IsSuperAdmin {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Superadmin access required"})
+	sess := a.SuperAdminSession(w, r)
+	if sess == nil {
 		return
 	}
 	var req struct {

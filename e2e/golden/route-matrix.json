@@ -1401,10 +1401,10 @@
       "contentType": "application/json"
     },
     "forwarded": {
-      "status": 401,
+      "status": 404,
       "location": null,
       "cacheControl": "no-cache, no-store, must-revalidate",
-      "contentType": "application/json"
+      "contentType": "text/plain; charset=utf-8"
     }
   },
   {

@@ -1,12 +1,14 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"classgo/internal/auth"
+	"classgo/internal/database"
 	"classgo/internal/handlers"
 	"classgo/internal/models"
 	"classgo/internal/scheduler"
@@ -313,5 +315,61 @@ func TestDataDeleteIsLANOnly(t *testing.T) {
 	save := `{"action":"save","type":"students","original_id":"","data":{"id":"S777","first_name":"Cloud","last_name":"Saved"}}`
 	if w := do(http.MethodPost, "/api/v1/data", save, admin, true); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok":true`) {
 		t.Errorf("cloud save with a plain admin session: status %d body %s, want 200 ok", w.Code, w.Body.String())
+	}
+}
+
+// TestTrackerItemDeleteIsLANOnly: deleting a global tracker item is a
+// superadmin action registered behind RequireSuperAdminAPI: over the cloud
+// tunnel 404 whatever the session (the item stays); on the LAN a plain admin
+// gets 403 and the superadmin deletes it. The admin page offers its
+// superadmin controls on the LAN only.
+func TestTrackerItemDeleteIsLANOnly(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	do := superadminHandler(t, app)
+
+	super := app.Sessions.Create("owner", "admin", "", "")
+	app.Sessions.SetSuperAdmin(super)
+	admin := app.Sessions.Create("pat", "admin", "", "")
+
+	id, err := database.SaveTrackerItem(app.DB, models.TrackerItem{
+		Name: "LAN Only Task", Priority: "medium", Recurrence: "daily", Type: models.TaskTypeTodo, Active: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"id":%d}`, id)
+	active := func() int {
+		items, err := database.ListTrackerItems(app.DB, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(items)
+	}
+
+	for _, tok := range []string{super, admin} {
+		if w := do(http.MethodPost, "/api/v1/tracker/items/delete", body, tok, true); w.Code != http.StatusNotFound {
+			t.Errorf("cloud tracker item delete: status %d, want 404", w.Code)
+		}
+	}
+	if active() != 1 {
+		t.Fatal("a cloud tracker item delete removed the item")
+	}
+	if w := do(http.MethodPost, "/api/v1/tracker/items/delete", body, admin, false); w.Code != http.StatusForbidden {
+		t.Errorf("LAN tracker item delete by a plain admin: status %d, want 403", w.Code)
+	}
+	if w := do(http.MethodPost, "/api/v1/tracker/items/delete", body, super, false); w.Code != http.StatusOK {
+		t.Errorf("LAN tracker item delete by the superadmin: status %d body %s, want 200", w.Code, w.Body.String())
+	}
+	if active() != 0 {
+		t.Error("LAN tracker item delete by the superadmin left the item active")
+	}
+
+	if w := do(http.MethodGet, "/admin", "", super, false); !strings.Contains(w.Body.String(), "const IS_SUPER_ADMIN = true") {
+		t.Errorf("LAN admin page for the superadmin: status %d, want the superadmin controls", w.Code)
+	}
+	if w := do(http.MethodGet, "/admin", "", super, true); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "const IS_SUPER_ADMIN = false") {
+		t.Errorf("cloud admin page for a superadmin session: status %d, want 200 without the superadmin controls", w.Code)
 	}
 }
