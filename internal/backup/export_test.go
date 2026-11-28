@@ -9,3 +9,10 @@ func SetOwnershipCheck(f func(os.FileInfo) bool) func() {
 	isOwnedByCurrentUser = f
 	return func() { isOwnedByCurrentUser = old }
 }
+
+// SetHooks installs the after-write and after-verify hooks for a test.
+func SetHooks(afterWrite, afterVerify func(path string)) func() {
+	ow, ov := testHookAfterWrite, testHookAfterVerify
+	testHookAfterWrite, testHookAfterVerify = afterWrite, afterVerify
+	return func() { testHookAfterWrite, testHookAfterVerify = ow, ov }
+}

@@ -175,3 +175,61 @@ func TestRestoreRecorded_NoManifestRestoresNothingAndSaysHow(t *testing.T) {
 		t.Errorf("want a skip line naming %s and the manual restore doc; log:\n%s", newest, out)
 	}
 }
+
+// TestRestoreRecorded_RestoresTheBytesItVerified: replacing the file after
+// it was verified must not change what is restored.
+func TestRestoreRecorded_RestoresTheBytesItVerified(t *testing.T) {
+	tmp := t.TempDir()
+	dbs := openMigrated(t, tmp)
+	db := dbs["classgo"]
+	backupDir := filepath.Join(tmp, "backups")
+	manifestPath := filepath.Join(tmp, backup.ManifestName)
+	db.Exec(`INSERT INTO rooms (id, name, capacity, deleted) VALUES ('R01', 'Room One', 8, 0)`)
+	recorded, err := backup.RunRecorded(backupDir, manifestPath, dbs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(`DELETE FROM rooms`)
+
+	defer backup.SetHooks(nil, func(path string) {
+		writeForeignBackup(t, path, "zz-swapped")
+	})()
+	used, _, err := backup.RestoreRecorded(backupDir, manifestPath, dbs)
+	if err != nil || used != recorded {
+		t.Fatalf("RestoreRecorded = (%q, %v), want %q", used, err, recorded)
+	}
+	if countUsers(t, db, "zz-swapped") != 0 {
+		t.Error("restored contents that replaced the file after verification")
+	}
+	var rooms int
+	db.QueryRow(`SELECT COUNT(*) FROM rooms`).Scan(&rooms)
+	if rooms != 1 {
+		t.Errorf("rooms = %d, want 1 from the verified backup", rooms)
+	}
+}
+
+// TestRunRecorded_RecordsTheBytesItWrote: the manifest records the hash of
+// what classgo wrote, not of whatever is at the path afterwards.
+func TestRunRecorded_RecordsTheBytesItWrote(t *testing.T) {
+	tmp := t.TempDir()
+	dbs := openMigrated(t, tmp)
+	db := dbs["classgo"]
+	backupDir := filepath.Join(tmp, "backups")
+	manifestPath := filepath.Join(tmp, backup.ManifestName)
+
+	restore := backup.SetHooks(func(path string) {
+		writeForeignBackup(t, path, "zz-swapped")
+	}, nil)
+	if _, err := backup.RunRecorded(backupDir, manifestPath, dbs); err != nil {
+		t.Fatal(err)
+	}
+	restore()
+
+	used, restored, err := backup.RestoreRecorded(backupDir, manifestPath, dbs)
+	if err != nil || used != "" || restored != 0 {
+		t.Errorf("RestoreRecorded = (%q, %d, %v), want the replaced file skipped", used, restored, err)
+	}
+	if countUsers(t, db, "zz-swapped") != 0 {
+		t.Error("a file replaced after writing was recorded and restored")
+	}
+}

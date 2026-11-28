@@ -1,6 +1,8 @@
 package backup
 
 import (
+	"archive/zip"
+	"bytes"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -52,6 +54,13 @@ type Manifest struct {
 
 var manifestMu sync.Mutex
 
+// Test hooks (nil outside tests): called right after a backup is written
+// and right after a backup is verified for automatic restore.
+var (
+	testHookAfterWrite  func(path string)
+	testHookAfterVerify func(path string)
+)
+
 // LoadManifest reads the manifest at path. The bool reports whether the
 // file exists; a missing file is not an error and yields an empty manifest.
 func LoadManifest(path string) (*Manifest, bool, error) {
@@ -78,15 +87,11 @@ func (m *Manifest) lookup(name string) (ManifestEntry, bool) {
 	return ManifestEntry{}, false
 }
 
-// recordBackup hashes the finished backup at zipPath and appends it to the
-// manifest at manifestPath. Records whose file is gone from the backup
-// folder are dropped. The manifest is replaced atomically and is 0600.
-func recordBackup(manifestPath, zipPath string) error {
-	sum, size, err := hashFile(zipPath)
-	if err != nil {
-		return err
-	}
-
+// recordBackup appends a record for the backup at zipPath, with the
+// SHA-256 and size computed while classgo wrote it (never re-read from the
+// path), to the manifest at manifestPath. Records whose file is gone from
+// the backup folder are dropped. The manifest is replaced atomically, 0600.
+func recordBackup(manifestPath, zipPath, sum string, size int64) error {
 	manifestMu.Lock()
 	defer manifestMu.Unlock()
 
@@ -152,29 +157,55 @@ func writeManifest(path string, m *Manifest) error {
 	return os.Rename(tmpName, path)
 }
 
-func hashFile(path string) (string, int64, error) {
+// maxAutoRestoreSize caps how much of a backup is read into memory for an
+// automatic restore. Backups are CSV in a ZIP and are normally far smaller;
+// a larger file is refused (it can still be restored by hand).
+const maxAutoRestoreSize = 512 << 20
+
+// readVerified opens path once, reads it whole (up to maxAutoRestoreSize),
+// and returns the bytes only if their size and SHA-256 match rec.
+func readVerified(path string, rec ManifestEntry) ([]byte, error) {
+	if rec.Size > maxAutoRestoreSize {
+		return nil, fmt.Errorf("recorded size %d exceeds the %d-byte automatic restore limit", rec.Size, maxAutoRestoreSize)
+	}
 	f, err := os.Open(path)
 	if err != nil {
-		return "", 0, err
+		return nil, fmt.Errorf("cannot read it: %w", err)
 	}
 	defer f.Close()
-	h := sha256.New()
-	n, err := io.Copy(h, f)
+	info, err := f.Stat()
 	if err != nil {
-		return "", 0, err
+		return nil, fmt.Errorf("cannot read it: %w", err)
 	}
-	return hex.EncodeToString(h.Sum(nil)), n, nil
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("not a regular file")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxAutoRestoreSize+1))
+	if err != nil {
+		return nil, fmt.Errorf("cannot read it: %w", err)
+	}
+	if len(data) > maxAutoRestoreSize {
+		return nil, fmt.Errorf("larger than the %d-byte automatic restore limit", maxAutoRestoreSize)
+	}
+	sum := sha256.Sum256(data)
+	if int64(len(data)) != rec.Size || hex.EncodeToString(sum[:]) != rec.SHA256 {
+		return nil, fmt.Errorf("contents do not match its manifest record (size %d, recorded %d)", len(data), rec.Size)
+	}
+	return data, nil
 }
 
 // RunRecorded writes a backup like Run and records it in the manifest at
 // manifestPath, so a later automatic restore may use it. A failure to
 // update the manifest is logged; the backup itself is kept.
 func RunRecorded(backupDir, manifestPath string, databases map[string]*sql.DB) (string, error) {
-	zipPath, err := Run(backupDir, databases)
+	zipPath, sum, size, err := writeBackup(backupDir, databases)
 	if err != nil {
 		return zipPath, err
 	}
-	if err := recordBackup(manifestPath, zipPath); err != nil {
+	if testHookAfterWrite != nil {
+		testHookAfterWrite(zipPath)
+	}
+	if err := recordBackup(manifestPath, zipPath, sum, size); err != nil {
 		log.Printf("Backup: could not record %s in manifest %s: %v", filepath.Base(zipPath), manifestPath, err)
 	}
 	return zipPath, nil
@@ -226,22 +257,26 @@ func RestoreRecorded(backupDir, manifestPath string, databases map[string]*sql.D
 			unrecorded++
 			continue
 		}
-		sum, size, err := hashFile(path)
+		// Read the file once, verify those bytes, and restore from the
+		// same bytes: the file is never reopened by name after checking.
+		data, err := readVerified(path, rec)
 		if err != nil {
-			log.Printf("Backup: skipped %s for automatic restore: cannot read it: %v", path, err)
-			continue
-		}
-		if size != rec.Size || sum != rec.SHA256 {
-			log.Printf("Backup: skipped %s for automatic restore: contents do not match its manifest record "+
-				"(size %d, recorded %d). To restore it deliberately, follow \"Restoring a backup manually\" in docs/backup-and-sharing.md",
-				path, size, rec.Size)
+			log.Printf("Backup: skipped %s for automatic restore: %v. "+
+				"To restore it deliberately, follow \"Restoring a backup manually\" in docs/backup-and-sharing.md", path, err)
 			continue
 		}
 		if unrecorded > 1 {
 			log.Printf("Backup: %d unrecorded backup file(s) newer than %s were skipped", unrecorded, name)
 		}
+		if testHookAfterVerify != nil {
+			testHookAfterVerify(path)
+		}
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return path, 0, fmt.Errorf("open backup: %w", err)
+		}
 		log.Printf("Backup: automatic restore using recorded backup %s", name)
-		restored, err := restoreFrom(path, databases)
+		restored, err := restoreZip(zr, databases)
 		return path, restored, err
 	}
 	if unrecorded > 1 {

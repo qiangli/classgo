@@ -341,7 +341,11 @@ func restoreFrom(path string, databases map[string]*sql.DB) (int, error) {
 		return 0, fmt.Errorf("open backup: %w", err)
 	}
 	defer f.Close()
+	return restoreZip(&f.Reader, databases)
+}
 
+// restoreZip restores the empty tables of databases from an opened ZIP.
+func restoreZip(f *zip.Reader, databases map[string]*sql.DB) (int, error) {
 	restored := 0
 	var restoreErr error
 
