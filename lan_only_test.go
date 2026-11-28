@@ -309,6 +309,47 @@ func superadminHandler(t *testing.T, app *handlers.App) func(method, path, body,
 	}
 }
 
+// TestImportPreviewExecuteControl: the admin page's import preview offers
+// the Execute control only to a superadmin on the LAN; every other admin (a
+// plain admin anywhere, the superadmin's session over the cloud tunnel) sees
+// a note that executing an import is a superadmin action on the local
+// network instead.
+func TestImportPreviewExecuteControl(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	do := superadminHandler(t, app)
+
+	super := app.Sessions.Create("owner", "admin", "", "")
+	app.Sessions.SetSuperAdmin(super)
+	admin := app.Sessions.Create("pat", "admin", "", "")
+	for _, tc := range []struct {
+		name    string
+		token   string
+		cloud   bool
+		control bool
+	}{
+		{"LAN superadmin", super, false, true},
+		{"cloud superadmin session", super, true, false},
+		{"LAN admin", admin, false, false},
+		{"cloud admin", admin, true, false},
+	} {
+		w := do(http.MethodGet, "/admin", "", tc.token, tc.cloud)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: GET /admin status %d", tc.name, w.Code)
+		}
+		body := w.Body.String()
+		if !strings.Contains(body, `id="import-execute-area"`) {
+			t.Fatalf("%s: the page has no import execute area", tc.name)
+		}
+		hasControl := strings.Contains(body, `id="import-execute-btn"`)
+		hasNote := strings.Contains(body, `id="import-execute-note"`) && strings.Contains(body, "Executing an import is a superadmin action on the local network.")
+		if hasControl != tc.control || hasNote == tc.control {
+			t.Errorf("%s: Execute control %v, note %v; want control %v", tc.name, hasControl, hasNote, tc.control)
+		}
+	}
+}
+
 // TestDataDeleteIsLANOnly: the delete action of /api/v1/data is a superadmin
 // action and so LAN-only: a cloud-tunnel request gets 404 whatever its session
 // and deletes nothing; on the LAN a superadmin deletes and a plain admin gets
