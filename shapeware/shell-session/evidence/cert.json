@@ -1,13 +1,13 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "9ba22da052906712ed259cd272a097ccd6a54c5a7c85fcaa9258b7f0004b00c2",
+  "contract_sha256": "79c84204cb080b56fca9cc33c5a3ca695c72becda3d15c707031cc97e64a0721",
   "candidate": {
     "name": "session",
-    "digest": "sha256:613e4f93e24c7d89058836113a96b917d80712e2f8cf2e1d73873c8c994cd590"
+    "digest": "sha256:0f3482693085c46fb11702179722e57687deb656e85ba74ba917a8f73ac7fa67"
   },
   "reference": {
     "name": "session",
-    "digest": "sha256:613e4f93e24c7d89058836113a96b917d80712e2f8cf2e1d73873c8c994cd590"
+    "digest": "sha256:0f3482693085c46fb11702179722e57687deb656e85ba74ba917a8f73ac7fa67"
   },
   "environment": {
     "os": "darwin",
@@ -192,7 +192,8 @@
         "C-170": "PASS",
         "C-171": "PASS",
         "C-172": "PASS",
-        "C-173": "PASS"
+        "C-173": "PASS",
+        "C-174": "PASS"
       },
       {
         "C-001": "PASS",
@@ -367,7 +368,8 @@
         "C-170": "PASS",
         "C-171": "PASS",
         "C-172": "PASS",
-        "C-173": "PASS"
+        "C-173": "PASS",
+        "C-174": "PASS"
       },
       {
         "C-001": "PASS",
@@ -542,7 +544,8 @@
         "C-170": "PASS",
         "C-171": "PASS",
         "C-172": "PASS",
-        "C-173": "PASS"
+        "C-173": "PASS",
+        "C-174": "PASS"
       }
     ]
   },
@@ -1652,6 +1655,13 @@
     },
     {
       "layer": "cli",
+      "name": "C-174",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
       "name": "C-126",
       "status": "PASS",
       "detail": "ok",
@@ -1763,6 +1773,6 @@
       "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T22:25:40Z",
-  "seal": "e0a77e8f5f904ca6b8d5b75bef77fe952fec2b5138e493d2df4a2e225409b8dd"
+  "timestamp": "2026-11-28T22:42:03Z",
+  "seal": "1c501ccccbe6bca9603f6e698212c2d2f4f035bdee299565da53d23a0ee4b0a2"
 }

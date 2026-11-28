@@ -334,14 +334,12 @@ func TestOutpostSSO_AnonymousCloudCallerStaysUnauthenticated(t *testing.T) {
 	}
 }
 
-// TestOutpostSSO_ReusesExistingSession: if the inbound request
-// already carries a valid session whose username matches Remote-User,
-// the middleware leaves it alone (no extra cookie churn).
+// TestOutpostSSO_ReusesExistingSession: a request carrying the session the
+// SSO path itself made for the same verified email is left alone (no extra
+// cookie churn).
 func TestOutpostSSO_ReusesExistingSession(t *testing.T) {
 	app, cleanup := setupOutpostTest(t)
 	defer cleanup()
-	// Pre-create a session for carol.
-	tok := app.Sessions.CreateWithDisplayName("carol@example.com", "user", "student", "S100", "Carol Diaz")
 
 	var seenToken string
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -349,15 +347,31 @@ func TestOutpostSSO_ReusesExistingSession(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 	mw := withSSO(app, next)
-
-	req := httptest.NewRequest("GET", "/dashboard", nil)
-	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
-	req.Header.Set("X-Periscope-User", "carol@example.com")
-	req.Header.Set("X-Periscope-Role", "user")
-	req.Header.Set("Remote-User", "carol@example.com")
-	signOutpostHeaders(req, testSSOSecret)
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: tok})
+	mk := func() *http.Request {
+		req := httptest.NewRequest("GET", "/dashboard", nil)
+		req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+		req.Header.Set("X-Periscope-User", "carol@example.com")
+		req.Header.Set("X-Periscope-Role", "user")
+		req.Header.Set("Remote-User", "carol@example.com")
+		signOutpostHeaders(req, testSSOSecret)
+		return req
+	}
+	// The first signed request mints the session.
 	w := httptest.NewRecorder()
+	mw.ServeHTTP(w, mk())
+	tok := ""
+	for _, c := range w.Result().Cookies() {
+		if c.Name == auth.SessionCookie {
+			tok = c.Value
+		}
+	}
+	if tok == "" {
+		t.Fatal("first signed request minted no session")
+	}
+
+	req := mk()
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: tok})
+	w = httptest.NewRecorder()
 	mw.ServeHTTP(w, req)
 
 	if seenToken != tok {
@@ -368,6 +382,65 @@ func TestOutpostSSO_ReusesExistingSession(t *testing.T) {
 		if c.Name == auth.SessionCookie {
 			t.Errorf("Set-Cookie emitted for already-authenticated request: %+v", c)
 		}
+	}
+	if sess, ok := app.Sessions.Get(tok); !ok || len(sess.Identities) != 1 {
+		t.Errorf("session after reuse = %+v, want one identity", sess)
+	}
+}
+
+// TestOutpostSSO_ReuseBoundToSSOPrincipal: a signed request reuses only an
+// identity the SSO path made for that verified email. A session whose active
+// identity came from a LAN login is never reused, even when its username
+// equals the signed email (a Windows UPN can): the request is authorized
+// afresh, and admin authority needs a configured administrator email.
+func TestOutpostSSO_ReuseBoundToSSOPrincipal(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	// An administrator named by a UPN, with no email alias configured.
+	app.Administrators = []models.Administrator{
+		{Username: "Alice@Example.org", Role: "admin"},
+	}
+	for _, role := range []string{"admin", "superadmin"} {
+		t.Run(role, func(t *testing.T) {
+			// A LAN-made admin identity whose username equals the email.
+			tok := app.Sessions.CreateWithDisplayName("alice@example.org", "admin", "", "", "Alice")
+			if role == "superadmin" {
+				app.Sessions.SetSuperAdmin(tok)
+			}
+			var sess *auth.Session
+			reached := false
+			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reached = true
+				sess = app.GetSession(r)
+				w.WriteHeader(http.StatusOK)
+			})
+			mw := withSSO(app, next)
+			req := ssoAdminReq("alice@example.org")
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: tok})
+			w := httptest.NewRecorder()
+			mw.ServeHTTP(w, req)
+			if reached || w.Code != http.StatusForbidden {
+				t.Errorf("status=%d reached=%v session=%+v, want 403 before the handler", w.Code, reached, sess)
+			}
+		})
+	}
+
+	// With the email configured as an admin alias the signed request gets an
+	// SSO admin identity of its own, never the LAN identity's superadmin.
+	app.Administrators = []models.Administrator{
+		{Username: "Alice@Example.org", Email: "alice@example.org", Role: "admin"},
+	}
+	tok := app.Sessions.CreateWithDisplayName("alice@example.org", "admin", "", "", "Alice")
+	app.Sessions.SetSuperAdmin(tok)
+	var sess *auth.Session
+	mw := withSSO(app, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess = app.GetSession(r)
+	}))
+	req := ssoAdminReq("alice@example.org")
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: tok})
+	mw.ServeHTTP(httptest.NewRecorder(), req)
+	if sess == nil || sess.Role != "admin" || sess.IsSuperAdmin || sess.Active().SSOPrincipal != "alice@example.org" {
+		t.Errorf("session = %+v, want an SSO admin identity without superadmin", sess)
 	}
 }
 

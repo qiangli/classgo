@@ -72,6 +72,7 @@ The pages behind the middleware (dashboard, admin frame, scheduler monitor) belo
     - that is a `superadmin` alias is never elevated over the cloud: with no roster entity it is refused with 403 (C-116), and when it is also a roster email it gets that plain user session (C-117 to C-119);
     - that is neither is refused with a 403 page naming the email (C-120).
     The session's display name is what classgo knows, never the unsigned `Remote-Name`: the roster name, else the verified email's local part (C-169).
+    A signed request keeps the caller's session as it is only when the active identity was made by this SSO path for the same verified email (the identity's SSO principal). An identity made by a LAN login or the switcher is never reused by a signed request, whatever its username: the request is authorized as above, so admin authority over the tunnel comes only from a configured administrator email, and a superadmin identity made on the LAN is never carried over (C-174).
     Over the tunnel the JSON `redirect` fields carry the tunnel prefix (C-111).
 14. **Superadmin is LAN-only.** It is set only by the admin password login (rule 8) and the admin add of rule 9, both LAN-only, never by SSO (C-115 to C-119), and the superadmin routes answer only LAN requests (rule 11; C-142 to C-148). Security findings are recorded only as known issues in `SKILL.md`.
 
@@ -1529,6 +1530,14 @@ ClassGo's own test: the unsigned Remote-Name never sets the SSO session's displa
 ```console
 $ session gotest . TestOutpostSSO_DisplayNameIgnoresRemoteName
 PASS TestOutpostSSO_DisplayNameIgnoresRemoteName
+```
+exit: 0
+
+### C-174
+ClassGo's own test: a signed request reuses only the identity the SSO path made for that verified email; a LAN-made admin or superadmin identity whose username equals the signed email is not reused, so with no configured administrator email the request is refused with 403, and with one it gets a plain SSO admin identity.
+```console
+$ session gotest . TestOutpostSSO_ReuseBoundToSSOPrincipal
+PASS TestOutpostSSO_ReuseBoundToSSOPrincipal
 ```
 exit: 0
 

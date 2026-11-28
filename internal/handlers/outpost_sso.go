@@ -186,12 +186,16 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		// role (authorization is classgo's roster and administrators list).
 		signedRole := strings.ToLower(strings.TrimSpace(r.Header.Get(headerPeriscopeRole)))
 
-		// Already-authenticated short-circuit. If the caller has a valid
-		// session whose active identity matches the SSO-vouched email,
-		// leave it alone — cheap and avoids cookie churn.
+		// Already-authenticated short-circuit. If the caller's active
+		// identity was itself made by this SSO path for the same verified
+		// email (its SSO principal), leave it alone — cheap and avoids
+		// cookie churn. An identity made any other way (a LAN login, the
+		// switcher) is never reused here, whatever its username, so the
+		// authority of a signed request always comes from the checks
+		// below: the roster, or a configured administrator email.
 		if token := auth.GetSessionToken(r); token != "" && email != "" {
 			if sess, ok := a.Sessions.Get(token); ok {
-				if strings.EqualFold(sess.Active().Username, email) {
+				if p := sess.Active().SSOPrincipal; p != "" && strings.EqualFold(p, email) {
 					next.ServeHTTP(w, r)
 					return
 				}
@@ -280,11 +284,12 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 			username = strings.ToLower(firstNonEmpty(adminUser, email))
 		}
 		id := auth.Identity{
-			Username:    username,
-			Role:        role,
-			UserType:    userType,
-			EntityID:    entityID,
-			DisplayName: displayName,
+			Username:     username,
+			Role:         role,
+			UserType:     userType,
+			EntityID:     entityID,
+			DisplayName:  displayName,
+			SSOPrincipal: email,
 		}
 
 		token := a.addOrCreateSession(r, w, id)

@@ -1016,10 +1016,7 @@ func (a *App) addOrCreateSession(r *http.Request, w http.ResponseWriter, id auth
 		}
 	}
 	// No existing session — create a new one.
-	token = a.Sessions.CreateWithDisplayName(id.Username, id.Role, id.UserType, id.EntityID, id.DisplayName)
-	if id.IsSuperAdmin {
-		a.Sessions.SetSuperAdmin(token)
-	}
+	token = a.Sessions.CreateIdentity(id)
 	auth.SetSessionCookie(w, token)
 	return token
 }
