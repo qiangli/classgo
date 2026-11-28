@@ -42,3 +42,7 @@ test-results/
 raw/
 graphify-out/
 .claude/
+
+# Shapeware work copies, resolved sources and launchers (never committed)
+.shapeware/
+__pycache__/

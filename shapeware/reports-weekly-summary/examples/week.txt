@@ -1,0 +1,15 @@
+undefined
+7.5
+Total Hours
+4
+Days Attended
+2
+Tasks Done
+2
+Tasks Total
+100
+Completion %
+1
+Late
+2
+Streak

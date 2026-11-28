@@ -1,0 +1,31 @@
+{
+  "date_range": {
+    "From": "2026-02-02",
+    "To": "2026-02-15"
+  },
+  "teacher_id": "T01",
+  "teacher_name": "Teacher Alpha",
+  "students": [
+    {
+      "student_id": "S002",
+      "student_name": "Student Two",
+      "days_attended": 1,
+      "total_hours": 0,
+      "completion_pct": 0,
+      "trend": "flat",
+      "at_risk": true,
+      "incomplete_items": 1
+    },
+    {
+      "student_id": "S001",
+      "student_name": "Student One",
+      "days_attended": 7,
+      "total_hours": 13.500000011175871,
+      "completion_pct": 100,
+      "trend": "improving",
+      "at_risk": false,
+      "incomplete_items": 0
+    }
+  ],
+  "at_risk_count": 1
+}

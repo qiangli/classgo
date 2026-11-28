@@ -1,0 +1,20 @@
+# Shaping contract: the base effect cap the checks and the preview run under.
+#
+#   read   the presentation module of the resolved ClassGo checkout, the
+#          synthetic fixtures in examples/, and this folder
+#   exec   Node.js, to run that module and the loopback preview server
+#   write  only the preview's own record (process id, port, log) in its state
+#          directory, and scratch files of the checks; never the ClassGo
+#          checkout, a database or a report directory
+#   net    loopback only: the preview binds 127.0.0.1 on a port the system
+#          chooses and answers GET and HEAD; every other method is refused
+#
+# One exception to "loopback only", and it is not part of a check or of the
+# preview: when this folder stands alone (outside a ClassGo checkout), the
+# lifecycle's `source` step, and so the `alone` step that runs it, clones the
+# public ClassGo repository over the network. Inside a checkout nothing is
+# cloned. Everything else is loopback.
+#
+# Not in the cap, and never needed: priv, destroy, any address beyond
+# loopback, production data, credentials, and ClassGo's write endpoints.
+@effects("read,write,exec,net")

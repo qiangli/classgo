@@ -31,22 +31,10 @@ func TestLANOnlyRoutesBlockedOverCloud(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Mirror main.go's wiring: the LAN-only physical-presence surfaces are
-	// wrapped in RequireLAN; the cloud-reachable surfaces are not. The whole
-	// mux sits behind OutpostSSO exactly as in main.go.
 	mux := http.NewServeMux()
-	mux.HandleFunc("/kiosk", app.RequireLAN(app.HandleKiosk))
-	mux.HandleFunc("/api/checkin", app.RequireLAN(app.HandleCheckIn))
-	mux.HandleFunc("/api/checkout", app.RequireLAN(app.HandleCheckOut))
-	mux.HandleFunc("/api/status", app.RequireLAN(app.HandleStatus))
-	mux.HandleFunc("/api/teacher/checkin", app.RequireLAN(app.HandleTeacherCheckIn))
-	mux.HandleFunc("/api/teacher/checkout", app.RequireLAN(app.HandleTeacherCheckOut))
-	mux.HandleFunc("/api/teacher/status", app.RequireLAN(app.HandleTeacherStatus))
-	mux.HandleFunc("/api/pin/check", app.RequireLAN(app.HandlePINCheck))
-	mux.HandleFunc("/api/student/pin/setup", app.RequireLAN(app.HandleStudentPINSetup))
-	// Cloud-reachable — must NOT be blocked.
-	mux.HandleFunc("/home", app.HandleHome)
-	mux.HandleFunc("/api/version", app.HandleVersion)
+	if err := app.RegisterRoutes(mux, staticFS); err != nil {
+		t.Fatal(err)
+	}
 	handler := app.OutpostSSO(mux)
 
 	lanOnly := []string{

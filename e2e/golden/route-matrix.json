@@ -1,0 +1,1618 @@
+[
+  {
+    "route": "/",
+    "app": "B",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/admin",
+    "app": "A",
+    "lan": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/admin/api/login",
+    "app": "A",
+    "lan": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/admin/directory",
+    "app": "F",
+    "lan": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/admin/export",
+    "app": "G",
+    "lan": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/admin/export/csv",
+    "app": "G",
+    "lan": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/admin/export/csv/zip",
+    "app": "G",
+    "lan": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/admin/export/xlsx",
+    "app": "G",
+    "lan": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/admin/login",
+    "app": "A",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/admin/profile",
+    "app": "F",
+    "lan": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/admin/schedule",
+    "app": "E",
+    "lan": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/admin/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/account/add",
+    "app": "A",
+    "lan": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/account/list",
+    "app": "A",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/account/remove",
+    "app": "A",
+    "lan": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/account/switch",
+    "app": "A",
+    "lan": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/admin/pin",
+    "app": "B",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/admin/pin/mode",
+    "app": "B",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/admin/pin/toggle",
+    "app": "B",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/attendees",
+    "app": "C",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/attendees/metrics",
+    "app": "C",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/checkin",
+    "app": "B",
+    "lan": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 404,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/checkout",
+    "app": "B",
+    "lan": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 404,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/all-tasks",
+    "app": "D",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/assign-library-item",
+    "app": "D",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/bulk-assign",
+    "app": "D",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/classes",
+    "app": "E",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/enroll",
+    "app": "E",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/my-classes",
+    "app": "E",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/my-students",
+    "app": "F",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/my-timeoff",
+    "app": "E",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/progress",
+    "app": "D",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/rooms",
+    "app": "E",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/schedule",
+    "app": "E",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/schedule/delete",
+    "app": "E",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/teacher-items",
+    "app": "D",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/dashboard/unenroll",
+    "app": "E",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/login",
+    "app": "A",
+    "lan": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/pin/check",
+    "app": "B",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 404,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/settings",
+    "app": "A",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/status",
+    "app": "B",
+    "lan": {
+      "status": 400,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 404,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/student/pin/setup",
+    "app": "B",
+    "lan": {
+      "status": 403,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 404,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/students/search",
+    "app": "A",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/teacher/checkin",
+    "app": "B",
+    "lan": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 404,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/teacher/checkout",
+    "app": "B",
+    "lan": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 404,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/teacher/status",
+    "app": "B",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 404,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/teachers/search",
+    "app": "A",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/tracker/complete",
+    "app": "D",
+    "lan": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/tracker/due",
+    "app": "B",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/tracker/late-signoff",
+    "app": "B",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/tracker/respond",
+    "app": "B",
+    "lan": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/tracker/student-items",
+    "app": "D",
+    "lan": {
+      "status": 400,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 400,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/tracker/student-items/delete",
+    "app": "D",
+    "lan": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 405,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/users/search",
+    "app": "A",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/admin/progress-summary",
+    "app": "D",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/admin/user-tasks",
+    "app": "D",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/attendance/edit",
+    "app": "C",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/audit/devices",
+    "app": "B",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/audit/dismiss",
+    "app": "B",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/audit/flags",
+    "app": "B",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/data",
+    "app": "F",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/directory",
+    "app": "F",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/import/execute",
+    "app": "G",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/import/upload",
+    "app": "G",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/password-reset",
+    "app": "F",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/preferences",
+    "app": "A",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/v1/purge",
+    "app": "G",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/purge/bulk",
+    "app": "G",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/purge/preview",
+    "app": "G",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/reports/catalog",
+    "app": "H",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/v1/reports/data",
+    "app": "H",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/v1/reports/subscriptions",
+    "app": "H",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/v1/restore",
+    "app": "G",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/schedule/conflicts",
+    "app": "E",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/schedule/today",
+    "app": "E",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/schedule/week",
+    "app": "E",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/scheduler/jobs",
+    "app": "A",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/scheduler/jobs/",
+    "app": "A",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/scheduler/status",
+    "app": "A",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/scheduler/ws",
+    "app": "A",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/student/pin/require",
+    "app": "B",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/student/pin/reset",
+    "app": "B",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/student/profile",
+    "app": "F",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/timeoff",
+    "app": "E",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/timeoff/delete",
+    "app": "E",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/timeoff/save",
+    "app": "E",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/tracker/field-values",
+    "app": "D",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/tracker/items",
+    "app": "D",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/tracker/items/delete",
+    "app": "D",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/tracker/override",
+    "app": "D",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/tracker/responses",
+    "app": "D",
+    "lan": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 401,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/api/v1/user/profile",
+    "app": "F",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/api/version",
+    "app": "A",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    },
+    "forwarded": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "application/json"
+    }
+  },
+  {
+    "route": "/dashboard",
+    "app": "A",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/home",
+    "app": "A",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/kiosk",
+    "app": "B",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 404,
+      "location": null,
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/plain; charset=utf-8"
+    }
+  },
+  {
+    "route": "/login",
+    "app": "A",
+    "lan": {
+      "status": 302,
+      "location": "/?mode=login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/?mode=login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/logout",
+    "app": "A",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/profile",
+    "app": "F",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/reports",
+    "app": "H",
+    "lan": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 302,
+      "location": "/login",
+      "cacheControl": "no-cache, no-store, must-revalidate",
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/static/",
+    "app": "A",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": null,
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 200,
+      "location": null,
+      "cacheControl": null,
+      "contentType": "text/html; charset=utf-8"
+    }
+  },
+  {
+    "route": "/static/scheduler/",
+    "app": "A",
+    "lan": {
+      "status": 200,
+      "location": null,
+      "cacheControl": null,
+      "contentType": "text/html; charset=utf-8"
+    },
+    "forwarded": {
+      "status": 200,
+      "location": null,
+      "cacheControl": null,
+      "contentType": "text/html; charset=utf-8"
+    }
+  }
+]

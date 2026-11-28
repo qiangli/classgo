@@ -8,6 +8,7 @@
     <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="static/css/tailwind.css">
     <script src="static/js/toast.js"></script>
+    <script src="static/js/reports-weekly-summary.js"></script>
     <script>
         (function(){
             var t=localStorage.getItem('classgo-theme')||'system';
@@ -242,6 +243,15 @@
 
     function renderReport(type, data) {
         const el = document.getElementById('report-content');
+
+        // Student weekly summary: its presentation has one source, the shared
+        // module static/js/reports-weekly-summary.js (also used by the
+        // standalone preview in shapeware/reports-weekly-summary/).
+        if (type === 'student-weekly-summary') {
+            ReportsWeeklySummary.render(el, data);
+            return;
+        }
+
         let html = '';
 
         // Generic renderer: show summary cards + data table
