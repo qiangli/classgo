@@ -127,9 +127,12 @@ func verifyOutpostSignature(r *http.Request, secret string) bool {
 //     and ts must be within 60s of now. A LAN attacker without the
 //     secret can't forge a valid signature even if they set Remote-*
 //     and X-Forwarded-Prefix directly.
-//  3. If a valid session cookie already exists with a matching email,
-//     the middleware is a no-op — avoids minting a new session on
-//     every request.
+//  3. If the request's session is valid and its active identity carries
+//     an SSO principal (auth.Identity.SSOPrincipal, set only by this
+//     path) equal to the verified email, the middleware is a no-op —
+//     avoids minting a new session on every request. An identity made
+//     any other way (a LAN login, the switcher) is never reused, whatever
+//     its username or email.
 //  4. Otherwise, authorizes the signed email (X-Periscope-User) against
 //     classgo's own records: a student/parent/teacher with that email
 //     gets a "user" session with the detected user_type; an email
@@ -141,7 +144,9 @@ func verifyOutpostSignature(r *http.Request, secret string) bool {
 //  5. A signed email that is neither in the roster nor a configured
 //     admin email gets a 403 page ("ask your administrator to add you
 //     first"; cloudbox's bottom-up provisioning is the cure). A signed
-//     request with no email falls through to classgo's own login form.
+//     request with no email, or one under the logout marker, continues as
+//     anonymous: its session cookie is dropped and it reaches classgo's
+//     own login form.
 //
 // Implementation note: the freshly-minted session cookie is set on the
 // response AND injected into the inbound request (via AddCookie) so
