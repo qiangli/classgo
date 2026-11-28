@@ -5,7 +5,7 @@ compatibility: bashy (pure-Go Bash 5.3 + Bash#), Git and Node.js. Without bashy 
 metadata:
   type: shapeware
   shapeware: "0.1"
-  version: "0.1.0"
+  version: "0.1.1"
   implementation: "https://github.com/qiangli/classgo.git"
   reference-commit: "72eb47b5d0cf03d1af71f78db36b19e5eb083ad1"
   check-tests: "bashy --bashsharp checks/acceptance.bsh"
