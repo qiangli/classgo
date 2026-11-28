@@ -1,6 +1,6 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "287ccf802d21eefea6ab3fb143bc112812857d382843e710a96e0ecaa85f0d1c",
+  "contract_sha256": "98d284a532e57439f547d7bcd2bd8ebd2388f678c53b2850b39c080de4c01248",
   "candidate": {
     "name": "session",
     "digest": "sha256:0f3482693085c46fb11702179722e57687deb656e85ba74ba917a8f73ac7fa67"
@@ -194,7 +194,8 @@
         "C-172": "PASS",
         "C-173": "PASS",
         "C-174": "PASS",
-        "C-175": "PASS"
+        "C-175": "PASS",
+        "C-176": "PASS"
       },
       {
         "C-001": "PASS",
@@ -371,7 +372,8 @@
         "C-172": "PASS",
         "C-173": "PASS",
         "C-174": "PASS",
-        "C-175": "PASS"
+        "C-175": "PASS",
+        "C-176": "PASS"
       },
       {
         "C-001": "PASS",
@@ -548,7 +550,8 @@
         "C-172": "PASS",
         "C-173": "PASS",
         "C-174": "PASS",
-        "C-175": "PASS"
+        "C-175": "PASS",
+        "C-176": "PASS"
       }
     ]
   },
@@ -1658,6 +1661,13 @@
     },
     {
       "layer": "cli",
+      "name": "C-176",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
       "name": "C-175",
       "status": "PASS",
       "detail": "ok",
@@ -1783,6 +1793,6 @@
       "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T22:52:32Z",
-  "seal": "fc2260d85b54322ea437e276b230726441d2e55978e7104b91fe8ca609fb8ba5"
+  "timestamp": "2026-11-28T22:58:59Z",
+  "seal": "f09a86b2bc2fc7d2d6dd1fe31b900af3dbcd80a38730fa8745371fc4b92b3612"
 }

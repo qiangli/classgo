@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"classgo/internal/auth"
 	"classgo/internal/database"
@@ -954,5 +957,64 @@ func TestSignupGoesThroughLockout(t *testing.T) {
 	}
 	if w := signupJSON(app, `{"action":"login","email":"jennifer@example.com","password":"pass1234"}`); w.Code != http.StatusOK {
 		t.Errorf("login after signup cleared the count and four more failures: status %d, want 200", w.Code)
+	}
+}
+
+// TestLoginAddressBoundHoldsUnderConcurrency: the per-address bound is
+// reserved together with the per-account one. Attempts on many different
+// accounts from one address that are all in flight at once (none has
+// recorded its outcome yet) never exceed PerIPMax: the rest wait, and once
+// the admitted ones fail the address is locked and the waiting ones get a
+// lockout. Then the login answers 429 for another account from that address
+// and not for another address.
+func TestLoginAddressBoundHoldsUnderConcurrency(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+	l := app.LoginLimiter
+	l.PerIPMax = 10
+
+	const n = 60
+	var admitted, locked atomic.Int32
+	release := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			att, retry := l.Begin("unresolved:nobody"+strconv.Itoa(i)+"@example.com", "192.0.2.10")
+			if retry > 0 {
+				locked.Add(1)
+				return
+			}
+			admitted.Add(1)
+			<-release
+			att.Fail()
+			att.End()
+		}(i)
+	}
+	// Give every goroutine time to reach Begin while none has recorded.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && admitted.Load()+locked.Load() < n && admitted.Load() < 10 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := admitted.Load(); got != 10 {
+		t.Errorf("attempts in flight at once from one address: %d, want PerIPMax = 10", got)
+	}
+	close(release)
+	wg.Wait()
+	if admitted.Load() != 10 || locked.Load() != n-10 {
+		t.Errorf("after the burst: %d admitted, %d locked, want 10 and %d", admitted.Load(), locked.Load(), n-10)
+	}
+
+	for remote, want := range map[string]int{"192.0.2.10:4001": http.StatusTooManyRequests, "192.0.2.11:4000": http.StatusUnauthorized} {
+		req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(`{"action":"login","email":"grace@example.com","password":"wrong"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = remote
+		w := httptest.NewRecorder()
+		app.HandleLoginAPI(w, req)
+		if w.Code != want {
+			t.Errorf("after the burst, from %s: status %d, want %d", remote, w.Code, want)
+		}
 	}
 }

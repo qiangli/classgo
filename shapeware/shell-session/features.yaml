@@ -68,6 +68,7 @@
     - session gotest . TestLogin_RateLimitLocksOutAfterFailures => PASS TestLogin_RateLimitLocksOutAfterFailures
     - session gotest . TestLoginLockoutHoldsUnderConcurrency => PASS TestLoginLockoutHoldsUnderConcurrency
     - session gotest . TestSignupGoesThroughLockout => PASS TestSignupGoesThroughLockout
+    - session gotest . TestLoginAddressBoundHoldsUnderConcurrency => PASS TestLoginAddressBoundHoldsUnderConcurrency
 - id: client-address
   status: verified
   critical: true
