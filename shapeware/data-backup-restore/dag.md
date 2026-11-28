@@ -41,7 +41,7 @@ if [ -n "$top" ] && [ "$top" != "$PWD" ] && [ -f "$top/shapeware/index.bsh" ]; t
 else
   impl=$PWD/.shapeware/src
   [ -d "$impl/.git" ] || git clone -q "${REPO:-https://github.com/qiangli/classgo.git}" "$impl"
-  git -C "$impl" checkout -q --detach 1dd60641b46b27c3f2defeb2208873aee65da0b0
+  git -C "$impl" checkout -q --detach 6faaea5421699df49ae8b524465d2f649c460794
 fi
 printf '%s\n' "$impl" > .shapeware/impl
 printf 'implementation: %s\n' "$impl"

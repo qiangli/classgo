@@ -1,19 +1,31 @@
-# Evidence (Sprint 741, story L-G1: lift a narrow backup and restore surface)
+# Evidence (Sprint 741: refresh after the owner-approved fix B1)
 
-Gate runs of 2026-11-28 through this folder's lifecycle targets
-(`bashy dag -f dag.md <target>`). All data is synthetic: the fixtures under
-`examples/`, loaded into SQLite files the harness made under a fresh
-temporary folder per run and removed afterwards. No real ClassGo database,
-data folder, configuration, session or credential was used, ClassGo was not
-started, and nothing used the network.
+Gate runs of 2026-11-28 on the sprint-741 tree at `6faaea5` (merged into
+`sprint-741-evidence`), through this folder's lifecycle targets
+(`bashy dag -f dag.md <target>`). They certify the contract as it ships after
+the owner-approved shaped fix B1, which closed **KI-1**: restore keeps `''` in
+a TEXT NOT NULL column and logs the rows that arrived (`9150e7d`), keeps an
+empty text key and rolls back a table on a row error (`a108351`). The tree
+also carries the backup hardening merged from `main` (owner-only backups,
+temp-file-then-rename, recorded-backup checks; `e2d4db5` to `dbc8cf9`, and
+the permission helpers of `9dbd0e8`/`13dc542`). The first certification of
+this folder (contract `4ec19393...65ea`, 16 assertions) described the build
+before the fix; its review-fix and grader trials are kept below as history.
+
+All data is synthetic: the fixtures under `examples/`, loaded into SQLite
+files the harness made under a fresh temporary folder per run and removed
+afterwards. No real ClassGo database, data folder, configuration, session or
+credential was used, ClassGo was not started, and nothing but `alone` used
+the network (and that only to clone a local mirror).
 
 ## What was judged
 
 | Item | Identity |
 |---|---|
-| Reference implementation | ClassGo commit `1dd60641b46b27c3f2defeb2208873aee65da0b0`; no Go file outside `shapeware/`, template, route, config or schema differs from it on the lift branch |
-| Contract | `CONTRACT.md`, sha256 `4ec1939391925b979fe69fed8c3ffa166b5adeee4b255731decf4a7c230a65ea` (the `contract_sha256` in `cert.json`), 16 assertions |
-| Judge | conform, a standalone build of commit `75bc1c2`, passed in as `CONFORM` |
+| Reference implementation | ClassGo commit `6faaea5421699df49ae8b524465d2f649c460794` (the sprint-741 tip with every code fix; `SKILL.md` `metadata.reference-commit` and the `source` pin name it). The work tree differs from it only in `shapeware/` |
+| Contract | `CONTRACT.md`, sha256 `04b6aa5377ed8c7f0dbebdb8ab892a3dae3eef3c4960c706eb6fa511858840b7` (the `contract_sha256` in `cert.json`), 18 assertions |
+| Judge | conform 0.1.1, a standalone build of conform `main` at `75bc1c2`, built with `GOWORK=off` outside the repository, passed in as `CONFORM` |
+| Go | `go1.26.1 darwin/arm64` |
 
 The digest `cert.json` records for the reference is that of the launcher the
 `build` step writes, which names local paths; it identifies this run only.
@@ -22,15 +34,19 @@ The digest `cert.json` records for the reference is that of the launcher the
 
 | Target | Result | Wall |
 |---|---|---|
-| `check` | `conform spec check`: no finding; `shapeware/index.bsh check`: PASS for `data-backup-restore` and `reports-weekly-summary` | under 1 s |
-| `test` | 14 PASS, 1 TBD (`restore-keeps-empty-text`), no FAIL | about 8 s |
-| `cert` | PASS: 16 of 16 assertions in each of 3 runs, fresh HOME per run, none noisy (`cert.json`) | 10 s |
-| `mutate` | 32 mutants in 2 shards run side by side, strength 16/16 in each: every mutant killed (`mutate.K-of-2.log`) | 60 s |
-| `checks/selftest.bsh` | 5 of 5 cases ok: `unchanged`, `harness-extra`, `config`, `build-alone`, `gotest` | 62 s |
-| `alone` | the mechanical half only, from a local mirror: source (a clone at the reference commit), build, test all ok (14 PASS, 1 TBD) | 12 s |
-| repository `make test` | all 8 packages ok, no test failed | 15 s |
+| `check` | `conform spec check`: no finding; `shapeware/index.bsh check`: PASS for all five surfaces | under 1 s |
+| `test` | 18 PASS, no TBD, no FAIL (`restore-keeps-empty-text`, TBD before the fix, now PASS) | 6 s |
+| `cert` | PASS: 18 of 18 assertions in each of 3 runs, fresh HOME per run, none noisy (`cert.json`) | 17 s |
+| `mutate` | 36 mutants in 2 shards run side by side, strength 18/18 in each: every mutant killed (`mutate.K-of-2.log`) | 108 s |
+| `alone` | the mechanical half only: source (a clone of a local mirror, `REPO=<local checkout>`, at the pinned `6faaea5`), build, test all ok (18 PASS) | 19 s |
 
-## Review fixes (an independent review of the first version)
+`checks/selftest.bsh`, the candidate-grader trials and the repository
+`make test` were not repeated in this refresh. The same gates were also run
+once on the tree before the merge of `6faaea5` (`08250b7`): cert 18/18 in 3
+runs, mutate 36/36; the merge changed no file this surface builds against
+except `internal/database/timeoff.go`.
+
+## Review fixes (history: an independent review of the first version)
 
 Each was shown failing on the first version and passing after the fix.
 
@@ -41,25 +57,24 @@ Each was shown failing on the first version and passing after the fix.
 | `config.json` in `metadata.build-outputs` let a copy change it unnoticed | removed; the regression suite runs on a scratch copy of the work copy, after the comparisons | case `config` failed (a changed `config.json` passed) and case `unchanged` failed (the regression suite wrote `config.json` into the copy) | both ok |
 | The launcher's `gotest` spliced NAME into the `-run` pattern unchecked: `gotest ./internal/backup Test.*` printed `PASS Test.*` | NAME must be `Test` and then letters, digits or `_`; the run must show exactly one top-level result line, `--- PASS: NAME` | `Test.*` and `TestBackup.*` printed PASS | case `gotest`: one named test passes; 12 refusals (patterns, a prefix, `./...`, `..`, `//`, no `./`, a trailing `/`) print FAIL with exit 1 |
 
-## The known issue, as observed
+## The known issue, now fixed
 
-**KI-1** (todo `5aececfa7bf5`). `backup-restore roundtrip examples/empty-not-null.sql`
-exported all 6 rows (`backup: entries=20 rows=6`), and restore returned no
-error and 3 restored tables, logged `restored 2 rows` for each of
-`attendance`, `students` and `users`, and brought back 3 rows: attendance
-row 2 (`student_id` `''`), student `S002` (`profile_status` `''`) and user
-`u2` (`email` `''`) were lost (`result: lossy (3 missing, 0 changed)`, B-02).
-The control fixture with the same kinds of rows and no empty TEXT NOT NULL
-value came back complete (B-01). ClassGo's own characterization test
-`TestBackupWipeRestore_EmptyNotNullColumnsPinnedBehavior` passes because it
-expects the two rows lost (B-09). The correct behaviour is the tbd feature
-`restore-keeps-empty-text`.
+**KI-1** (todo `5aececfa7bf5`), as first observed: `backup-restore roundtrip
+examples/empty-not-null.sql` exported all 6 rows, and restore returned no
+error but brought back 3 (`result: lossy (3 missing, 0 changed)`): the rows
+with `''` in a TEXT NOT NULL column were lost. With the fix B1 the same
+command brings back all 6, logs `restored 2 rows` for each of `attendance`,
+`students` and `users`, and ends `result: complete` (B-02). The
+characterization test that pinned the loss was replaced by
+`TestBackupWipeRestore_EmptyNotNullColumnsRoundTrip` (B-09); B-17 (an empty
+text primary key keeps its identity) and B-18 (a failing row rolls back only
+its table) were added with the fix.
 
-A separate run, not kept as a fixture, put `''` in a nullable column (a
-room's `notes`): the room came back with `notes` NULL (`changed rooms R01`).
+A separate run in the first version, not kept as a fixture, put `''` in a
+nullable column (a room's `notes`): the room came back with `notes` NULL.
 That reading is an open question in `CONTRACT.md`.
 
-## Candidate check
+## Candidate check (history)
 
 `checks/candidate.bsh` graded four git worktrees of the lift branch (commit
 `5fe0ec5`) in the first version, each removed afterwards:
@@ -82,7 +97,7 @@ unchanged copy again.
 - **The venue was a shared development machine** (macOS, arm64), not a
   disposable test host. A run on a test host, and one on Linux, are owed.
 - **`alone` did not clone from the network.** The copy's `source` step cloned
-  a local mirror (`REPO=<local checkout>`) at the reference commit. The
+  a local mirror (`REPO=<local checkout>`) at the reference commit `6faaea5`. The
   stand-alone proof, where an agent given only this folder reaches a passing
   Check, is tbd.
 - **No rebuild drill has run.** Every model band in `dag.md` is `unmeasured`

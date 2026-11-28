@@ -14,5 +14,7 @@ KILLED cli B-13/output
 KILLED cli B-14/output
 KILLED cli B-15/output
 KILLED cli B-16/output
-shard 0/2 of 32 mutants
-strength 16/16
+KILLED cli B-17/output
+KILLED cli B-18/output
+shard 0/2 of 36 mutants
+strength 18/18
