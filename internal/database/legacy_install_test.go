@@ -2,6 +2,7 @@ package database_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
@@ -506,7 +507,8 @@ func bootTwice(t *testing.T, db *sql.DB) (first, second []string) {
 }
 
 // buggyUpgradedDB makes the state a build before the copy fix left: the
-// current schema and the sample items (as a first boot makes them), student
+// current schema and the sample items (as a first boot makes them), no
+// migration_state (that build had none), student
 // S001, the legacy rows that boot did not copy, and responses: two legacy ones
 // and two made since (#3 names sample item 1, the same id as legacy
 // tracker_items #1). extra statements run after that.
@@ -524,6 +526,8 @@ func buggyUpgradedDB(t *testing.T, extra ...string) *sql.DB {
 		database.SeedSampleData(db)
 	})
 	stmts := []string{
+		// The buggy build had no migration_state: no legacy record.
+		`DROP TABLE IF EXISTS migration_state`,
 		`INSERT INTO students (id, first_name, last_name, grade, active) VALUES ('S001', 'Student', 'One', '10', 1)`,
 		`INSERT INTO tracker_items (id, name, notes, end_date, requires_signoff, active, deleted, created_at) VALUES
 			(1, 'Legacy Global Check', 'Daily check', '2026-02-28', 1, 1, 0, '2026-01-15 08:00:00'),
@@ -678,6 +682,8 @@ func TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered(t *testing.T) {
 		db := openLegacyTrackerDB(t)
 		bootTwice(t, db)
 		for _, stmt := range []string{
+			// An install the copy step upgraded on a build without the records.
+			`DROP TABLE IF EXISTS migration_state`,
 			`UPDATE task_items SET legacy_id = NULL WHERE legacy_table = 'tracker_items'`,
 			`UPDATE task_items SET legacy_table = NULL WHERE legacy_table = 'student_tracker_items'`,
 			`INSERT INTO tracker_items (id, name, requires_signoff, active, deleted) VALUES (2, 'Late Legacy Row', 0, 1, 0)`,
@@ -769,6 +775,208 @@ func TestLegacyInstall_BuggyUpgrade_LegacyItemsRecovered(t *testing.T) {
 			t.Errorf("logs after the students arrive = %q then %q, want %q then none", first, second, want)
 		}
 	})
+
+	// Round 3: the completion of each legacy table is recorded in
+	// migration_state; a recovered table is never looked at again. The sole
+	// recovered per-student item, hard-deleted while a global marker remains,
+	// stays deleted.
+	t.Run("HardDeletedSoleStudentItemStaysDeleted", func(t *testing.T) {
+		db := buggyUpgradedDB(t)
+		bootTwice(t, db)
+		if _, err := db.Exec(`DELETE FROM task_items WHERE legacy_table = 'student_tracker_items'`); err != nil {
+			t.Fatalf("hard delete: %v", err)
+		}
+		first, second := bootTwice(t, db)
+		if len(first) != 0 || len(second) != 0 {
+			t.Errorf("restart after the hard delete logged a recovery: %q, %q", first, second)
+		}
+		if got, want := legacyTaskItemRows(t, db), wantRecoveredItems[1:]; joined(got) != joined(want) {
+			t.Errorf("legacy task_items after hard delete and restart =\n%s\nwant\n%s", joined(got), joined(want))
+		}
+		assertLegacyRecords(t, db, "after the restarts")
+	})
+
+	// A per-student table whose every item has an unknown student is
+	// recovered once (nothing appended, the skip logged once), then never
+	// again.
+	t.Run("AllOrphanStudentTableRunsOnce", func(t *testing.T) {
+		db := buggyUpgradedDB(t, `UPDATE student_tracker_items SET student_id = 'S999'`)
+		var skips []string
+		for run := 1; run <= 3; run++ {
+			logged := captureLog(t, func() {
+				if err := database.MigrateDB(db); err != nil {
+					t.Fatalf("boot %d MigrateDB: %v", run, err)
+				}
+				database.SeedSampleData(db)
+			})
+			for _, line := range strings.Split(logged, "\n") {
+				if strings.HasPrefix(line, "Skipped ") {
+					skips = append(skips, line)
+				}
+			}
+		}
+		want := []string{"Skipped 1 legacy student tracker item(s) whose student is not in students"}
+		if joined(skips) != joined(want) {
+			t.Errorf("skip lines over three starts = %q, want %q once", skips, want)
+		}
+		if got, want := legacyTaskItemRows(t, db), wantRecoveredItems[1:]; joined(got) != joined(want) {
+			t.Errorf("legacy task_items =\n%s\nwant\n%s", joined(got), joined(want))
+		}
+		assertLegacyRecords(t, db, "after three starts")
+	})
+
+	// Adding the marker columns can fail (here: another connection holds
+	// the write lock, so every ALTER gets SQLITE_BUSY, and addMissingColumns
+	// ignores errors). Both copy steps are then skipped with one log line and
+	// the start succeeds; the next start adds the columns and copies.
+	t.Run("FailedAddColumnSkipsBothSteps", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "classgo.db")
+		db, err := database.OpenDB(path)
+		if err != nil {
+			t.Fatalf("OpenDB: %v", err)
+		}
+		defer db.Close()
+		captureLog(t, func() {
+			if err := database.MigrateDB(db); err != nil {
+				t.Fatalf("setup MigrateDB: %v", err)
+			}
+		})
+		for _, stmt := range []string{
+			`DROP TABLE task_items`,
+			driftedTaskItemsDDL,
+			`CREATE INDEX idx_task_items_scope ON task_items(scope)`,
+			`CREATE INDEX idx_task_items_student ON task_items(student_id) WHERE student_id IS NOT NULL`,
+			`CREATE INDEX idx_task_items_schedule ON task_items(schedule_id) WHERE schedule_id IS NOT NULL`,
+			`CREATE INDEX idx_task_items_created_by ON task_items(created_by)`,
+			`CREATE INDEX idx_task_items_group ON task_items(group_id) WHERE group_id IS NOT NULL`,
+			`INSERT INTO students (id, first_name, last_name, grade, active) VALUES ('S001', 'Student', 'One', '10', 1)`,
+			`INSERT INTO tracker_items (id, name, requires_signoff, active, deleted) VALUES (1, 'Legacy Global Check', 1, 1, 0)`,
+			`INSERT INTO student_tracker_items (id, student_id, name, requires_signoff, active, deleted) VALUES (1, 'S001', 'Legacy Adhoc Homework', 1, 1, 0)`,
+		} {
+			if _, err := db.Exec(stmt); err != nil {
+				t.Fatalf("setup %q: %v", stmt, err)
+			}
+		}
+
+		locker, err := database.OpenDB(path)
+		if err != nil {
+			t.Fatalf("OpenDB locker: %v", err)
+		}
+		defer locker.Close()
+		ctx := context.Background()
+		conn, err := locker.Conn(ctx)
+		if err != nil {
+			t.Fatalf("locker conn: %v", err)
+		}
+		if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+			t.Fatalf("BEGIN IMMEDIATE: %v", err)
+		}
+		logged := captureLog(t, func() {
+			if err := database.MigrateDB(db); err != nil {
+				t.Errorf("MigrateDB while the ALTERs cannot apply: %v", err)
+			}
+		})
+		if !strings.Contains(logged, "Legacy tracker item copy skipped this start: task_items has no legacy_table/legacy_id column") {
+			t.Errorf("log while the ALTERs cannot apply = %q, want the skip line", logged)
+		}
+		if columnExists(t, db, "task_items", "legacy_table") {
+			t.Fatalf("legacy_table was added although the write lock was held")
+		}
+		conn.ExecContext(ctx, `ROLLBACK`)
+		conn.Close()
+
+		if err := database.MigrateDB(db); err != nil {
+			t.Fatalf("MigrateDB after the lock is gone: %v", err)
+		}
+		want := []string{
+			"student_tracker_items #1 -> #2 scope 3 student S001 type todo name Legacy Adhoc Homework",
+			"tracker_items #1 -> #1 scope 1 student - type todo name Legacy Global Check",
+		}
+		if got := legacyTaskItemRows(t, db); joined(got) != joined(want) {
+			t.Errorf("legacy task_items after the lock is gone =\n%s\nwant\n%s", joined(got), joined(want))
+		}
+		assertLegacyRecords(t, db, "after the lock is gone")
+	})
+
+	// The copy step writes both records, so an install it upgraded never
+	// enters the recovery, even if every marker is then cleared by hand. A
+	// new install writes none and has no migration_state (its legacy tables
+	// are empty, and a freshly migrated database keeps the same tables, all
+	// empty, for a backup restore) and never recovers.
+	t.Run("RecordsWrittenByCopyStepNotByFreshInstall", func(t *testing.T) {
+		fresh, err := database.OpenDB(filepath.Join(t.TempDir(), "classgo.db"))
+		if err != nil {
+			t.Fatalf("OpenDB: %v", err)
+		}
+		defer fresh.Close()
+		first, second := bootTwice(t, fresh)
+		if len(first) != 0 || len(second) != 0 {
+			t.Errorf("fresh install logged a recovery: %q, %q", first, second)
+		}
+		var n int
+		if err := fresh.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name = 'migration_state'`).Scan(&n); err != nil || n != 0 {
+			t.Errorf("fresh install has migration_state (%d, err=%v), want no such table", n, err)
+		}
+
+		upgraded := openLegacyTrackerDB(t)
+		captureLog(t, func() {
+			if err := database.MigrateDB(upgraded); err != nil {
+				t.Fatalf("MigrateDB: %v", err)
+			}
+			database.SeedSampleData(upgraded)
+		})
+		assertLegacyRecords(t, upgraded, "copy step after one start")
+		if _, err := upgraded.Exec(`UPDATE task_items SET legacy_table = NULL, legacy_id = NULL`); err != nil {
+			t.Fatalf("clear markers: %v", err)
+		}
+		first, second = bootTwice(t, upgraded)
+		if len(first) != 0 || len(second) != 0 {
+			t.Errorf("an install the copy step upgraded logged a recovery after its markers were cleared: %q, %q", first, second)
+		}
+		var total int
+		if err := upgraded.QueryRow(`SELECT COUNT(*) FROM task_items`).Scan(&total); err != nil || total != 2 {
+			t.Errorf("task_items count = %d (err=%v), want 2", total, err)
+		}
+	})
+
+	// An install the copy step upgraded on a build without the records gets
+	// them on its next start, without a recovery.
+	t.Run("RecordsWrittenForCopyStepInstallWithoutThem", func(t *testing.T) {
+		db := openLegacyTrackerDB(t)
+		bootTwice(t, db)
+		if _, err := db.Exec(`DROP TABLE migration_state`); err != nil {
+			t.Fatalf("drop migration_state: %v", err)
+		}
+		first, second := bootTwice(t, db)
+		if len(first) != 0 || len(second) != 0 {
+			t.Errorf("logged a recovery: %q, %q", first, second)
+		}
+		assertLegacyRecords(t, db, "after two starts")
+		assertLegacyItemsCarried(t, db, "after two starts")
+	})
+}
+
+// assertLegacyRecords checks that both legacy records are in migration_state.
+func assertLegacyRecords(t *testing.T, db *sql.DB, when string) {
+	t.Helper()
+	rows, err := db.Query(`SELECT key FROM migration_state WHERE done_at IS NOT NULL ORDER BY key`)
+	if err != nil {
+		t.Errorf("%s: query migration_state: %v", when, err)
+		return
+	}
+	defer rows.Close()
+	var keys []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			t.Fatalf("scan migration_state: %v", err)
+		}
+		keys = append(keys, k)
+	}
+	want := []string{"legacy_recovery:student_tracker_items", "legacy_recovery:tracker_items"}
+	if joined(keys) != joined(want) {
+		t.Errorf("%s: migration_state keys = %q, want %q", when, keys, want)
+	}
 }
 
 // driftedTaskItemsDDL is a task_items of the current schema without the
