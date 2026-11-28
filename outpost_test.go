@@ -848,3 +848,38 @@ func TestOutpostSSO_MultipleSecrets(t *testing.T) {
 		t.Errorf("request signed with an unlisted secret must be rejected; got %+v", sess)
 	}
 }
+
+// TestOutpostSSO_AdminMatchesConfiguredEmailOnly: over the cloud tunnel an
+// administrator is recognised only by the email configured for it. A signed
+// email whose local part equals an administrator's username is not that
+// administrator: with no roster entity it is refused with 403.
+func TestOutpostSSO_AdminMatchesConfiguredEmailOnly(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	app.Administrators = []models.Administrator{
+		{Username: "alice", Email: "alice@example.org", Role: "admin"},
+		{Username: "bob", Role: "admin"},
+	}
+	for _, email := range []string{"alice@other.example", "bob@example.org"} {
+		downstreamRan := false
+		next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			downstreamRan = true
+			w.WriteHeader(http.StatusOK)
+		})
+		w := httptest.NewRecorder()
+		withSSO(app, next).ServeHTTP(w, ssoAdminReq(email))
+		if downstreamRan || w.Code != http.StatusForbidden {
+			t.Errorf("%s: status=%d downstream=%v, want 403 and no session", email, w.Code, downstreamRan)
+		}
+	}
+	// The configured email, in any letter case, still gets the admin session.
+	var sess *auth.Session
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess = app.GetSession(r)
+		w.WriteHeader(http.StatusOK)
+	})
+	withSSO(app, next).ServeHTTP(httptest.NewRecorder(), ssoAdminReq("Alice@Example.org"))
+	if sess == nil || sess.Role != "admin" || sess.Active().Username != "alice" {
+		t.Fatalf("configured email: session=%+v, want admin alice", sess)
+	}
+}

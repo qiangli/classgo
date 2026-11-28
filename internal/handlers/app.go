@@ -262,6 +262,25 @@ func (a *App) resolveAdmin(idOrEmail string) (username, role string) {
 	return "", ""
 }
 
+// resolveAdminByEmail maps a verified SSO email to the administrators entry
+// whose configured email alias equals it (case-insensitive), returning that
+// entry's OS username and role, or ("", "") when no entry has that email.
+// It never matches by username: an SSO identity is an email, and an email
+// whose local part happens to equal an administrator's username is not that
+// administrator.
+func (a *App) resolveAdminByEmail(email string) (username, role string) {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return "", ""
+	}
+	for _, admin := range a.Administrators {
+		if admin.Email != "" && strings.EqualFold(strings.TrimSpace(admin.Email), email) {
+			return admin.Username, normalizeAdminRole(admin.Role)
+		}
+	}
+	return "", ""
+}
+
 // sameUser reports whether two OS usernames identify the same account. It
 // tolerates Windows quirks: case-insensitivity and an optional "DOMAIN\" or
 // "@domain" qualifier, so a user enrolled as "COMPUTER\John" (the form os/user

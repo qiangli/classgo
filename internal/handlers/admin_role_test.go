@@ -99,3 +99,48 @@ func TestBareUser(t *testing.T) {
 		}
 	}
 }
+
+// TestResolveAdminByEmail: the SSO path matches administrators by their
+// configured email only (case-insensitive), never by username, so an email
+// whose local part equals an administrator's username or the process owner's
+// name resolves to no administrator. The LAN login (resolveAdmin) is
+// unchanged.
+func TestResolveAdminByEmail(t *testing.T) {
+	app := &App{
+		ProcessUser: "lern",
+		Administrators: []models.Administrator{
+			{Username: "alice", Email: "alice@example.org", Role: "admin"},
+			{Username: "pat", Email: "Pat.Admin@Example.org", Role: "superadmin"},
+			{Username: "noemail", Role: "admin"},
+		},
+	}
+	tests := []struct {
+		name     string
+		email    string
+		wantUser string
+		wantRole string
+	}{
+		{"configured email", "alice@example.org", "alice", "admin"},
+		{"configured email any case", "ALICE@Example.ORG", "alice", "admin"},
+		{"configured superadmin email", "pat.admin@example.org", "pat", "superadmin"},
+		{"local part equals an admin username", "pat@example.net", "", ""},
+		{"local part equals a username-only admin", "noemail@example.net", "", ""},
+		{"local part equals the process owner", "lern@example.net", "", ""},
+		{"bare username", "alice", "", ""},
+		{"unknown email", "nobody@example.org", "", ""},
+		{"empty", "", "", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gotUser, gotRole := app.resolveAdminByEmail(tc.email)
+			if gotUser != tc.wantUser || gotRole != tc.wantRole {
+				t.Errorf("resolveAdminByEmail(%q) = (%q,%q), want (%q,%q)",
+					tc.email, gotUser, gotRole, tc.wantUser, tc.wantRole)
+			}
+		})
+	}
+	// The LAN login still resolves usernames.
+	if u, r := app.resolveAdmin("pat"); u != "pat" || r != "superadmin" {
+		t.Errorf("resolveAdmin(pat) = (%q,%q), want (pat,superadmin)", u, r)
+	}
+}

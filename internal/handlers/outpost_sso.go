@@ -219,7 +219,8 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		//   email != "" + roster hit → mint a session with the
 		//     entity's EntityID/UserType/DisplayName, exactly as
 		//     local login would. Admin is granted ONLY when the email
-		//     is in classgo's own administrators list (resolveAdmin) —
+		//     is a configured email in classgo's own administrators
+		//     list (resolveAdminByEmail, never a username match) —
 		//     classgo is the authority for who is an admin. The
 		//     cloudbox-stamped Remote-Groups=admin is deliberately NOT
 		//     trusted: cloudbox's HostShare model stamps "admin" on
@@ -231,7 +232,7 @@ func (a *App) OutpostSSO(next http.Handler) http.Handler {
 		}
 
 		entityID, name, userType := a.lookupEntityByEmail(email)
-		adminUser, adminRole := a.resolveAdmin(email) // email alias in administrators[]
+		adminUser, adminRole := a.resolveAdminByEmail(email) // configured administrators[] emails only
 
 		// Bar superadmin over the cloud tunnel: an SSO caller is never
 		// elevated to superadmin no matter what config says. A superadmin

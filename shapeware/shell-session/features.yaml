@@ -218,6 +218,18 @@
     - session request GET /api/account/list --sso pat.admin@example.test --jar s2 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"active_index":0,"identities":[{"display_name":"pat.admin","entity_id":"","role":"admin","user_type":"","username":"pat"}],"ok":true}
     - session request GET /api/attendees --jar s2 --cloud => 200 application/json / []
     - session request GET /api/v1/scheduler/status --jar s2 --cloud => 404 text/plain
+- id: sso-admin-email-only
+  status: verified
+  critical: true
+  effort: 1
+  resolves: KI-6
+  intent: Over the cloud tunnel an administrator is recognised only by the email configured for it, in any letter case; a signed email whose local part equals an administrator's username is not that administrator.
+  acceptance:
+    - session request GET /api/account/list --sso PAT.Admin@Example.test --jar s10 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"active_index":0,"identities":[{"display_name":"pat.admin","entity_id":"","role":"admin","user_type":"","username":"pat"}],"ok":true}
+    - session request GET /api/account/list --sso pat@example.test --jar s11 --has 'pat@example.test' --has 'not on the roster' => 403 text/html / has pat@example.test / has not on the roster
+    - session request GET /api/attendees --jar s11 --cloud => 401 application/json / {"error":"Authentication required"}
+    - session gotest ./internal/handlers TestResolveAdminByEmail => PASS TestResolveAdminByEmail
+    - session gotest . TestOutpostSSO_AdminMatchesConfiguredEmailOnly => PASS TestOutpostSSO_AdminMatchesConfiguredEmailOnly
 - id: sso-superadmin-bar
   status: verified
   critical: true

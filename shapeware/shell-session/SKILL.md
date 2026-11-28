@@ -97,11 +97,12 @@ The launcher never reads a real ClassGo database, `~/.classgo`, a repository `co
   expires: 2027-02-28
   todo: none
   fixed-by: admin-lan-only
-- KI-6 [open] feature:sso-admin security finding, see manager
+- KI-6 [fixed] feature:sso-admin SSO admin resolution did not match configured administrator emails only -> fixed: over the cloud tunnel an administrator is recognised only by its configured email, in any letter case (C-149); an email whose local part equals an administrator's username is not that administrator (C-150, C-151); the LAN admin login still takes a username or an email alias
   retry: 0
-  cause: proven (run 2026-11-28; the details are with the manager)
+  cause: proven (run 2026-11-28; the SSO path now uses resolveAdminByEmail, which compares configured emails only)
   expires: 2027-02-28
   todo: none
+  fixed-by: sso-admin-email-only
 - KI-7 [open] feature:account-switcher security finding, see manager
   retry: 0
   cause: proven (run 2026-11-28; the details are with the manager)

@@ -68,7 +68,7 @@ The pages behind the middleware (dashboard, admin frame, scheduler monitor) belo
 12. **RequireLAN.** A request that carries `X-Forwarded-Prefix` (every request through the cloud tunnel does) gets 404 on a LAN-only path, whatever its session, and changes nothing (C-074 to C-076, C-125); the same path answers on the LAN (C-077).
 13. **Outpost trusted-header SSO.** On a request with `X-Forwarded-Prefix`, the identity headers (`Remote-User` and the others) are trusted only when `X-Outpost-Identity-Sig` is the HMAC-SHA256, with the configured `sso_secret` (a comma-separated list accepts any of them, C-130), of `X-Periscope-User`, `X-Periscope-Role`, `X-Forwarded-Prefix` and `X-Outpost-Identity-Ts` joined by newlines, and the timestamp is within 60 seconds of the app's clock. Otherwise the headers are ignored and the caller is anonymous: a wrong secret, no signature and a stale timestamp all give no session (C-121 to C-124); an empty secret disables SSO (C-129). A trusted email:
     - that is a roster student, parent or teacher, in any letter case, gets a user session for that entity, set as a cookie and seen by the same request's gate (C-108 to C-110); a stamped `Remote-Groups: admin` grants nothing (C-112);
-    - that is an `administrators` alias with role `admin` gets an admin session under that entry's account name (C-113, C-114), never superadmin: the superadmin routes answer it 404 over the tunnel (C-115);
+    - that is an `administrators` email alias (compared in any letter case, and never against the entries' account names, C-149 to C-153) with role `admin` gets an admin session under that entry's account name (C-113, C-114), never superadmin: the superadmin routes answer it 404 over the tunnel (C-115);
     - that is a `superadmin` alias is never elevated over the cloud: with no roster entity it is refused with 403 (C-116), and when it is also a roster email it gets that plain user session (C-117 to C-119);
     - that is neither is refused with a 403 page naming the email (C-120).
     Over the tunnel the JSON `redirect` fields carry the tunnel prefix (C-111).
@@ -1158,6 +1158,51 @@ But not the superadmin gate: over the tunnel a superadmin route answers 404.
 ```console
 $ session request GET /api/v1/scheduler/status --jar s2 --cloud
 404 text/plain
+```
+exit: 0
+
+### C-149
+An administrator's configured email matches in any letter case over the tunnel.
+```console
+$ session request GET /api/account/list --sso PAT.Admin@Example.test --jar s10
+200 application/json
+set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax
+{"active_index":0,"identities":[{"display_name":"pat.admin","entity_id":"","role":"admin","user_type":"","username":"pat"}],"ok":true}
+```
+exit: 0
+
+### C-150
+A signed email whose local part is an administrator's username, but which is no configured administrator email and no roster email, is refused with 403.
+```console
+$ session request GET /api/account/list --sso pat@example.test --jar s11 --has 'pat@example.test' --has 'not on the roster'
+403 text/html
+has pat@example.test
+has not on the roster
+```
+exit: 0
+
+### C-151
+The refusal sets no session.
+```console
+$ session request GET /api/attendees --jar s11 --cloud
+401 application/json
+{"error":"Authentication required"}
+```
+exit: 0
+
+### C-152
+ClassGo's own test: SSO admin resolution matches configured administrator emails only.
+```console
+$ session gotest ./internal/handlers TestResolveAdminByEmail
+PASS TestResolveAdminByEmail
+```
+exit: 0
+
+### C-153
+ClassGo's own test: an SSO email whose local part is an administrator's username is refused.
+```console
+$ session gotest . TestOutpostSSO_AdminMatchesConfiguredEmailOnly
+PASS TestOutpostSSO_AdminMatchesConfiguredEmailOnly
 ```
 exit: 0
 

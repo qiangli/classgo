@@ -1,6 +1,6 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "e8d4ad51b9adeec153a9f05d297b86ae4ce4bcabcd754e1a6b028415a10cd8e3",
+  "contract_sha256": "907d29037d006449e77fddc2512de362f10c9d1a941efaa78919c751c4b80396",
   "candidate": {
     "name": "session",
     "digest": "sha256:78f09fd66c3385bd9736fd7493ca68b80fc6e4a1ae6d06b92779642353d749a3"
@@ -167,7 +167,12 @@
         "C-145": "PASS",
         "C-146": "PASS",
         "C-147": "PASS",
-        "C-148": "PASS"
+        "C-148": "PASS",
+        "C-149": "PASS",
+        "C-150": "PASS",
+        "C-151": "PASS",
+        "C-152": "PASS",
+        "C-153": "PASS"
       },
       {
         "C-001": "PASS",
@@ -317,7 +322,12 @@
         "C-145": "PASS",
         "C-146": "PASS",
         "C-147": "PASS",
-        "C-148": "PASS"
+        "C-148": "PASS",
+        "C-149": "PASS",
+        "C-150": "PASS",
+        "C-151": "PASS",
+        "C-152": "PASS",
+        "C-153": "PASS"
       },
       {
         "C-001": "PASS",
@@ -467,7 +477,12 @@
         "C-145": "PASS",
         "C-146": "PASS",
         "C-147": "PASS",
-        "C-148": "PASS"
+        "C-148": "PASS",
+        "C-149": "PASS",
+        "C-150": "PASS",
+        "C-151": "PASS",
+        "C-152": "PASS",
+        "C-153": "PASS"
       }
     ]
   },
@@ -1283,6 +1298,41 @@
     },
     {
       "layer": "cli",
+      "name": "C-149",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "C-150",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "C-151",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "C-152",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "C-153",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
       "name": "C-116",
       "status": "PASS",
       "detail": "ok",
@@ -1513,6 +1563,6 @@
       "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T20:14:37Z",
-  "seal": "140c037714d971019a6b362f36401b79bdf689b81101a0e2afad74decf488a5b"
+  "timestamp": "2026-11-28T20:22:06Z",
+  "seal": "e346471d7df32d631b706a03b84f68f0cdec26a53773c7f0c1a7165424de7e88"
 }
