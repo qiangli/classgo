@@ -46,3 +46,7 @@ graphify-out/
 # Shapeware work copies, resolved sources and launchers (never committed)
 .shapeware/
 __pycache__/
+
+# bashy kb runtime files (never committed)
+docs/kb/.workflow.lock
+docs/kb/reads.jsonl
