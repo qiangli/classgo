@@ -9,6 +9,7 @@ metadata:
   implementation: "https://github.com/qiangli/classgo.git"
   reference-commit: "1dd60641b46b27c3f2defeb2208873aee65da0b0"
   candidate-files: "internal/backup/*.go"
+  build-outputs: "bin config.json"
   regression: "go test -count=1 ./internal/... ."
   check-tests: "bashy --bashsharp checks/acceptance.bsh"
 ---
@@ -103,3 +104,4 @@ Not required of other implementations; this is how this build is operated.
 - The `build` step compiles this folder's harness against the implementation into the bin folder as `backup-harness`, compiles the `internal/backup` test package once into a Go build cache in the same folder, and writes the launcher `backup-restore` there, a wrapper of `scripts/launcher.sh` that names the implementation, the harness and the Go caches.
 - Go always runs with `GOPROXY=off`, `GOFLAGS=-mod=readonly` and `GOWORK=off`, so it never downloads a module and no `go.work` above the implementation changes what is built or tested.
 - `checks/candidate.bsh` is the reusable lifted-surface grader with one addition (step 3a): it runs `metadata.regression` in the work copy and fails the candidate if that fails.
+- `metadata.build-outputs` leaves out `bin/` (what `make build` writes) and the root `config.json`: ClassGo's root-package tests (`go test .`, part of `make test` and of `metadata.regression`) write a `config.json` into the checkout they run in, so a checkout that has run its tests holds one that a fresh work copy does not.
