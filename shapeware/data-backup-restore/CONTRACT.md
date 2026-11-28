@@ -20,8 +20,9 @@ Behaviour of ClassGo's database backup export (`backup.Run`) and restore (`backu
 2. **Restore uses the latest backup.** It reads the `backup-*.zip` whose name sorts last in the backup folder. A missing or empty backup folder is not an error: nothing is restored (B-10).
 3. **Restore fills empty tables only.** A table that holds at least one row in the target is left as it is, whatever the backup holds for it (B-03, B-10). Boundary pair: `parents` with one row in the target is skipped; `rooms` with none is filled.
 4. **A restored row comes back unchanged when every text value in it is non-empty.** Into an empty table, every such row returns with the same values (B-01, B-08).
-5. **A row with an empty TEXT NOT NULL column comes back too, with its `''`.** Restore reads each target table's columns from its schema (`PRAGMA table_info`) and maps an empty field to NULL only for a nullable column; a `NOT NULL` column keeps the empty text `''`. So into an empty table every exported row returns. Boundary pair: student `S002` with `profile_status` `''` returns with `''`, as does student `S001` with `complete` (B-02, B-09). An empty field in a nullable column still comes back as NULL (rule 1; see the open questions). This was known issue KI-1, fixed by the feature `restore-keeps-empty-text`.
+5. **A row with an empty TEXT NOT NULL column comes back too, with its `''`.** Restore reads each target table's columns from its schema (`PRAGMA table_info`) and maps an empty field to NULL only for a nullable column; a `NOT NULL` column, and a primary-key column (which SQLite reports as nullable for `TEXT PRIMARY KEY`), keeps the empty text `''`. So into an empty table every exported row returns, but not always unchanged: an empty text in a nullable column comes back as NULL (rule 1; the owner's default, still an open question). Boundary pairs: student `S002` with `profile_status` `''` returns with `''`, as does student `S001` with `complete` (B-02, B-09); a student whose `id` is `''` returns with the key `''`, not NULL (B-17). This was known issue KI-1, fixed by the feature `restore-keeps-empty-text`.
 6. **The restored-table count** is the number of tables into which at least one row arrived, and the logged row count of a table is the number of its rows in the target after the restore, so both report the rows that arrived, not the rows tried. The table was empty before, so that count is exactly the restored rows (B-01 to B-03).
+7. **A row that fails rolls back its table.** When inserting a row returns an error (for example a datatype mismatch on an `INTEGER PRIMARY KEY`), restore rolls back that table's transaction, so nothing of the table is committed, goes on with the other tables, and returns an error that names the table (`restore classgo.TABLE: row N: ...`). It never commits part of a table silently (B-18).
 
 ## Commands
 
@@ -70,6 +71,9 @@ Errors: a fixture that cannot be read prints `error: read fixture: <reason>`; a 
 - **What restore reports.** Default applied with the fix, for the owner to confirm: the logged row count and the restored-table count report the rows that arrived (the table's row count after the restore), not the rows tried (rule 6). On every fixture of this folder the two are the same, so no `log:` line changed.
 
 ## Not covered
+
+- BLOB columns: no table of today's schema (`internal/database/migrate.go`) has one, so no rule says how an empty BLOB is restored.
+- A row that `INSERT OR IGNORE` skips for a constraint (a `CHECK` or `UNIQUE` violation) is still not an error; only the logged row count (rule 6) shows it. A backup of a valid database holds no such row; no fixture exercises it.
 
 - The start-up condition (restore only when `attendance` is empty) and the daily and shutdown schedules: they live in `main.go`, outside this surface's candidate files, and are described above but not asserted.
 - Backups of more than one database at once: ClassGo passes only `classgo`.
@@ -228,3 +232,19 @@ $ backup-restore roundtrip checks/hostile/load-extension.sql
 error: fixture source part: SQL logic error: not authorized (1)
 ```
 exit: 1
+
+### B-17
+ClassGo's own test of an empty text primary key: a student whose `id` is `''` and a user whose `username` is `''` come back with the key `''`, not NULL, into a fresh database (rule 5).
+```console
+$ backup-restore gotest ./internal/backup TestBackupRestore_EmptyTextPrimaryKeyKeepsIdentity
+PASS TestBackupRestore_EmptyTextPrimaryKeyKeepsIdentity
+```
+exit: 0
+
+### B-18
+ClassGo's own test of a failing row: a backup whose `attendance` CSV has a row that cannot be inserted restores nothing of `attendance`, still restores `rooms`, and returns an error naming `classgo.attendance` (rule 7).
+```console
+$ backup-restore gotest ./internal/backup TestBackupRestore_RowErrorRollsBackTable
+PASS TestBackupRestore_RowErrorRollsBackTable
+```
+exit: 0

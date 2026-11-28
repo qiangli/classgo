@@ -403,3 +403,120 @@ func TestBackupRestore_SkipsNonEmptyTablesAndPicksLatest(t *testing.T) {
 		t.Errorf("non-empty parents table should be untouched, got count=%d id=%q", parentCount, parentID)
 	}
 }
+
+// TestBackupRestore_EmptyTextPrimaryKeyKeepsIdentity checks that an empty
+// text primary key comes back as the empty key, not as NULL. SQLite reports
+// a TEXT PRIMARY KEY column as nullable in PRAGMA table_info, so Restore
+// treats a primary-key column like a NOT NULL one.
+func TestBackupRestore_EmptyTextPrimaryKeyKeepsIdentity(t *testing.T) {
+	tmpDir := t.TempDir()
+	src, err := database.OpenDB(filepath.Join(tmpDir, "src.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer src.Close()
+	if err := database.MigrateDB(src); err != nil {
+		t.Fatalf("migrate db: %v", err)
+	}
+	if _, err := src.Exec(`INSERT INTO students (id, first_name, last_name) VALUES ('', 'Student', 'EmptyKey'), ('S001', 'Student', 'One')`); err != nil {
+		t.Fatalf("seed students: %v", err)
+	}
+	if _, err := src.Exec(`INSERT INTO users (username, password_hash) VALUES ('', 'synthetic-hash-empty'), ('u1', 'synthetic-hash-1')`); err != nil {
+		t.Fatalf("seed users: %v", err)
+	}
+	backupDir := filepath.Join(tmpDir, "backups")
+	if _, err := backup.Run(backupDir, map[string]*sql.DB{"classgo": src}); err != nil {
+		t.Fatalf("backup.Run: %v", err)
+	}
+
+	dst, err := database.OpenDB(filepath.Join(tmpDir, "dst.db"))
+	if err != nil {
+		t.Fatalf("open fresh db: %v", err)
+	}
+	defer dst.Close()
+	if err := database.MigrateDB(dst); err != nil {
+		t.Fatalf("migrate fresh db: %v", err)
+	}
+	if _, _, err := backup.Restore(backupDir, map[string]*sql.DB{"classgo": dst}); err != nil {
+		t.Fatalf("backup.Restore: %v", err)
+	}
+	for _, q := range []string{
+		`SELECT COUNT(*) FROM students WHERE id = ''`,
+		`SELECT COUNT(*) FROM users WHERE username = ''`,
+	} {
+		var n int
+		if err := dst.QueryRow(q).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		if n != 1 {
+			t.Errorf("%s = %d, want 1 (the empty key must come back as '', not NULL)", q, n)
+		}
+	}
+	if !reflect.DeepEqual(snapshotDatabase(t, dst), snapshotDatabase(t, src)) {
+		t.Errorf("restored snapshot differs from source")
+	}
+}
+
+// TestBackupRestore_RowErrorRollsBackTable checks that a row that fails to
+// insert rolls back its whole table and makes Restore return an error naming
+// the table, instead of committing the other rows silently. Other tables of
+// the same backup are still restored.
+func TestBackupRestore_RowErrorRollsBackTable(t *testing.T) {
+	tmpDir := t.TempDir()
+	backupDir := filepath.Join(tmpDir, "backups")
+	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(backupDir, "backup-2026-01-01_000000.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	entries := map[string]string{
+		// Row 2's id is not an integer: INTEGER PRIMARY KEY fails with a
+		// datatype mismatch, which INSERT OR IGNORE does not ignore.
+		"classgo/attendance.csv": "id,student_id,student_name,device_type,check_in_time,check_out_time\n" +
+			"1,S001,Student One,kiosk,2026-02-11T09:00:00Z,\n" +
+			"not-an-id,S002,Student Two,kiosk,2026-02-11T09:05:00Z,\n" +
+			"3,S003,Student Three,kiosk,2026-02-11T09:10:00Z,\n",
+		"classgo/rooms.csv": "id,name,capacity,notes,deleted,row_hash\nR01,Room One,8,,0,\n",
+	}
+	for name, body := range entries {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	db, err := database.OpenDB(filepath.Join(tmpDir, "dst.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+	if err := database.MigrateDB(db); err != nil {
+		t.Fatalf("migrate db: %v", err)
+	}
+	_, restored, err := backup.Restore(backupDir, map[string]*sql.DB{"classgo": db})
+	if err == nil || !strings.Contains(err.Error(), "classgo.attendance") {
+		t.Fatalf("Restore error = %v, want an error naming classgo.attendance", err)
+	}
+	if restored != 1 {
+		t.Errorf("restored tables = %d, want 1 (rooms only)", restored)
+	}
+	var attendance, rooms int
+	_ = db.QueryRow(`SELECT COUNT(*) FROM attendance`).Scan(&attendance)
+	_ = db.QueryRow(`SELECT COUNT(*) FROM rooms`).Scan(&rooms)
+	if attendance != 0 {
+		t.Errorf("attendance rows = %d, want 0 (nothing committed for a table with a failing row)", attendance)
+	}
+	if rooms != 1 {
+		t.Errorf("rooms rows = %d, want 1", rooms)
+	}
+}

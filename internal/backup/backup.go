@@ -230,6 +230,12 @@ func Restore(backupDir string, databases map[string]*sql.DB) (string, int, error
 			placeholders,
 		)
 
+		// A backup writes NULL and '' alike as an empty field. Map an empty
+		// field back to NULL only for a nullable column; a NOT NULL or
+		// primary-key column (e.g. TEXT NOT NULL DEFAULT '') keeps '', or
+		// INSERT OR IGNORE would silently skip the whole row.
+		notNull := notNullColumns(db, tableName)
+
 		tx, err := db.Begin()
 		if err != nil {
 			restoreErr = fmt.Errorf("begin tx for %s.%s: %w", dbName, tableName, err)
@@ -242,13 +248,9 @@ func Restore(backupDir string, databases map[string]*sql.DB) (string, int, error
 			continue // column mismatch — schema changed, skip silently
 		}
 
-		// A backup writes NULL and '' alike as an empty field. Map an empty
-		// field back to NULL only for a nullable column; a NOT NULL column
-		// (e.g. TEXT NOT NULL DEFAULT '') keeps '', or INSERT OR IGNORE
-		// would silently skip the whole row.
-		notNull := notNullColumns(db, tableName)
 		rowCount := 0
-		for _, record := range records[1:] {
+		var rowErr error
+		for n, record := range records[1:] {
 			args := make([]any, len(record))
 			for i, v := range record {
 				if v == "" && (i >= len(cols) || !notNull[strings.ToLower(cols[i])]) {
@@ -258,11 +260,19 @@ func Restore(backupDir string, databases map[string]*sql.DB) (string, int, error
 				}
 			}
 			if _, err := stmt.Exec(args...); err != nil {
-				continue // skip bad rows
+				rowErr = fmt.Errorf("restore %s.%s: row %d: %w (table rolled back)", dbName, tableName, n+1, err)
+				break
 			}
 			rowCount++
 		}
 		stmt.Close()
+
+		// A row that fails rolls back its whole table: never a silent partial restore.
+		if rowErr != nil {
+			tx.Rollback()
+			restoreErr = rowErr
+			continue
+		}
 
 		if err := tx.Commit(); err != nil {
 			restoreErr = fmt.Errorf("commit %s.%s: %w", dbName, tableName, err)
@@ -279,12 +289,13 @@ func Restore(backupDir string, databases map[string]*sql.DB) (string, int, error
 	return latest, restored, restoreErr
 }
 
-// notNullColumns returns the lower-cased names of the table's NOT NULL
-// columns, read from the target schema (PRAGMA table_info). On error it
+// notNullColumns returns the lower-cased names of the table's NOT NULL and
+// primary-key columns, read from the target schema (PRAGMA table_info; SQLite
+// reports a TEXT PRIMARY KEY as nullable, but an empty key is a key). On error it
 // returns an empty set, so every empty field maps to NULL as before.
 func notNullColumns(db *sql.DB, tableName string) map[string]bool {
 	out := map[string]bool{}
-	rows, err := db.Query("SELECT name, \"notnull\" FROM pragma_table_info(?)", tableName)
+	rows, err := db.Query("SELECT name, \"notnull\" OR pk > 0 FROM pragma_table_info(?)", tableName)
 	if err != nil {
 		return out
 	}

@@ -57,3 +57,5 @@
   acceptance:
     - backup-restore roundtrip examples/empty-not-null.sql => backup: entries=20 rows=6 / restore: tables=3 error=none...table attendance source=2 target=0 after=2 filled / table students source=2 target=0 after=2 filled / table users source=2 target=0 after=2 filled / result: complete
     - backup-restore gotest ./internal/backup TestBackupWipeRestore_EmptyNotNullColumnsRoundTrip => PASS TestBackupWipeRestore_EmptyNotNullColumnsRoundTrip
+    - backup-restore gotest ./internal/backup TestBackupRestore_EmptyTextPrimaryKeyKeepsIdentity => PASS TestBackupRestore_EmptyTextPrimaryKeyKeepsIdentity
+    - backup-restore gotest ./internal/backup TestBackupRestore_RowErrorRollsBackTable => PASS TestBackupRestore_RowErrorRollsBackTable
