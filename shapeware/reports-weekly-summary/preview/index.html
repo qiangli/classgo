@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Weekly summary preview (synthetic fixture)</title>
+    <!--
+        Standalone preview of ClassGo's student weekly summary. The script
+        below is the one presentation module ClassGo ships; this page only
+        hands it a synthetic fixture. The styles approximate the few utility
+        classes the module uses, so the page reads well without ClassGo's
+        built stylesheet; they are not ClassGo's stylesheet.
+    -->
+    <style>
+        body { font-family: system-ui, sans-serif; background: #f3f4f6; color: #1f2937; margin: 0; padding: 1.5rem; }
+        main { max-width: 72rem; margin: 0 auto; }
+        h1 { font-size: 1.125rem; margin: 0 0 0.25rem; }
+        .note { font-size: 0.75rem; color: #6b7280; margin: 0 0 1rem; }
+        #report-content { background: #fff; border-radius: 0.5rem; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1); padding: 1.5rem; }
+        .grid { display: grid; }
+        .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        @media (min-width: 640px) { .sm\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        @media (min-width: 768px) { .md\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+        @media (min-width: 1024px) { .lg\:grid-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+        .gap-3 { gap: 0.75rem; }
+        .mb-4 { margin-bottom: 1rem; }
+        .mb-6 { margin-bottom: 1.5rem; }
+        .mt-1 { margin-top: 0.25rem; }
+        .p-3 { padding: 0.75rem; }
+        .py-8 { padding-top: 2rem; padding-bottom: 2rem; }
+        .rounded-lg { border-radius: 0.5rem; }
+        .text-center { text-align: center; }
+        .text-xs { font-size: 0.75rem; }
+        .text-2xl { font-size: 1.5rem; }
+        .font-bold { font-weight: 700; }
+        .bg-gray-50 { background: #f9fafb; }
+        .text-gray-400 { color: #9ca3af; }
+        .text-gray-500 { color: #6b7280; }
+        .text-gray-800 { color: #1f2937; }
+        .text-red-500 { color: #ef4444; }
+    </style>
+    <script src="reports-weekly-summary.js"></script>
+</head>
+<body>
+    <main>
+        <h1>My Weekly Summary</h1>
+        <p class="note">Standalone preview. Synthetic fixture: <span id="fixture-name"></span>. No ClassGo data, session or sign-in.</p>
+        <div id="report-content"></div>
+    </main>
+    <script>
+        (async function () {
+            const el = document.getElementById('report-content');
+            const asked = new URLSearchParams(location.search).get('fixture') || 'week';
+            const name = /^[a-z0-9][a-z0-9-]*$/.test(asked) ? asked : 'week';
+            document.getElementById('fixture-name').textContent = name;
+            try {
+                const resp = await fetch('fixtures/' + name + '.json');
+                if (!resp.ok) throw new Error('No fixture named ' + name);
+                ReportsWeeklySummary.render(el, await resp.json());
+            } catch (e) {
+                el.textContent = e.message;
+                el.className = 'text-center text-red-500 py-8';
+            }
+        })();
+    </script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+same student-weekly-summary examples/no-data.json
+same student-weekly-summary examples/single-day.json
+same student-weekly-summary examples/sparse.json
+same student-weekly-summary examples/week.json
+same admin-daily-attendance cards and tables
+same admin-weekly-performance comparison and by-day
+same admin-monthly-dashboard profile gaps and weekly breakdown
+same teacher-weekly-hours hours and classes
+same student-monthly-progress category breakdown and trend
+same parent-weekly-summary children
+same admin-audit-weekly flags
+same teacher-biweekly-summary empty period
+same admin-daily-attendance no data
+parity: 13/13 identical to d9b73f559a58
