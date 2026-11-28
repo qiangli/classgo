@@ -5,7 +5,7 @@ compatibility: bashy (pure-Go Bash 5.3 + Bash#), Git, Go, curl, jq and sqlite3. 
 metadata:
   type: shapeware
   shapeware: "0.1"
-  version: "0.1.0"
+  version: "0.1.1"
   implementation: "https://github.com/qiangli/classgo.git"
   reference-commit: "1dd60641b46b27c3f2defeb2208873aee65da0b0"
   candidate-files: "internal/handlers/api.go internal/handlers/teacher_api.go internal/handlers/tracker.go internal/handlers/pages.go templates/entry.html templates/kiosk.html static/js/fingerprint.js checkin_test.go main_test.go lan_only_test.go e2e_test.go s1c_cross_app_test.go tracker_respond_signoff_test.go"
