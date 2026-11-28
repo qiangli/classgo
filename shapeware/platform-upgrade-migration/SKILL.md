@@ -87,6 +87,12 @@ The harness (`harness/main.go`, `package main`) is surface tooling: the `build` 
   expires: 2027-02-28
   todo: 1729d79ab1b5
   fixed-by: repeat-migrate-noop
+- KI-3 [open] feature:legacy-upgrade an install that a build before the KI-1 fix already upgraded (its first start added the 31 sample items to `task_items` and left the legacy rows in `tracker_items` and `student_tracker_items`) never gets its legacy items: every start reports `rows task_items (legacy): 0` and `legacy item: none` (U-22, U-23), because the copy step runs only while `task_items` has no row -> report it; the legacy rows are still in the legacy tables, untouched, and the responses made since are intact; do not try to recover them by hand
+  retry: 1
+  cause: proven (run 2026-11-28 on `examples/buggy-upgrade-sample-items.sql`, the state one boot of commit `1dd6064` left on `examples/legacy-tracker-items.sql`, plus two responses made since: on the fixed build `migrateToTaskItems` counts the 31 sample items in `task_items` and returns at once, and nothing else in `MigrateDB` reads the legacy tables, so the next start and every later one copy nothing)
+  forbidden: inserting the legacy rows into `task_items` by hand; deleting the sample items so that the copy step runs; relinking `tracker_responses.item_id` by hand (on such an install a response's item id may name a legacy item or a task item made since)
+  expires: 2027-02-28
+  todo: 931de33d544f
 
 ## Venue
 

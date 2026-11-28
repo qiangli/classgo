@@ -33,6 +33,7 @@ All fixtures are synthetic: made-up names, `example.test` addresses, no real dat
 | `examples/upgraded-once-late-signoff.sql` | the interrupted install with one more tracker response, a late sign-off as the current schema stores it (`due_date` 2026-02-15, `is_late` 1, `responded_by` T01): that fixture's dump plus one hand-written INSERT | U-17 |
 | `examples/legacy-adhoc-late-columns.sql` | the B2 install whose `tracker_responses` still has the old `adhoc` CHECK but already has `due_date`, `is_late` and `responded_by`, with one late sign-off response (`due_date` 2026-02-15, `is_late` 1, `responded_by` T01): written by hand for the review of the fix | U-19 |
 | `examples/legacy-personal-other-student.sql` | the B2 install with a second student, S002, whose personal (`adhoc`) response names item id 1, the id of S001's legacy per-student item: written by hand for the review of the fix | U-20 |
+| `examples/buggy-upgrade-sample-items.sql` | the B2 install after one boot (`MigrateDB`, then `SeedSampleData`) of the build before the KI-1/KI-2 fix: the schema is current, `task_items` holds the 31 sample items and no legacy-derived row, the two legacy items are still in the legacy tables; plus two tracker responses made since (one to sample item 1, whose id is also that of legacy `tracker_items` #1, and a late sign-off to S001's sample item 22): the KI-3 case, that boot's dump plus one hand-written INSERT | U-22, U-23 |
 | `examples/not-sql.sql` | a file that is not SQL | U-11 |
 
 The two legacy fixtures mirror `legacyfixture.CreateOldSchemaClassGoDB` (`internal/database/testdata/legacyfixture`), which ClassGo's own tests use: `sign_in_time` and `sign_out_time` on `attendance`, the item type `adhoc` on `tracker_responses`, `due_date` on the tracker tables, a two-column key on `user_preferences`, and no `users` or `task_items` table. The third was made by running that one `MigrateDB` on the second fixture and dumping the result with the `sqlite3` shell's `.dump`; it is the state that one `MigrateDB` of the build before the KI-1/KI-2 fix (commit `1dd6064`) left, which the second subtest of the then pinned test reached. The fixed build no longer leaves this state, but an install that an earlier build left in it must still start.
@@ -42,7 +43,7 @@ The two legacy fixtures mirror `legacyfixture.CreateOldSchemaClassGoDB` (`intern
 1. **The boot order is the production one.** Step 1 is `MigrateDB`; step 2 is `SeedSampleData`, and it runs only when step 1 succeeded, because `main.go` stops the program when `MigrateDB` fails. `remigrate` adds step 3, a second `MigrateDB`: the next start of the program. It runs whether or not step 1 succeeded, because the next start runs `MigrateDB` again either way (U-07).
 2. **A fresh database gets the current schema and the sample items.** `SeedSampleData` adds its 31 sample task items only when `task_items` has no row that is not deleted (U-01). A legacy install with no legacy items gets the same 31 (U-02).
 3. **An upgrade keeps the tracker responses**: the two legacy responses are still there after it (U-02, U-04, U-06), and responses of legacy items are relinked to the ids those items get in `task_items` (U-16, U-17). A personal response is relinked only onto an item of its own student; one whose legacy item id belongs to another student's item keeps its item id as it is (U-20). Every rebuild of `tracker_responses` (the `adhoc` to `personal` one and the one of the copy step) keeps every column the old table has, with its values, and recreates its three indexes (U-19).
-4. **Legacy tracker items arrive in `task_items`** (known issue KI-1, fixed by `legacy-items-carried`). A row of `task_items` that came from a legacy table carries that table's name in `legacy_table` and its id in `legacy_id`; the report counts those rows as `rows task_items (legacy)`. `MigrateDB` copies the legacy items after the schema exists and before `SeedSampleData`, only while `task_items` has no row at all: global items as scope 1, per-student items as scope 3 with their student, in one transaction, and any error stops `MigrateDB` instead of copying nothing. On the B2 fixture both items arrive on the first start (U-04, U-16) and the next start copies nothing again (U-05). Because `task_items` is then not empty, `SeedSampleData` adds no sample items to such an install (owner default, an open question: "Not covered").
+4. **Legacy tracker items arrive in `task_items`** (known issue KI-1, fixed by `legacy-items-carried`). A row of `task_items` that came from a legacy table carries that table's name in `legacy_table` and its id in `legacy_id`; the report counts those rows as `rows task_items (legacy)`. `MigrateDB` copies the legacy items after the schema exists and before `SeedSampleData`, only while `task_items` has no row at all: global items as scope 1, per-student items as scope 3 with their student, in one transaction, and any error stops `MigrateDB` instead of copying nothing. On the B2 fixture both items arrive on the first start (U-04, U-16) and the next start copies nothing again (U-05). Because `task_items` is then not empty, `SeedSampleData` adds no sample items to such an install (owner default, an open question: "Not covered"). An install that a build before this fix already upgraded (the sample items in `task_items`, the legacy items left behind) is known issue KI-3: the copy step never runs there, so its legacy items never arrive (U-22, U-23).
 5. **A repeated `MigrateDB` is a no-op** (known issue KI-2, fixed by `repeat-migrate-noop`). The copy step rebuilds `tracker_responses` with every column, `due_date`, `is_late` and `responded_by` included, and with its three indexes, so their values are kept (U-17). An install whose first start stopped between `MigrateDB` and `SeedSampleData` on an earlier build starts normally and gets its legacy items (U-06), and every later `MigrateDB` succeeds and changes nothing (U-03, U-05, U-07, U-17).
 6. **ClassGo's own tests check the same behaviour** (U-08, U-09, U-21): `TestLegacyInstall_LegacyTrackerItemsMigration_CarriedAndIdempotent` (it replaced the test that pinned KI-1 and KI-2) and the legacy Memos credential import.
 7. **A fixture is refused when it cannot be read or does not load**, and then no step runs (U-10, U-11).
@@ -72,7 +73,7 @@ Errors of the launcher itself go to standard error as one line, exit 1: `error: 
 
 - The legacy Memos credential import, beyond ClassGo's own test (U-09).
 - Whether an upgraded install with legacy items should also get the 31 sample items. Owner default, applied and open for the owner: no; sample items are for a new install, or a legacy install without legacy items (U-02). U-04 to U-07 show `rows task_items: 2`; the features `legacy-items-carried` and `repeat-migrate-noop` leave the total open (`...`).
-- An install that an earlier build already upgraded (sample items in `task_items`, legacy items left behind): the copy step does not run there, because `task_items` is not empty and responses made since may refer to its ids. Recovering those legacy items is an open question for the owner. Recommendation (not built): a separate, idempotent step that appends each legacy row that has no `task_items` row with the same `legacy_table` and `legacy_id` (the marker), copies nothing else, and relinks no response, because on such an install a response's item id may name either a legacy item or a task item made since; it should log how many items it appended, and the owner should decide whether old items arrive active.
+- An install that an earlier build already upgraded (sample items in `task_items`, legacy items left behind) is known issue KI-3 (U-22, U-23), with the correct behaviour in the tbd feature `recover-buggy-upgrade` (owner decision 2026-11-28: a separate, idempotent recovery step that appends each legacy row with no `task_items` row of the same `legacy_table` and `legacy_id`, copies nothing else, relinks no response, and logs how many items it appended). Whether recovered items arrive active is open for the owner; default: each keeps its legacy `active` value.
 - Item type `class` on an install that has never had the copy step's rebuild (every new install, and every install with no legacy items): its `tracker_responses` keeps the CHECK of `global` and `personal`, so a response to a class-scope item cannot be inserted. The same bug was recorded by the check-in lift for respond. Recommendation: its own story, not B2: it touches the schema of every install, not only the upgrade of legacy ones, and needs its own rebuild on a gate of the CHECK text, with the check-in surface's own tests.
 - Responses whose legacy item no longer exists, and personal responses whose legacy item id belongs to another student's item (U-20), keep their item id unchanged; such a response may then name an unrelated task item id. Open for the owner.
 - Databases from versions between the oldest legacy schema and today, other than the interrupted first start.
@@ -81,7 +82,7 @@ Errors of the launcher itself go to standard error as one line, exit 1: `error: 
 
 ## Assertions from real runs
 
-Captured on 2026-11-28 from the reference: the harness built by this folder's lifecycle against the certified commit, on the venue recorded in `SKILL.md`. Assertions U-04 to U-08, U-16 and U-17 pinned known issues KI-1 and KI-2 on that reference; they, and U-19 to U-21 (added with the review of the fix), now hold the output of the fixed build (the KI-1/KI-2 candidate, `internal/database/migrate.go`), captured on 2026-11-28 on the same venue.
+Captured on 2026-11-28 from the reference: the harness built by this folder's lifecycle against the certified commit, on the venue recorded in `SKILL.md`. Assertions U-22 and U-23 pin known issue KI-3 on the fixed build of KI-1 and KI-2 (sprint-741, commit `448e7fc`), captured on 2026-11-28 on the same venue. Assertions U-04 to U-08, U-16 and U-17 pinned known issues KI-1 and KI-2 on that reference; they, and U-19 to U-21 (added with the review of the fix), now hold the output of the fixed build (the KI-1/KI-2 candidate, `internal/database/migrate.go`), captured on 2026-11-28 on the same venue.
 
 ### U-01
 A new install: an empty database through the boot order gets the current schema and the 31 sample task items.
@@ -373,5 +374,51 @@ ClassGo's test of the response states passes: the 'adhoc' rebuild keeps every co
 ```console
 $ migration gotest ./internal/database TestLegacyInstall_TrackerResponsesKeptThroughUpgrade
 PASS TestLegacyInstall_TrackerResponsesKeptThroughUpgrade
+```
+exit: 0
+
+### U-22
+An install that an earlier build already upgraded, with responses made since (pins KI-3): the boot order succeeds, but the two legacy items never reach task_items; the 31 sample items and the four responses are kept as they are.
+```console
+$ migration upgrade examples/buggy-upgrade-sample-items.sql --rows
+step 1 MigrateDB: ok
+step 2 SeedSampleData: ok
+rows tracker_items: 1
+rows student_tracker_items: 1
+rows task_items: 31
+rows task_items (legacy): 0
+rows tracker_responses: 4
+rows users: 0
+column tracker_responses.due_date: present
+index idx_tr_due_date: present
+legacy item: none
+response #1: global item 1 Legacy Global Check done due_date null is_late 0 responded_by null
+response #2: personal item 1 Legacy Adhoc Homework not_done due_date null is_late 0 responded_by null
+response #3: global item 1 Weighted GPA Update done due_date null is_late 0 responded_by null
+response #4: personal item 22 Algebra Chapter 5 Homework done due_date 2026-03-10 is_late 1 responded_by T01
+```
+exit: 0
+
+### U-23
+The same install on the next start (pins KI-3): MigrateDB succeeds again and the legacy items still never arrive.
+```console
+$ migration remigrate examples/buggy-upgrade-sample-items.sql --rows
+step 1 MigrateDB: ok
+step 2 SeedSampleData: ok
+step 3 MigrateDB: ok
+rows tracker_items: 1
+rows student_tracker_items: 1
+rows task_items: 31
+rows task_items (legacy): 0
+rows tracker_responses: 4
+rows users: 0
+column tracker_responses.due_date: present
+index idx_tr_due_date: present
+legacy item: none
+legacy items after step 3: same as after step 2
+response #1: global item 1 Legacy Global Check done due_date null is_late 0 responded_by null
+response #2: personal item 1 Legacy Adhoc Homework not_done due_date null is_late 0 responded_by null
+response #3: global item 1 Weighted GPA Update done due_date null is_late 0 responded_by null
+response #4: personal item 22 Algebra Chapter 5 Homework done due_date 2026-03-10 is_late 1 responded_by T01
 ```
 exit: 0
