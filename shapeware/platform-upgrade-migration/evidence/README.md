@@ -177,6 +177,17 @@ killed. `make test`: 8 packages ok, 571 PASS, 0 FAIL; vet and gofmt clean.
 Two boots on each buggy-upgrade fixture: the same results as above
 (recovered 2, and skipped 1 on the orphan fixture; then nothing).
 
+### KI-3 limits recorded (codex review of `3ffb013`, 2026-11-28)
+
+Docs only (`54aa2cf`): two known limits for the owner in `CONTRACT.md`,
+"Not covered", and the KI-3 text (a restore into a freshly migrated
+database brings no `migration_state` back; per-student items skipped while
+`students` is partly filled are not retried, with the manual way out). No
+code and no assertion changed, so `mutate` was not rerun. Re-graded on
+sprint-741 `d7b408a` as before: passed, `VARIANT 0.1.1+shaped.7724801`.
+`cert` on the new contract (sha256 `66cb99f450add29b52f9c71cd2f9e3b7c909022427c8b6eceeb45d3ccff7b00d`): 25 of 25 in each
+of 3 runs, none noisy.
+
 ### KI-3 round 3: completion recorded per table (re-review of `b48b89c`, 2026-11-28)
 
 One change (`3ffb013`). Completion of each legacy table is recorded in
