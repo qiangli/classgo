@@ -67,7 +67,12 @@ on shutdown, as `backup-YYYY-MM-DD_HHMMSS.zip` in the backup directory
 * **Permissions.** Backups contain every table, including the `users` table,
   so they are written owner-only: the backup directory is `0700` and each
   backup file is `0600`. An existing backup directory that is open to group
-  or other users is narrowed to `0700` on the next backup, with one log line.
+  or other users is narrowed to `0700` on the next backup, with one log line,
+  and older backup files in it are set to `0600`. If the backup directory is
+  a symlink or is owned by another user, ClassGo treats it as shared: it
+  leaves its permissions alone and logs one warning that backups there may
+  be readable by others. On Windows, access is governed by the folder's
+  ACLs; ClassGo does not change them.
 * **Manifest.** Every backup ClassGo writes is recorded in
   `backup-manifest.json` (file name, size, SHA-256, time), kept next to
   `classgo.db` with mode `0600`.

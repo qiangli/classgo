@@ -24,40 +24,70 @@ const (
 	backupFileMode os.FileMode = 0o600
 )
 
-// tightenedDirs remembers which backup directories have already been
-// checked, so the permission notice is logged once per directory.
-var tightenedDirs sync.Map
+// dirNotices remembers which once-per-directory notices were logged.
+var dirNotices sync.Map
 
-// ensurePrivateDir creates dir as 0700, or narrows an existing directory
-// that grants group or other access to 0700 and logs that once.
+func noticeOnce(kind, dir string) bool {
+	_, seen := dirNotices.LoadOrStore(kind+"\x00"+dir, true)
+	return !seen
+}
+
+// isOwnedByCurrentUser reports whether info belongs to the process user
+// (always true where the platform has no uid, e.g. Windows). A variable so
+// tests can stand in a foreign owner.
+var isOwnedByCurrentUser = ownedByCurrentUser
+
+// ensurePrivateDir creates dir as 0700 and keeps it and its backups
+// owner-only:
+//   - a group- or other-accessible directory is narrowed to 0700 (logged
+//     once per directory);
+//   - existing regular backup-*.zip files open to group or other are set to
+//     0600 on every call; symlinks are skipped (Lstat), never followed.
+//
+// If dir is itself a symlink, or is not owned by the current user, it is
+// treated as shared: nothing in it is chmodded and one warning is logged.
+// New backup files are still created 0600 either way.
 func ensurePrivateDir(dir string) error {
+	dir = filepath.Clean(dir)
 	if err := os.MkdirAll(dir, backupDirMode); err != nil {
 		return err
 	}
-	info, err := os.Stat(dir)
+	info, err := os.Lstat(dir)
 	if err != nil {
 		return err
 	}
-	if info.Mode().Perm()&0o077 == 0 {
+	if info.Mode()&os.ModeSymlink != 0 || !isOwnedByCurrentUser(info) {
+		if noticeOnce("shared", dir) {
+			log.Printf("Backup: WARNING: backup directory %s is a symlink or is not owned by this user; it is treated as shared "+
+				"and its permissions are left unchanged, so backups there may be readable by others. New backup files are still written %04o.",
+				dir, backupFileMode)
+		}
 		return nil
 	}
-	if _, seen := tightenedDirs.LoadOrStore(dir, true); seen {
-		// Already handled (or already failed and logged) in this process.
-		_ = os.Chmod(dir, backupDirMode)
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	if !permsApply {
 		return nil
 	}
-	old := info.Mode().Perm()
-	if err := os.Chmod(dir, backupDirMode); err != nil {
-		log.Printf("Backup: could not restrict %s to owner-only (mode %04o): %v", dir, old, err)
-		return nil
+	if old := info.Mode().Perm(); old&0o077 != 0 {
+		if err := os.Chmod(dir, backupDirMode); err != nil {
+			if noticeOnce("chmod-failed", dir) {
+				log.Printf("Backup: could not restrict %s to owner-only (mode %04o): %v", dir, old, err)
+			}
+		} else if noticeOnce("tightened", dir) {
+			log.Printf("Backup: restricted backup directory %s from %04o to %04o (owner-only)", dir, old, backupDirMode)
+		}
 	}
-	n := tightenExistingBackups(dir)
-	log.Printf("Backup: restricted backup directory %s from %04o to %04o (owner-only); %d existing backup file(s) set to %04o",
-		dir, old, backupDirMode, n, backupFileMode)
+	if n := tightenExistingBackups(dir); n > 0 {
+		log.Printf("Backup: set %d existing backup file(s) in %s to %04o (owner-only)", n, dir, backupFileMode)
+	}
 	return nil
 }
 
-// tightenExistingBackups sets existing backup-*.zip files in dir to 0600.
+// tightenExistingBackups sets regular backup-*.zip files in dir that grant
+// group or other access to 0600. Symlinks and files owned by someone else
+// are left alone.
 func tightenExistingBackups(dir string) int {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -65,14 +95,15 @@ func tightenExistingBackups(dir string) int {
 	}
 	n := 0
 	for _, e := range entries {
-		if !e.Type().IsRegular() || !isBackupName(e.Name()) {
+		if !isBackupName(e.Name()) {
 			continue
 		}
-		info, err := e.Info()
-		if err != nil || info.Mode().Perm() == backupFileMode {
+		p := filepath.Join(dir, e.Name())
+		info, err := os.Lstat(p)
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 == 0 || !isOwnedByCurrentUser(info) {
 			continue
 		}
-		if os.Chmod(filepath.Join(dir, e.Name()), backupFileMode) == nil {
+		if os.Chmod(p, backupFileMode) == nil {
 			n++
 		}
 	}
