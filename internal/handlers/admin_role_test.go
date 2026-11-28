@@ -354,3 +354,55 @@ func TestAdminLockoutKeyWindowsPrincipal(t *testing.T) {
 		t.Errorf("OFFICE\\Pat locked by HOME\\Pat's failures")
 	}
 }
+
+// TestAdminLockoutKeyWindowsLocalAliases: on Windows a bare "user", ".\user"
+// and "COMPUTER\user" (this machine's name) are one local account to the OS,
+// so administrators records that name it in those forms share one lockout
+// key, and failures through one form lock the others. Another domain's
+// same-named principal and a UPN keep keys of their own.
+func TestAdminLockoutKeyWindowsLocalAliases(t *testing.T) {
+	app := &App{
+		principalOS:   "windows",
+		principalHost: "DESKTOP-ABC",
+		ProcessUser:   `DESKTOP-ABC\John`,
+		Administrators: []models.Administrator{
+			{Username: "Sam", Role: "admin"},
+			{Username: `.\sam`, Email: "sam.dot@example.org", Role: "admin"},
+			{Username: `desktop-abc\SAM`, Email: "sam.local@example.org", Role: "admin"},
+			{Username: `OFFICE\Sam`, Email: "sam.office@example.org", Role: "admin"},
+			{Username: `.\john`, Email: "john.dot@example.org", Role: "admin"},
+			{Username: "sam@corp.example.org", Role: "admin"},
+		},
+		LoginLimiter: NewLoginLimiter(),
+	}
+	key := func(id string) string {
+		_, _, k := app.resolveAdminAccount(id)
+		if k == "" {
+			t.Fatalf("no key for %q", id)
+		}
+		return k
+	}
+	local := key("Sam")
+	for _, f := range []string{`.\sam`, "sam.dot@example.org", `DESKTOP-ABC\Sam`, "sam.local@example.org"} {
+		if got := key(f); got != local {
+			t.Errorf("key for %q = %q, want %q (the local Sam)", f, got, local)
+		}
+	}
+	if got := key(`DESKTOP-ABC\John`); got != key("john.dot@example.org") {
+		t.Errorf("owner key %q, its .\\john record %q: want one key", got, key("john.dot@example.org"))
+	}
+	for _, f := range []string{"sam.office@example.org", `OFFICE\Sam`, "sam@corp.example.org"} {
+		if key(f) == local {
+			t.Errorf("%q shares the local Sam's key %q", f, local)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		app.LoginLimiter.RecordFailure(key("sam.dot@example.org"), "192.0.2.1")
+	}
+	if app.LoginLimiter.Check(key("sam.local@example.org"), "192.0.2.1") <= 0 {
+		t.Error(`DESKTOP-ABC\SAM not locked by five failures through .\sam`)
+	}
+	if app.LoginLimiter.Check(key(`OFFICE\Sam`), "192.0.2.1") > 0 {
+		t.Error(`OFFICE\Sam locked by the local Sam's failures`)
+	}
+}

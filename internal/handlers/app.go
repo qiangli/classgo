@@ -38,6 +38,7 @@ type App struct {
 	Administrators []models.Administrator // from config.json
 	ProcessUser    string                 // OS user who started this process (always superadmin)
 	principalOS    string                 // overrides runtime.GOOS for the admin name rules (tests)
+	principalHost  string                 // overrides the Windows computer name for the admin lockout key (tests)
 	Outpost        models.OutpostConfig   // SSO + bottom-up provisioning when classgo runs behind outpost
 	ConfigPath     string                 // absolute path of the config.json that was loaded; saveConfig writes back here
 
@@ -346,16 +347,52 @@ func (a *App) resolveAdminAccount(idOrEmail string) (username, role, limiterKey 
 	if a.windowsNames() {
 		// On Windows the account is the full principal, DOMAIN\user: its
 		// bare, qualified and email forms all resolved to this record, and
-		// two principals with the same account part are two accounts.
-		if strings.EqualFold(strings.TrimSpace(record), strings.TrimSpace(a.ProcessUser)) {
-			record = a.ProcessUser
-		}
-		return username, role, "admin:" + strings.ToLower(strings.TrimSpace(record))
+		// two principals with the same account part are two accounts. The
+		// key is the canonical principal, so equivalent forms of one local
+		// account in different records share one budget.
+		return username, role, "admin:" + a.windowsPrincipalKey(record)
 	}
 	if sameUser(record, a.ProcessUser) {
 		record = a.ProcessUser
 	}
 	return username, role, "admin:" + bareUser(record)
+}
+
+// windowsPrincipalKey canonicalizes a Windows principal for the lockout key,
+// lower-cased. The OS authenticates a bare "user", ".\user" and
+// "COMPUTER\user" (this machine's name) as the same local account
+// (auth.Authenticate gives a bare name the "." local domain), so all three
+// map to ".\user". Any other domain keeps its "DOMAIN\user" form, and a UPN
+// ("user@domain") is kept whole.
+func (a *App) windowsPrincipalKey(record string) string {
+	r := strings.ToLower(strings.TrimSpace(record))
+	i := strings.LastIndex(r, `\`)
+	if i < 0 {
+		if strings.Contains(r, "@") {
+			return r
+		}
+		return `.\` + r
+	}
+	domain, user := r[:i], r[i+1:]
+	if domain == "" || domain == "." || domain == a.windowsComputerName() {
+		return `.\` + user
+	}
+	return domain + `\` + user
+}
+
+// windowsComputerName is this machine's name, lower-cased: principalHost in
+// tests, else COMPUTERNAME, else the first label of the host name.
+func (a *App) windowsComputerName() string {
+	name := a.principalHost
+	if name == "" {
+		name = os.Getenv("COMPUTERNAME")
+	}
+	if name == "" {
+		if h, err := os.Hostname(); err == nil {
+			name, _, _ = strings.Cut(h, ".")
+		}
+	}
+	return strings.ToLower(strings.TrimSpace(name))
 }
 
 // resolveAdminByEmail maps a verified SSO email to the administrators entry

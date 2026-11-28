@@ -144,6 +144,7 @@
     - session request POST /admin/api/login '{"username":"{OWNER}","password":"{PASS}"}' --jar d => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"ok":true,"redirect":"/admin","role":"admin"}
     - session gotest ./internal/handlers TestAdminLockoutKeySharedAcrossForms => PASS TestAdminLockoutKeySharedAcrossForms
     - session gotest ./internal/handlers TestAdminLockoutKeyWindowsPrincipal => PASS TestAdminLockoutKeyWindowsPrincipal
+    - session gotest ./internal/handlers TestAdminLockoutKeyWindowsLocalAliases => PASS TestAdminLockoutKeyWindowsLocalAliases
 - id: require-admin
   status: verified
   critical: true
