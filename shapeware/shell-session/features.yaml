@@ -1,0 +1,294 @@
+# shell-session feature list. Ids are stable across versions.
+# Acceptance lines are "command => expected output"; checks/acceptance.bsh
+# runs them in this order against one app and one state folder, in a
+# scratch HOME it makes itself (CONTRACT.md, "How assertions are judged").
+#   CMD => TEXT            exit 0 and exactly this output, its lines joined by " / ";
+#                          "..." in TEXT matches any text
+#   CMD | JQ => VALUE      exit 0 and this value from the --json output
+#   CMD => ERROR N TEXT    exit N and output containing TEXT
+# The data is the synthetic sample data/csv.example plus the synthetic
+# students of scripts/seed/students.csv; the launcher writes a synthetic
+# config.json (administrators, a random sso_secret) and a random sandbox
+# admin password. {OWNER}, {OWNER_UC}, {PASS} and {TOKEN} are the
+# launcher's placeholders (CONTRACT.md, "Commands").
+- id: app-start
+  status: verified
+  critical: false
+  effort: 2
+  intent: Anyone with a checkout can start the session surface on a fresh synthetic state folder, on a port the system picks, with synthetic administrators, a synthetic SSO secret and a random sandbox admin password; starting it again keeps the running app.
+  acceptance:
+    - session status --json | .running => false
+    - session serve => http://127.0.0.1:.../
+    - session serve => http://127.0.0.1:.../
+    - session status --json | .running => true
+- id: login-page
+  status: verified
+  critical: false
+  effort: 1
+  intent: An anonymous browser asking for /login lands on the entry page in login mode, whose form has a labelled email field, a labelled password field and a Sign In button; every Shell reply carries the no-cache headers.
+  acceptance:
+    - session request GET /login --headers => 302 text/html / -> /?mode=login / cache-control no-cache, no-store, must-revalidate / pragma no-cache / expires 0
+    - session request GET '/?mode=login' --has 'id="user-email"' --has 'for="user-email"' --has 'id="user-password"' --has 'for="user-password"' --has 'id="login-btn"' --has 'Sign In' => 200 text/html / has id="user-email" / has for="user-email" / has id="user-password" / has for="user-password" / has id="login-btn" / has Sign In
+    - session request POST /login => 405 text/plain
+- id: user-login
+  status: verified
+  critical: true
+  effort: 3
+  intent: A student, parent or teacher sets a first password and logs in by roster email (any letter case) and password, getting an HttpOnly, SameSite=Lax session cookie; wrong passwords, unknown emails and shared emails are refused alike, without revealing which emails are on file.
+  acceptance:
+    - session request POST /api/login '{"email":"nora.quinn@example.test","action":"check"}' => 200 application/json / {"has_password":false,"ok":true}
+    - session request POST /api/login '{"email":"nora.quinn@example.test","password":"pw-nora-1","action":"setup"}' --jar n1 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"ok":true,"redirect":"/profile","role":"user"}
+    - session request POST /api/login '{"email":"nora.quinn@example.test","action":"check"}' => 200 application/json / {"has_password":true,"ok":true}
+    - session request POST /api/login '{"email":"ghost@example.test","action":"check"}' => 200 application/json / {"has_password":false,"ok":true}
+    - session request POST /api/login '{"email":"NORA.Quinn@example.test","password":"pw-nora-1"}' --jar n2 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"ok":true,"redirect":"/home","role":"user"}
+    - session request GET /api/account/list --jar n2 => 200 application/json / {"active_index":0,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"}],"ok":true}
+    - session request POST /api/login '{"email":"nora.quinn@example.test","password":"wrong-1"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/login '{"email":"ghost@example.test","password":"wrong-1"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/login '{"email":"twins@example.test","password":"anything"}' => 200 application/json / {"error":"This email is associated with more than one account. Please contact your administrator.","ok":false}
+    - session request GET /api/login => 405 text/plain
+    - session request POST /api/login 'not json' => 400 application/json / {"error":"Invalid request","ok":false}
+    - session request POST /api/login '{}' => 400 application/json / {"error":"Email and password required","ok":false}
+    - session request POST /api/login '{"email":"nora.quinn@example.test","password":"pw-nora-1","action":"zap"}' => 400 application/json / {"error":"Unknown action","ok":false}
+    - session request POST /api/login '{"email":"smith@example.com","password":"abc","action":"setup"}' => 400 application/json / {"error":"Password must be at least 4 characters","ok":false}
+    - session request POST /api/login '{"email":"ghost@example.test","password":"pw-ghost-1","action":"setup"}' => 200 application/json / {"error":"Account setup is not available for this email. Please contact your administrator.","ok":false}
+- id: login-lockout
+  status: verified
+  critical: true
+  effort: 2
+  intent: Five failed logins for one email from one address lock that email for that address for 15 minutes, with 429 and Retry-After, also for first-time setup; other emails stay open.
+  acceptance:
+    - session request POST /api/login '{"email":"nora.quinn@example.test","password":"wrong-2"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/login '{"email":"nora.quinn@example.test","password":"wrong-3"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/login '{"email":"nora.quinn@example.test","password":"wrong-4"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/login '{"email":"nora.quinn@example.test","password":"wrong-5"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/login '{"email":"nora.quinn@example.test","password":"pw-nora-1"}' => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
+    - session request POST /api/login '{"email":"nora.quinn@example.test","password":"pw-nora-2","action":"setup"}' => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
+    - session request POST /api/login '{"email":"smith@example.com","password":"wrong-1"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session gotest . TestLogin_RateLimitLocksOutAfterFailures => PASS TestLogin_RateLimitLocksOutAfterFailures
+- id: require-auth
+  status: verified
+  critical: true
+  effort: 1
+  intent: A page or API behind RequireAuth lets any valid session through and redirects anyone else to /login, clearing an unknown session cookie.
+  acceptance:
+    - session request GET /dashboard --jar n2 => 200 text/html
+    - session request GET /login --jar n2 => 302 text/html / -> /home
+    - session request GET /dashboard => 302 text/html / -> /login
+    - session request GET /dashboard --cookie classgo_session=0123abcd => 302 text/html / -> /login / set-cookie classgo_session=; Path=/; Max-Age=0; HttpOnly
+    - session request GET /api/v1/preferences => 302 text/html / -> /login
+    - session request GET /dashboard --jar n1 => 200 text/html
+- id: logout
+  status: verified
+  critical: true
+  effort: 1
+  intent: Logout ends the whole session, clears the cookie and redirects to /login, whatever the method and whether or not there was a session.
+  acceptance:
+    - session request GET /logout --jar n2 --headers => 302 text/html / -> /login / set-cookie classgo_session=; Path=/; Max-Age=0; HttpOnly / cache-control no-cache, no-store, must-revalidate / pragma no-cache / expires 0
+    - session request GET /api/account/list --jar n2 => 401 application/json / {"error":"Not authenticated","ok":false}
+    - session request GET /dashboard --jar n2 => 302 text/html / -> /login
+    - session request GET /logout => 302 text/html / -> /login / set-cookie classgo_session=; Path=/; Max-Age=0; HttpOnly
+    - session request POST /logout => 302 - / -> /login / set-cookie classgo_session=; Path=/; Max-Age=0; HttpOnly
+- id: admin-login-page
+  status: verified
+  critical: false
+  effort: 1
+  intent: The admin login page offers a username field, a password field and a Sign In button.
+  acceptance:
+    - session request GET /admin/login --has 'id="admin-username"' --has 'id="admin-password"' --has 'id="admin-btn"' --has 'System Username' --has 'System Password' --has 'for="admin-username"' --has 'for="admin-password"' => 200 text/html / has id="admin-username" / has id="admin-password" / has id="admin-btn" / has System Username / has System Password / lacks for="admin-username" / lacks for="admin-password"
+- id: admin-login
+  status: verified
+  critical: true
+  effort: 3
+  intent: The process owner logs in as superadmin by account name (any letter case) or by the administrators email alias (any letter case) with the admin password; anyone who is not an administrator is refused before any password check, and a wrong password is refused.
+  acceptance:
+    - session request GET /admin/api/login => 405 text/plain
+    - session request POST /admin/api/login '{"username":"","password":""}' => 400 application/json / {"error":"Username and password required","ok":false}
+    - session request POST /admin/api/login 'not json' => 400 application/json / {"error":"Invalid request","ok":false}
+    - session request POST /admin/api/login '{"username":"mallory","password":"{PASS}"}' => 403 application/json / {"error":"Access denied. User not authorized as administrator.","ok":false}
+    - session request POST /admin/api/login '{"username":"{OWNER}","password":"wrong-password-1"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /admin/api/login '{"username":"{OWNER}","password":"{PASS}"}' --jar a => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"ok":true,"redirect":"/admin","role":"admin"}
+    - session request GET /api/account/list --jar a => 200 application/json / {"active_index":0,"identities":[{"display_name":"{OWNER}","entity_id":"","is_super_admin":true,"role":"admin","user_type":"","username":"{OWNER}"}],"ok":true}
+    - session request GET /admin/login --jar a => 302 text/html / -> /admin
+    - session request GET /login --jar a => 302 text/html / -> /admin
+    - session request POST /admin/api/login '{"username":"{OWNER_UC}","password":"{PASS}"}' --jar b => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"ok":true,"redirect":"/admin","role":"admin"}
+    - session request GET /api/account/list --jar b => 200 application/json / {"active_index":0,"identities":[{"display_name":"{OWNER_UC}","entity_id":"","is_super_admin":true,"role":"admin","user_type":"","username":"{OWNER_UC}"}],"ok":true}
+    - session request POST /admin/api/login '{"username":"owner.admin@EXAMPLE.test","password":"{PASS}"}' --jar c => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"ok":true,"redirect":"/admin","role":"admin"}
+    - session request GET /api/account/list --jar c => 200 application/json / {"active_index":0,"identities":[{"display_name":"{OWNER}","entity_id":"","is_super_admin":true,"role":"admin","user_type":"","username":"{OWNER}"}],"ok":true}
+    - session request POST /admin/api/login '{"username":"pat","password":"{PASS}"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /admin/api/login '{"username":"pat.admin@example.test","password":"{PASS}"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session gotest ./internal/handlers TestResolveAdmin => PASS TestResolveAdmin
+- id: admin-lockout
+  status: verified
+  critical: true
+  effort: 1
+  intent: Five failed admin logins for one account from one address lock it for 15 minutes, whether tried by username or by email alias; other administrators stay open.
+  acceptance:
+    - session request POST /admin/api/login '{"username":"PAT","password":"wrong-3"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /admin/api/login '{"username":"pat","password":"wrong-4"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /admin/api/login '{"username":"pat","password":"wrong-5"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /admin/api/login '{"username":"pat.admin@example.test","password":"{PASS}"}' => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
+    - session request POST /admin/api/login '{"username":"{OWNER}","password":"{PASS}"}' --jar d => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"ok":true,"redirect":"/admin","role":"admin"}
+- id: require-admin
+  status: verified
+  critical: true
+  effort: 1
+  intent: Admin pages redirect non-admins to the admin login; admin APIs answer 401 without a session and 403 for a non-admin identity.
+  acceptance:
+    - session request GET /admin => 302 text/html / -> /admin/login
+    - session request GET /admin --jar n1 => 302 text/html / -> /admin/login
+    - session request GET /admin --jar a => 200 text/html
+    - session request GET /api/attendees => 401 application/json / {"error":"Authentication required"}
+    - session request GET /api/attendees --cookie classgo_session=0123abcd => 401 application/json / {"error":"Session expired"}
+    - session request GET /api/attendees --jar n1 => 403 application/json / {"error":"Admin access required"}
+    - session request GET /api/attendees --jar a => 200 application/json / []
+- id: require-superadmin
+  status: verified
+  critical: true
+  effort: 1
+  intent: Superadmin APIs answer 401 without a session and 403 unless the active identity is a superadmin admin.
+  acceptance:
+    - session request GET /api/v1/scheduler/status => 401 application/json / {"error":"Authentication required"}
+    - session request GET /api/v1/scheduler/status --cookie classgo_session=0123abcd => 401 application/json / {"error":"Session expired"}
+    - session request GET /api/v1/scheduler/status --jar n1 => 403 application/json / {"error":"Superadmin access required"}
+    - session request GET /api/v1/scheduler/status --jar a => 200 application/json / {"schedulers":1,"totalJobs":6}
+- id: require-lan
+  status: verified
+  critical: true
+  effort: 1
+  intent: A cloud-tunnel request to a LAN-only path gets 404 whatever its session; the same path answers on the LAN.
+  acceptance:
+    - session request GET /kiosk --cloud => 404 text/plain
+    - session request POST /api/checkin '{"student_name":"Alice Wang"}' --cloud => 404 text/plain
+    - session request GET /kiosk --jar a --cloud => 404 text/plain
+    - session request GET /kiosk => 200 text/html
+- id: account-switcher
+  status: verified
+  critical: true
+  effort: 3
+  intent: One browser session holds several identities: a user adds an admin, user or kiosk guest identity (with that identity's credentials), switches between them and removes them, and removing the last ends the session; anonymous and malformed calls are refused.
+  acceptance:
+    - session request GET /api/account/list => 401 application/json / {"error":"Not authenticated","ok":false}
+    - session request GET /api/account/list --cookie classgo_session=0123abcd => 401 application/json / {"error":"Session expired","ok":false}
+    - session request POST /api/account/switch '{"index":0}' => 401 application/json / {"error":"Not authenticated","ok":false}
+    - session request POST /api/account/switch '{"index":0}' --cookie classgo_session=0123abcd => 400 application/json / {"error":"session not found","ok":false}
+    - session request POST /api/account/add '{"type":"guest"}' --cookie classgo_session=0123abcd => 401 application/json / {"error":"Session expired","ok":false}
+    - session request POST /api/account/remove '{"index":0}' --cookie classgo_session=0123abcd => 400 application/json / {"error":"session not found","ok":false}
+    - session request GET /api/account/switch --jar n1 => 405 text/plain
+    - session request GET /api/account/add --jar n1 => 405 text/plain
+    - session request GET /api/account/remove --jar n1 => 405 text/plain
+    - session request POST /api/account/add '{"type":"admin","username":"{OWNER}","password":"{PASS}"}' --jar n1 => 200 application/json / {"index":1,"ok":true,"redirect":"/admin"}
+    - session request GET /api/account/list --jar n1 => 200 application/json / {"active_index":1,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"},{"display_name":"{OWNER}","entity_id":"","is_super_admin":true,"role":"admin","user_type":"","username":"{OWNER}"}],"ok":true}
+    - session request POST /api/account/switch '{"index":0}' --jar n1 => 200 application/json / {"active":{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"},"ok":true,"redirect":"/home"}
+    - session request POST /api/account/switch '{"index":5}' --jar n1 => 400 application/json / {"error":"identity index 5 out of range (have 2)","ok":false}
+    - session request POST /api/account/switch 'not json' --jar n1 => 400 application/json / {"error":"Invalid request","ok":false}
+    - session request POST /api/account/add '{"type":"guest"}' --jar n1 => 200 application/json / {"index":2,"ok":true,"redirect":"/kiosk"}
+    - session request GET /login --jar n1 => 302 text/html / -> /kiosk
+    - session request POST /api/account/add '{"type":"user","entity_id":"S013","password":"pw-nora-1"}' --jar n1 => 200 application/json / {"index":0,"ok":true,"redirect":"/home"}
+    - session request POST /api/account/add '{"type":"user","entity_id":"S013","password":"wrong-1"}' --jar n1 => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/account/add '{"type":"user"}' --jar n1 => 400 application/json / {"error":"ID and password required","ok":false}
+    - session request POST /api/account/add '{"type":"admin"}' --jar n1 => 400 application/json / {"error":"Username and password required","ok":false}
+    - session request POST /api/account/add '{"type":"admin","username":"mallory","password":"{PASS}"}' --jar n1 => 403 application/json / {"error":"Not authorized as administrator","ok":false}
+    - session request POST /api/account/add '{"type":"admin","username":"{OWNER}","password":"wrong-password-2"}' --jar n1 => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/account/add '{"type":"root"}' --jar n1 => 400 application/json / {"error":"Invalid type, must be 'admin', 'user', or 'guest'","ok":false}
+    - session request GET /api/account/list --jar n1 => 200 application/json / {"active_index":0,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"},{"display_name":"{OWNER}","entity_id":"","is_super_admin":true,"role":"admin","user_type":"","username":"{OWNER}"},{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
+    - session request POST /api/account/remove '{"index":9}' --jar n1 => 400 application/json / {"error":"identity index 9 out of range (have 3)","ok":false}
+    - session request POST /api/account/remove 'not json' --jar n1 => 400 application/json / {"error":"Invalid request","ok":false}
+    - session request POST /api/account/remove '{"index":1}' --jar n1 => 200 application/json / {"active_index":0,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"},{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
+    - session request POST /api/account/remove '{"index":0}' --jar n1 => 200 application/json / {"active_index":0,"identities":[{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
+    - session request POST /api/account/remove '{"index":0}' --jar n1 => 200 application/json / set-cookie classgo_session=; Path=/; Max-Age=0; HttpOnly / {"ok":true,"redirect":"/login"}
+    - session request GET /api/account/list --jar n1 => 401 application/json / {"error":"Not authenticated","ok":false}
+- id: sso-user
+  status: verified
+  critical: true
+  effort: 2
+  intent: A cloud caller whose Outpost-signed email is a roster entity (any letter case) gets a user session for that entity on the same request; a stamped admin group grants nothing; redirect targets carry the tunnel prefix.
+  acceptance:
+    - session request GET /api/account/list --sso nora.quinn@example.test --jar s1 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"active_index":0,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"}],"ok":true}
+    - session request GET /api/account/list --jar s1 --cloud => 200 application/json / {"active_index":0,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"}],"ok":true}
+    - session request GET /dashboard --sso NORA.Quinn@Example.test --jar s1b => 200 text/html / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax
+    - session request POST /api/account/switch '{"index":0}' --jar s1 --cloud => 200 application/json / {"active":{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"},"ok":true,"redirect":"/cloud/home"}
+    - session request GET /api/account/list --sso wei@example.com --groups admin --jar s5 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"active_index":0,"identities":[{"display_name":"Wei Wang","entity_id":"P001","role":"user","user_type":"parent","username":"p001"}],"ok":true}
+    - session gotest . TestOutpostSSO_MultipleSecrets => PASS TestOutpostSSO_MultipleSecrets
+- id: sso-admin
+  status: verified
+  critical: true
+  effort: 1
+  intent: A cloud caller whose Outpost-signed email is an administrators alias with role admin gets an admin session, never a superadmin one.
+  acceptance:
+    - session request GET /api/account/list --sso pat.admin@example.test --jar s2 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"active_index":0,"identities":[{"display_name":"pat.admin","entity_id":"","role":"admin","user_type":"","username":"pat"}],"ok":true}
+    - session request GET /api/attendees --jar s2 --cloud => 200 application/json / []
+    - session request GET /api/v1/scheduler/status --jar s2 --cloud => 403 application/json / {"error":"Superadmin access required"}
+- id: sso-superadmin-bar
+  status: verified
+  critical: true
+  effort: 1
+  intent: A superadmin is never elevated over the cloud: a superadmin email with no roster entity is refused with 403, and one that is a roster email logs in as that plain user.
+  acceptance:
+    - session request GET /api/account/list --sso owner.admin@example.test --jar s3 --has 'Access denied' => 403 text/html / has Access denied
+    - session request GET /api/account/list --sso smith@example.com --jar s4 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"active_index":0,"identities":[{"display_name":"Sarah Smith","entity_id":"T01","role":"user","user_type":"teacher","username":"t01"}],"ok":true}
+    - session request GET /api/v1/scheduler/status --jar s4 --cloud => 403 application/json / {"error":"Superadmin access required"}
+    - session request GET /api/attendees --jar s4 --cloud => 403 application/json / {"error":"Admin access required"}
+- id: sso-refusals
+  status: verified
+  critical: true
+  effort: 2
+  intent: Identity headers with a wrong, missing or stale signature are ignored (the caller stays anonymous); a signed email that is neither on the roster nor an administrator is refused with a 403 page; SSO never opens a LAN-only path.
+  acceptance:
+    - session request GET /dashboard --sso ghost@example.test --jar s6 --has 'ghost@example.test' --has 'not on the roster' => 403 text/html / has ghost@example.test / has not on the roster
+    - session request GET /api/account/list --sso-bad nora.quinn@example.test --jar s7 => 401 application/json / {"error":"Not authenticated","ok":false}
+    - session request GET /api/account/list --sso-unsigned nora.quinn@example.test --jar s8 => 401 application/json / {"error":"Not authenticated","ok":false}
+    - session request GET /api/account/list --sso-stale nora.quinn@example.test --jar s9 => 401 application/json / {"error":"Not authenticated","ok":false}
+    - session request GET /dashboard --sso-bad ghost@example.test => 302 text/html / -> /login
+    - session request GET /kiosk --sso nora.quinn@example.test --jar s1 => 404 text/plain
+    - session gotest . TestOutpostSSO_SecretEmptyNoOps => PASS TestOutpostSSO_SecretEmptyNoOps
+- id: cloud-logout
+  status: verified
+  critical: true
+  effort: 1
+  intent: Logout over the cloud tunnel sets a short-lived marker so the trusted headers do not log the user straight back in.
+  acceptance:
+    - session request GET /logout --sso nora.quinn@example.test --jar s1 => 302 text/html / -> /login / set-cookie classgo_session=; Path=/; Max-Age=0; HttpOnly / set-cookie classgo_logout=1; Path=/; Max-Age=10; HttpOnly; SameSite=Lax
+    - session request GET /dashboard --sso nora.quinn@example.test --jar s1 => 302 text/html / -> /login
+    - session gotest . TestLogoutOverCloud => PASS TestLogoutOverCloud
+- id: admin-login-labels
+  status: tbd
+  critical: false
+  effort: 1
+  resolves: KI-1
+  intent: The admin login page ties each label to its field, so assistive technology names the username and password fields.
+  acceptance:
+    - session request GET /admin/login --has 'for="admin-username"' --has 'for="admin-password"' => 200 text/html / has for="admin-username" / has for="admin-password"
+- id: switcher-expired-session
+  status: tbd
+  critical: false
+  effort: 1
+  resolves: KI-2
+  intent: Switch and remove refuse an unknown or expired session the way list and add do: 401 Session expired.
+  acceptance:
+    - session request POST /api/account/switch '{"index":0}' --cookie classgo_session=0123abcd => 401 application/json / {"error":"Session expired","ok":false}
+    - session request POST /api/account/remove '{"index":0}' --cookie classgo_session=0123abcd => 401 application/json / {"error":"Session expired","ok":false}
+- id: sso-switch-sticks
+  status: tbd
+  critical: false
+  effort: 2
+  resolves: KI-3
+  intent: Over the cloud tunnel an identity switch sticks: the next signed request keeps the identity the user switched to.
+  acceptance:
+    - session request POST /api/account/add '{"type":"guest"}' --sso smith@example.com --jar k3 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"index":1,"ok":true,"redirect":"/cloud/kiosk"}
+    - session request GET /api/account/list --sso smith@example.com --jar k3 => 200 application/json / {"active_index":1,"identities":[{"display_name":"Sarah Smith","entity_id":"T01","role":"user","user_type":"teacher","username":"t01"},{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
+- id: restart
+  status: verified
+  critical: false
+  effort: 1
+  intent: Stopping and starting the app keeps the state folder; sessions and lockouts live in memory and end with the app; the launcher refuses requests without an app and malformed command lines.
+  acceptance:
+    - session stop => stopped
+    - session serve => http://127.0.0.1:.../
+    - session request GET /api/account/list --jar a => 401 application/json / {"error":"Session expired","ok":false}
+    - session request POST /api/login '{"email":"nora.quinn@example.test","password":"pw-nora-1"}' --jar n3 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"ok":true,"redirect":"/home","role":"user"}
+    - session stop => stopped
+    - session stop => not running
+    - session status --json | .running => false
+    - session request GET /login => ERROR 1 the app is not running (start it with: session serve)
+    - session request GET => ERROR 2 usage
+    - session request GET /login --bogus => ERROR 2 usage
