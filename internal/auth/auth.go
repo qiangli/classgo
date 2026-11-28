@@ -284,3 +284,8 @@ func GuestIdentity() Identity {
 		DisplayName: "Guest (Kiosk)",
 	}
 }
+
+// FakeAdminPassEnv names the variable that holds the sandbox admin password
+// of an e2efake test build (fake_e2e.go). The e2e global setup generates a
+// fresh random value for every run. Normal builds ignore it.
+const FakeAdminPassEnv = "CLASSGO_E2E_FAKE_ADMIN_PASS"

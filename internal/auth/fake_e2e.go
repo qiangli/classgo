@@ -15,10 +15,6 @@ import (
 // deployed: main logs a warning at startup.
 const FakeAuth = true
 
-// FakeAdminPassEnv names the variable that holds the sandbox admin password.
-// The e2e global setup generates a fresh random value for every run.
-const FakeAdminPassEnv = "CLASSGO_E2E_FAKE_ADMIN_PASS"
-
 var errAuthFailed = errors.New("authentication failed")
 
 // Authenticate is the sandbox authenticator for browser tests. It never asks
@@ -32,7 +28,7 @@ func Authenticate(username, password string) error {
 		return errAuthFailed
 	}
 	u, err := user.Current()
-	if err != nil || bareName(username) != bareName(u.Username) {
+	if err != nil || !isOwner(username, u.Username) {
 		return errAuthFailed
 	}
 	if subtle.ConstantTimeCompare([]byte(password), []byte(want)) != 1 {
@@ -41,9 +37,21 @@ func Authenticate(username, password string) error {
 	return nil
 }
 
-func bareName(name string) string {
-	if i := strings.LastIndex(name, `\`); i >= 0 {
-		name = name[i+1:]
+// isOwner accepts the process owner's name exactly (case-insensitive), or
+// its bare account name when the owner's name is domain-qualified and the
+// caller gave no qualifier. A different domain with the same account name is
+// refused.
+func isOwner(given, owner string) bool {
+	given = strings.TrimSpace(given)
+	if strings.EqualFold(given, owner) {
+		return true
 	}
-	return strings.ToLower(strings.TrimSpace(name))
+	if strings.ContainsAny(given, `\@`) {
+		return false
+	}
+	bare := owner
+	if i := strings.LastIndex(bare, `\`); i >= 0 {
+		bare = bare[i+1:]
+	}
+	return strings.EqualFold(given, bare)
 }

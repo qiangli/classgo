@@ -245,6 +245,11 @@ func main() {
 	cfg := loadConfig()
 
 	if auth.FakeAuth {
+		// A binary built with -tags e2efake (also via GOFLAGS) runs only
+		// under the e2e suite, which sets the sandbox password.
+		if os.Getenv(auth.FakeAdminPassEnv) == "" {
+			log.Fatal("this is an e2efake test build (sandbox admin login); it runs only under the e2e suite and must never be deployed")
+		}
 		log.Println("WARNING: e2efake test build: admin login uses the sandbox e2e password, not the OS. Never deploy this binary.")
 	}
 

@@ -1,5 +1,5 @@
 import path from 'path';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { randomBytes } from 'crypto';
 import { userInfo } from 'os';
 import { buildServer, startServer, waitForReady } from './helpers/server.js';
@@ -30,6 +30,10 @@ async function globalSetup() {
   // running it with a fresh random password that exists only for this run
   // (internal/auth/fake_e2e.go). No real account or password is used.
   // CLASSGO_E2E_FAKE_ADMIN=0 turns this off (admin tests then skip).
+  // A session file left by an earlier run must never stand in for this run's
+  // login: the admin fixture treats the file's existence as admin access.
+  rmSync(path.join(__dirname, '.auth', 'admin-state.json'), { force: true });
+
   let fakeAdmin = false;
   if (!process.env.CLASSGO_TEST_ADMIN_USER && !process.env.CLASSGO_TEST_ADMIN_PASS &&
       process.env.CLASSGO_E2E_FAKE_ADMIN !== '0') {
@@ -55,7 +59,7 @@ async function globalSetup() {
   const pass = process.env.CLASSGO_TEST_ADMIN_PASS;
   if (user && pass) {
     console.log(fakeAdmin ? 'Authenticating as the sandbox admin...' : 'Authenticating as admin...');
-    mkdirSync(path.join(__dirname, '.auth'), { recursive: true });
+    mkdirSync(path.join(__dirname, '.auth'), { recursive: true, mode: 0o700 });
     const cookie = await adminLogin(user, pass);
     if (cookie) {
       const storageState = {
@@ -73,7 +77,8 @@ async function globalSetup() {
       };
       writeFileSync(
         path.join(__dirname, '.auth', 'admin-state.json'),
-        JSON.stringify(storageState, null, 2)
+        JSON.stringify(storageState, null, 2),
+        { mode: 0o600 }
       );
       console.log('Admin auth saved.');
     } else {

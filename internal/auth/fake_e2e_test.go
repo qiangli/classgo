@@ -33,6 +33,9 @@ func TestFakeAuthenticate(t *testing.T) {
 	if Authenticate("someone-else", pass) == nil {
 		t.Error("another account accepted")
 	}
+	if Authenticate(`OTHERDOMAIN\`+u.Username, pass) == nil {
+		t.Error("another domain with the owner's account name accepted")
+	}
 	if !FakeAuth {
 		t.Error("FakeAuth is false in an e2efake build")
 	}
