@@ -1,0 +1,12 @@
+{
+  "date_range": {"from": "2026-11-18", "to": "2026-11-18"},
+  "student_id": "S002",
+  "student_name": "Bob Example",
+  "days_attended": 1,
+  "total_hours": 2.04,
+  "tasks_completed": 2,
+  "tasks_total": 2,
+  "completion_pct": 100,
+  "late_count": 0,
+  "streak": 1
+}

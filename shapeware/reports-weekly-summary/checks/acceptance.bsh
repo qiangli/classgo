@@ -1,0 +1,160 @@
+# Acceptance (shapeware v0.1 checks contract), run from the INSTALLED folder.
+# Usage: bashy --bashsharp checks/acceptance.bsh [--strict] [IMPL]
+#   IMPL is the ClassGo checkout to grade: a work copy, or by default $IMPL,
+#   then the path the lifecycle's source step recorded, then the repository
+#   that contains this folder. THIS folder's preview, fixtures and feature
+#   list grade it; nothing of IMPL but its presentation module and report
+#   template is read, and nothing in IMPL is written.
+# Prints one line per example: PASS|FAIL|TBD <feature-id>#<n> <example>.
+# Example results are not feature status: a passing tbd example prints PASS
+# and the feature stays tbd until the owner promotes it.
+# Fails closed: a verified example that errors or differs is FAIL.
+# Exit status: 1 if any FAIL (or if --strict and any TBD), else 0.
+#
+# It starts one loopback preview in a scratch HOME and stops it on exit. It
+# needs Node.js; it uses no ClassGo database, session, config or credential.
+set -u
+export BASHY_HINTS=off
+
+strict=false
+if [[ "${1:-}" == "--strict" ]]; then
+  strict=true
+  shift
+fi
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+here=$(cd "$script_dir/.." && pwd -P)
+[[ -f "$here/features.yaml" ]] || { echo "FAIL - - missing $here/features.yaml"; exit 1; }
+
+impl=${1:-${IMPL:-}}
+if [[ -z "$impl" && -f "$here/.shapeware/impl" ]]; then
+  impl=$(<"$here/.shapeware/impl")
+fi
+if [[ -z "$impl" && -f "$here/../index.bsh" ]]; then
+  impl=$(cd "$here/../.." && pwd -P)
+fi
+if [[ -z "$impl" ]]; then
+  echo "FAIL - - no implementation: run the source step, or pass a ClassGo checkout"
+  exit 1
+fi
+impl=$(cd "$impl" 2>/dev/null && pwd -P) || { echo "FAIL - - no such folder: ${1:-$impl}"; exit 1; }
+module="$impl/static/js/reports-weekly-summary.js"
+[[ -f "$module" ]] || { echo "FAIL - - no presentation module at $module"; exit 1; }
+command -v node >/dev/null 2>&1 || { echo "FAIL - - Node.js is not on PATH"; exit 1; }
+
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/.weekly-summary-accept.XXXXXX")
+mkdir -p "$scratch/home"
+ws() {
+  HOME="$scratch/home" WEEKLY_SUMMARY_STATE="$scratch/home/state" WEEKLY_SUMMARY_IMPL="$impl" \
+    node "$here/preview/weekly-summary.mjs" "$@"
+}
+cleanup() {
+  ws stop >/dev/null 2>&1 || true
+  rm -rf "$scratch"
+}
+trap cleanup EXIT
+
+cd "$here" || exit 1
+if ! ws serve >"$scratch/serve.out" 2>&1; then
+  echo "FAIL - - the loopback preview did not start: $(tr '\n' ' ' < "$scratch/serve.out")"
+  exit 1
+fi
+
+fail=0
+tbd_count=0
+id=""
+status="tbd"
+n=0
+
+record_result() {
+  local ok=$1 detail=$2
+  if [[ $ok == true ]]; then
+    echo "PASS $id#$n $ex"
+  elif [[ $status == tbd ]]; then
+    echo "TBD $id#$n $ex"
+    tbd_count=$((tbd_count + 1))
+  else
+    echo "FAIL $id#$n $ex ($detail)"
+    fail=1
+  fi
+}
+
+# join_lines turns output into one line: loopback addresses rewritten to
+# localhost, each line trimmed, empty lines dropped, joined by " / ".
+join_lines() {
+  local out="" line
+  while IFS= read -r line; do
+    line=${line//127.0.0.1/localhost}
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line%"${line##*[![:space:]]}"}
+    [[ -z "$line" ]] && continue
+    if [[ -z "$out" ]]; then out=$line; else out="$out / $line"; fi
+  done <<<"$1"
+  printf '%s' "$out"
+}
+
+while IFS= read -r line; do
+  case $line in
+    '- id: '*)
+      id=${line#- id: }
+      id=${id%%#*}
+      id=${id%"${id##*[![:space:]]}"}
+      status=tbd
+      n=0
+      ;;
+    '  status: '*)
+      status=${line#  status: }
+      status=${status%%#*}
+      status=${status%"${status##*[![:space:]]}"}
+      ;;
+    '    - '*' => '*)
+      ex=${line#    - }
+      n=$((n + 1))
+      lhs=${ex%% => *}
+      want=${ex#* => }
+      if [[ $lhs != 'weekly-summary '* ]]; then
+        record_result false "not a weekly-summary command; no check runs it yet"
+        continue
+      fi
+      jq_expr=""
+      cmd_part=$lhs
+      if [[ $lhs == *' | '* ]]; then
+        cmd_part=${lhs%% | *}
+        jq_expr=${lhs#* | }
+      fi
+      mapfile -d '' -t argv < <(printf '%s' "${cmd_part#weekly-summary }" | xargs printf '%s\0')
+      got=$(ws "${argv[@]}" 2>&1)
+      rc=$?
+      if [[ $want == 'ERROR '* ]]; then
+        rest_want=${want#ERROR }
+        want_rc=${rest_want%% *}
+        want_msg=${rest_want#* }
+        if [[ $rc -eq $want_rc && $got == *"$want_msg"* ]]; then
+          record_result true ""
+        else
+          record_result false "exit $rc, got: $(join_lines "$got")"
+        fi
+      elif [[ -n "$jq_expr" ]]; then
+        projected=""
+        [[ $rc -eq 0 ]] && projected=$(jq -r "[ $jq_expr ] | map(tostring) | join(\",\")" <<<"$got" 2>/dev/null || true)
+        if [[ $rc -eq 0 && $projected == "$want" ]]; then
+          record_result true ""
+        else
+          record_result false "exit $rc, got: ${projected:-$(join_lines "$got")}"
+        fi
+      else
+        joined=$(join_lines "$got")
+        if [[ $rc -eq 0 && $joined == "$want" ]]; then
+          record_result true ""
+        else
+          record_result false "exit $rc, got: ${joined:-<none>}"
+        fi
+      fi
+      ;;
+  esac
+done < "$here/features.yaml"
+
+if [[ $strict == true && $tbd_count -gt 0 ]]; then
+  fail=1
+fi
+exit $fail

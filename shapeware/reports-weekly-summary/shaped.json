@@ -1,0 +1,9 @@
+{
+  "genie": {
+    "examples": [
+      "Show the date range as a heading above the totals.",
+      "Put the completion percentage first and make it the largest number.",
+      "Show tasks done and tasks total as one card, like 4 of 6."
+    ]
+  }
+}

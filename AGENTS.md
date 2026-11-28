@@ -246,3 +246,7 @@ Playwright tests in `e2e/` use page objects (`e2e/pages/`). Setup: `make test-e2
 ## Release
 
 GitHub Actions triggers on `v*` tags. Release workflow cross-compiles Go only — does NOT build frontend. Frontend must be pre-built before tagging.
+
+## Shapeware
+
+This repo has shapeware: run `bashy --bashsharp shapeware/index.bsh`

@@ -1,0 +1,112 @@
+# Grade a work copy of the IMPLEMENTATION against this INSTALLED folder
+# (shapeware v0.1, lifted-surface variant).
+# Usage, from the installed folder:
+#   bashy --bashsharp checks/candidate.bsh WORKCOPY
+# WORKCOPY is a fresh clone or worktree of the ClassGo repository in which
+# the presentation was changed. With no argument, the installed
+# implementation itself is graded by the acceptance checks alone.
+#
+# A work copy may change the presentation module,
+# static/js/reports-weekly-summary.js, and may add lines to its copy of this
+# folder's features.yaml. It may not change:
+#   - ClassGo's Go side: *.go, go.mod and go.sum at the root, internal/, cmd/
+#     (queries, role checks, subscriptions and schedules stay as they are);
+#   - templates/, or any other file under static/;
+#   - its copy of this folder's CONTRACT.md, checks/, contract.bsh, dag.md,
+#     shaped.json, preview/ and examples/, or any existing features.yaml line.
+# Then THIS folder's checker grades the copy.
+# Prints PASS|FAIL lines and VARIANT <version>+shaped.<sha>; exit 1 on any FAIL.
+set -u
+export BASHY_HINTS=off
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+here=$(cd "$script_dir/.." && pwd -P)
+runner="${BASHY:-${BASH:-bashy}}"
+surface=shapeware/reports-weekly-summary
+module=static/js/reports-weekly-summary.js
+
+if [[ $# -eq 0 ]]; then
+  exec "$runner" --bashsharp "$here/checks/acceptance.bsh"
+fi
+
+base=${IMPL:-}
+if [[ -z "$base" && -f "$here/.shapeware/impl" ]]; then
+  base=$(<"$here/.shapeware/impl")
+fi
+if [[ -z "$base" && -f "$here/../index.bsh" ]]; then
+  base=$(cd "$here/../.." && pwd -P)
+fi
+base=$(cd "${base:-/nonexistent}" 2>/dev/null && pwd -P) || {
+  echo "FAIL installed implementation resolved (run the source step first)"
+  exit 1
+}
+copy=$(cd "$1" 2>/dev/null && pwd -P) || {
+  echo "FAIL copy exists (no such folder: $1)"
+  exit 1
+}
+
+fail=0
+ok()  { echo "PASS $1"; }
+bad() { echo "FAIL $1 ${2:-}"; fail=1; }
+
+[[ "$copy" != "$base" ]] && ok "copy is not the installed implementation" || bad "copy is not the installed implementation"
+[[ -f "$copy/$module" ]] && ok "copy has the presentation module" || bad "copy has the presentation module" "($module is missing)"
+
+# The Go side and the templates: identical, file for file. The built
+# stylesheet (a build output) and the presentation module are left out.
+same_tree() {
+  local rel=$1 side f r
+  [[ -e "$base/$rel" || -e "$copy/$rel" ]] || return 0
+  [[ -e "$base/$rel" && -e "$copy/$rel" ]] || return 1
+  if [[ -f "$base/$rel" ]]; then
+    cmp -s "$base/$rel" "$copy/$rel"
+    return
+  fi
+  for side in "$base" "$copy"; do
+    while IFS= read -r f; do
+      r=${f#"$side/"}
+      case $r in
+        static/css/tailwind.css | "$module") continue ;;
+      esac
+      cmp -s "$base/$r" "$copy/$r" || return 1
+    done < <(find "$side/$rel" -type f)
+  done
+  return 0
+}
+for rel in internal cmd templates static go.mod go.sum; do
+  same_tree "$rel" && ok "protected $rel unchanged" || bad "protected $rel unchanged" "($rel differs from the installed implementation)"
+done
+root_go=true
+for f in "$base"/*.go "$copy"/*.go; do
+  [[ -e "$f" ]] || continue
+  name=${f##*/}
+  cmp -s "$base/$name" "$copy/$name" 2>/dev/null || { root_go=false; break; }
+done
+[[ $root_go == true ]] && ok "protected root Go files unchanged" || bad "protected root Go files unchanged" "($name differs or exists on one side only)"
+
+# The copy's own copy of this folder: the spec and its checks are protected.
+if [[ -d "$copy/$surface" ]]; then
+  for p in CONTRACT.md checks contract.bsh dag.md shaped.json preview examples; do
+    [[ -e "$here/$p" || -e "$copy/$surface/$p" ]] || continue
+    diff -r "$here/$p" "$copy/$surface/$p" >/dev/null 2>&1 && ok "protected $surface/$p unchanged" || bad "protected $surface/$p unchanged" "($p was changed)"
+  done
+  if [[ ! -f "$copy/$surface/features.yaml" ]]; then
+    bad "features.yaml only adds lines" "(features.yaml missing in copy)"
+  else
+    removed=$(diff "$here/features.yaml" "$copy/$surface/features.yaml" 2>/dev/null | grep -c '^<' || true)
+    [[ $removed -eq 0 ]] && ok "features.yaml only adds lines" || bad "features.yaml only adds lines" "($removed existing lines changed or removed)"
+  fi
+fi
+
+"$runner" --bashsharp "$here/checks/acceptance.bsh" "$copy" || fail=1
+
+# The variant id: this folder's version plus the first 7 hex of a SHA-256
+# over the copy's shaped file (its SHA-256 and relative path). Reproducible.
+ver=$(sed -n 's/^  version: "\(.*\)"$/\1/p' "$here/SKILL.md" | head -1)
+sha=""
+if [[ -f "$copy/$module" ]]; then
+  h=$(sha256sum "$copy/$module")
+  sha=$(printf '%s  %s\n' "${h%% *}" "$module" | sha256sum | { read -r sum _; printf '%s' "${sum:0:7}"; })
+fi
+echo "VARIANT ${ver:-0.0.0}+shaped.${sha:-none}"
+exit $fail
