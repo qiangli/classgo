@@ -3,9 +3,10 @@ id: 2e4900ff3135
 kind: bug
 title: Tracker respond and time-off save accept invalid input silently
 seq: 13
-status: todo
+status: assigned
 priority: p3
 created: 2026-11-28T00:30:13.284241Z
+assignee: claude-opus5.5-s741
 sprint: 741
 sprint_id: 258af253-76e9-5a18-bd74-b9c1d294671e
 sprint_title: 'ClassGo: fix production bugs pinned by the sprint 733 characterization tests'
