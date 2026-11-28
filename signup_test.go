@@ -1018,3 +1018,57 @@ func TestLoginAddressBoundHoldsUnderConcurrency(t *testing.T) {
 		}
 	}
 }
+
+// TestSignupBindsAnEmailOnce: concurrent signups that name one email bind it
+// to one roster entity only. New names (which share the email's reservation)
+// and existing entities without an email (each on its own account
+// reservation) race for it; exactly one signup succeeds, one live entity
+// carries the email, and the others are refused with no account or session.
+func TestSignupBindsAnEmailOnce(t *testing.T) {
+	for round := 0; round < 5; round++ {
+		app, cleanup := setupSignupTest(t)
+		app.LoginLimiter = handlers.NewLoginLimiter()
+		// One connection: statements interleave between requests but never
+		// fail with SQLITE_BUSY, so the race under test is the binding's.
+		app.DB.SetMaxOpenConns(1)
+		app.DB.Exec("INSERT INTO students (id, first_name, last_name, active) VALUES ('S020', 'Pat', 'One', 1)")
+		app.DB.Exec("INSERT INTO students (id, first_name, last_name, active) VALUES ('S021', 'Pat', 'Two', 1)")
+		app.DB.Exec("INSERT INTO parents (id, first_name, last_name) VALUES ('P020', 'Pat', 'Three')")
+		names := [][2]string{{"Pat", "One"}, {"Pat", "Two"}, {"Pat", "Three"}, {"New", "Aaa"}, {"New", "Bbb"}, {"New", "Ccc"}, {"New", "Ddd"}}
+		var wg sync.WaitGroup
+		var okCount atomic.Int32
+		start := make(chan struct{})
+		for i, n := range names {
+			wg.Add(1)
+			go func(i int, first, last string) {
+				defer wg.Done()
+				<-start
+				req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(
+					`{"action":"signup","first_name":"`+first+`","last_name":"`+last+`","email":"shared@example.com","password":"pass1234"}`))
+				req.Header.Set("Content-Type", "application/json")
+				req.RemoteAddr = "192.0.2." + strconv.Itoa(10+i) + ":1234"
+				w := httptest.NewRecorder()
+				app.HandleLoginAPI(w, req)
+				var resp map[string]any
+				json.Unmarshal(w.Body.Bytes(), &resp)
+				if resp["ok"] == true {
+					okCount.Add(1)
+				}
+			}(i, n[0], n[1])
+		}
+		close(start)
+		wg.Wait()
+		var bound int
+		for _, tbl := range []string{"students", "parents", "teachers"} {
+			var n int
+			app.DB.QueryRow("SELECT COUNT(*) FROM " + tbl + " WHERE deleted = 0 AND LOWER(email) = 'shared@example.com'").Scan(&n)
+			bound += n
+		}
+		var accounts int
+		app.DB.QueryRow("SELECT COUNT(*) FROM users WHERE LOWER(email) = 'shared@example.com'").Scan(&accounts)
+		cleanup()
+		if okCount.Load() != 1 || bound != 1 || accounts != 1 {
+			t.Fatalf("round %d: %d signups succeeded, %d entities and %d accounts carry the email; want 1, 1, 1", round, okCount.Load(), bound, accounts)
+		}
+	}
+}
