@@ -554,27 +554,43 @@ func (a *App) HandleTrackerComplete(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Not authenticated"})
 		return
 	}
-	// Access control: verify caller can access the item's student
-	if sid, err := database.GetStudentIDForItem(a.DB, req.ID); err == nil && sid != "" {
-		if !a.canAccessStudent(sess, sid) {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Access denied"})
-			return
-		}
+	// The item must be live and assigned to a student (an item with no
+	// student, a library template or a center item, has no one to complete
+	// it for). An admin may complete any such item; anyone else only one
+	// for a student they may act for. The write is scoped to the item,
+	// scope and student checked here.
+	target, found, err := database.LiveItemForCompletion(a.DB, req.ID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Database error"})
+		return
 	}
-	completedBy := sess.EntityID
-	var err error
+	if !found {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Item not found"})
+		return
+	}
+	if target.StudentID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Item is not assigned to a student"})
+		return
+	}
+	if !a.canAccessStudent(sess, target.StudentID) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Access denied"})
+		return
+	}
+	var ok bool
 	if req.Complete {
-		err = database.CompleteStudentTrackerItem(a.DB, req.ID, completedBy)
+		ok, err = database.CompleteTarget(a.DB, target, sess.EntityID)
 	} else {
-		err = database.UncompleteStudentTrackerItem(a.DB, req.ID)
+		ok, err = database.UncompleteTarget(a.DB, target)
 	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Database error"})
 		return
 	}
-	if sid, err := database.GetStudentIDForItem(a.DB, req.ID); err == nil {
-		a.InvalidateProgressCache(sid)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Item not found"})
+		return
 	}
+	a.InvalidateProgressCache(target.StudentID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
