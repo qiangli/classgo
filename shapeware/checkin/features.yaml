@@ -7,8 +7,10 @@
 #   CMD | JQ => VALUE      exit 0 and this value from the --json output
 #   CMD => ERROR N TEXT    exit N and output containing TEXT
 # The data is the synthetic sample data/csv.example (students S001 Alice
-# Wang to S012, teachers T01 Sarah Smith to T03) plus the task items the app
-# seeds into an empty database.
+# Wang to S012, teachers T01 Sarah Smith to T03), the task items the app
+# seeds into an empty database, and this folder's synthetic additions in
+# scripts/seed/ (student S013 Ivy Nguyen; a class-scoped sign-off item for
+# schedule SCH009).
 - id: app-start
   status: verified
   critical: false
@@ -23,7 +25,7 @@
   status: verified
   critical: false
   effort: 3
-  intent: A student checks in by full name or by student id from the mobile page or the kiosk, once per day, and can look up their status; an unknown or missing name and a malformed request are refused.
+  intent: A student checks in by full name or by student id from the mobile page or the kiosk, once per day, and can look up their status; an unknown, inactive or missing name and a malformed request are refused.
   acceptance:
     - checkin request GET '/api/status?student_name=Alice%20Wang' => 200 application/json / {"checked_in":false}
     - checkin request POST /api/checkin '{"student_name":"Alice Wang","device_type":"mobile","device_id":"d1"}' => 200 application/json / {"message":"Welcome, Alice Wang!","ok":true,"require_pin":false}
@@ -31,6 +33,7 @@
     - checkin request GET '/api/status?student_name=Alice%20Wang' => 200 application/json / {"checked_in":true,"checked_out":false,"pin_mode":"off","require_pin":false}
     - checkin request POST /api/checkin '{"student_id":"S002","device_type":"kiosk","device_id":"d2"}' => 200 application/json / {"message":"Welcome, Bob Wang!","ok":true,"require_pin":false}
     - checkin request POST /api/checkin '{"student_name":"Ghost Student"}' => 400 application/json / {"error":"Student not found. Please check the name and try again.","ok":false}
+    - checkin request POST /api/checkin '{"student_name":"Leo Martinez","device_type":"mobile","device_id":"d12"}' => 400 application/json / {"error":"Student not found. Please check the name and try again.","ok":false}
     - checkin request POST /api/checkin '{}' => 400 application/json / {"error":"Name is required","ok":false}
     - checkin request POST /api/checkin 'not json' => 400 application/json / {"error":"Invalid request","ok":false}
     - checkin request GET /api/checkin => 405 text/plain
@@ -39,33 +42,44 @@
   status: verified
   critical: false
   effort: 1
-  intent: One device cannot check in a second student right after the first (two minutes from the mobile page, 30 seconds from the kiosk).
+  intent: One device cannot check in a second student right after the first, for two minutes from the mobile page and 30 seconds from the kiosk.
   acceptance:
     - checkin request POST /api/checkin '{"student_name":"Carlos Garcia","device_type":"mobile","device_id":"d1"}' => 429 application/json / {"error":"Please wait ... seconds before checking in another student","ok":false}
+    - checkin gotest . TestRateLimit_MobileDifferentStudents => PASS TestRateLimit_MobileDifferentStudents
+    - checkin gotest . TestRateLimit_KioskShorterCooldown => PASS TestRateLimit_KioskShorterCooldown
 - id: checkout-signoff-gate
   status: verified
   critical: false
   effort: 2
-  intent: A student with pending sign-off tasks cannot check out with the plain checkout; the refusal lists the tasks, which are also listed as due.
+  intent: A student with pending sign-off tasks (personal or class) cannot check out with the plain checkout; the refusal lists the tasks, which are also listed as due.
   acceptance:
     - checkin request GET '/api/tracker/due?student_id=S001&signoff_only=true' => 200 application/json / [{"category":"Math","end_date":"","item_id":22,"item_type":"personal","name":"Algebra Chapter 5 Homework","priority":"high","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"},{"category":"English","end_date":"","item_id":23,"item_type":"personal","name":"Essay Draft: My Summer","priority":"medium","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"}]
     - checkin request POST /api/checkout '{"student_name":"Alice Wang"}' => 200 application/json / {"error":"Please complete required tasks before checking out","items":[{"category":"Math","end_date":"","item_id":22,"item_type":"personal","name":"Algebra Chapter 5 Homework","priority":"high","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"},{"category":"English","end_date":"","item_id":23,"item_type":"personal","name":"Essay Draft: My Summer","priority":"medium","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"}],"ok":false,"pending_tasks":true}
     - checkin request GET /api/tracker/due => 200 application/json / []
+    - checkin request POST /api/checkin '{"student_name":"Henry Kim","device_type":"mobile","device_id":"d8"}' => 200 application/json / {"message":"Welcome, Henry Kim!","ok":true,"require_pin":false}
+    - checkin request GET '/api/tracker/due?student_id=S008&signoff_only=true' => 200 application/json / [{"category":"Reading","end_date":"","item_id":32,"item_type":"class","name":"Reading Log Sign-off","priority":"high","recurrence":"none","requires_signoff":true,"scope":2,"type":"todo"}]
+    - checkin request POST /api/checkout '{"student_name":"Henry Kim"}' => 200 application/json / {"error":"Please complete required tasks before checking out","items":[{"category":"Reading","end_date":"","item_id":32,"item_type":"class","name":"Reading Log Sign-off","priority":"high","recurrence":"none","requires_signoff":true,"scope":2,"type":"todo"}],"ok":false,"pending_tasks":true}
 - id: respond-checkout
   status: verified
   critical: false
   effort: 3
-  intent: At checkout a student answers the due sign-off tasks; the responses and the checkout commit together (Check-in to Tasks), a task answered not done stays due, and a malformed answer changes nothing.
+  intent: At checkout a student answers every pending sign-off task; the responses and the checkout commit together (Check-in to Tasks). An empty or partial answer while tasks are pending, or a malformed answer, is refused and writes nothing; an empty answer with nothing pending checks out; a task answered not done stays due.
   acceptance:
     - checkin request POST /api/tracker/respond '{"student_name":"Alice Wang","responses":[{"item_type":"personal","item_id":22,"status":"finished"}]}' => 400 application/json / {"error":"Invalid status: finished","ok":false}
     - checkin request POST /api/tracker/respond '{"student_name":"Alice Wang","responses":[{"item_type":"other","item_id":22,"status":"done"}]}' => 400 application/json / {"error":"Invalid item type","ok":false}
+    - checkin request POST /api/tracker/respond '{"student_name":"Alice Wang","responses":[]}' => 200 application/json / {"error":"Please complete required tasks before checking out","items":[{"category":"Math","end_date":"","item_id":22,"item_type":"personal","name":"Algebra Chapter 5 Homework","priority":"high","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"},{"category":"English","end_date":"","item_id":23,"item_type":"personal","name":"Essay Draft: My Summer","priority":"medium","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"}],"ok":false,"pending_tasks":true}
+    - checkin request POST /api/tracker/respond '{"student_name":"Alice Wang","responses":[{"item_type":"personal","item_id":22,"item_name":"Algebra Chapter 5 Homework","status":"done"}]}' => 200 application/json / {"error":"Please complete required tasks before checking out","items":[{"category":"English","end_date":"","item_id":23,"item_type":"personal","name":"Essay Draft: My Summer","priority":"medium","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"}],"ok":false,"pending_tasks":true}
     - checkin request GET '/api/status?student_name=Alice%20Wang' => 200 application/json / {"checked_in":true,"checked_out":false,"pin_mode":"off","require_pin":false}
+    - checkin request GET '/api/tracker/due?student_id=S001&signoff_only=true' => 200 application/json / [{"category":"Math","end_date":"","item_id":22,"item_type":"personal","name":"Algebra Chapter 5 Homework","priority":"high","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"},{"category":"English","end_date":"","item_id":23,"item_type":"personal","name":"Essay Draft: My Summer","priority":"medium","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"}]
     - checkin request POST /api/tracker/respond '{"student_name":"Alice Wang","responses":[{"item_type":"personal","item_id":22,"item_name":"Algebra Chapter 5 Homework","status":"done"},{"item_type":"personal","item_id":23,"item_name":"Essay Draft: My Summer","status":"not_done","notes":"tomorrow"}]}' => 200 application/json / {"message":"Goodbye, Alice Wang!","ok":true}
     - checkin request GET '/api/status?student_name=Alice%20Wang' => 200 application/json / {"checked_in":true,"checked_out":true,"pin_mode":"off","require_pin":false}
     - checkin request GET '/api/tracker/due?student_id=S001&signoff_only=true' => 200 application/json / [{"category":"English","end_date":"","item_id":23,"item_type":"personal","name":"Essay Draft: My Summer","priority":"medium","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"}]
-    - checkin request POST /api/tracker/respond '{"student_name":"Alice Wang","responses":[]}' => 200 application/json / {"error":"No active check-in found","ok":false}
+    - checkin request POST /api/tracker/respond '{"student_name":"Alice Wang","responses":[]}' => 200 application/json / {"error":"Please complete required tasks before checking out","items":[{"category":"English","end_date":"","item_id":23,"item_type":"personal","name":"Essay Draft: My Summer","priority":"medium","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"}],"ok":false,"pending_tasks":true}
+    - checkin request POST /api/checkin '{"student_name":"Ivy Nguyen","device_type":"mobile","device_id":"d13"}' => 200 application/json / {"message":"Welcome, Ivy Nguyen!","ok":true,"require_pin":false}
+    - checkin request POST /api/tracker/respond '{"student_name":"Ivy Nguyen","responses":[]}' => 200 application/json / {"message":"Goodbye, Ivy Nguyen!","ok":true}
     - checkin request GET /api/tracker/respond => 405 text/plain
     - checkin gotest . TestS1C_TrackerRespond_ChecksOutAndRecordsResponses => PASS TestS1C_TrackerRespond_ChecksOutAndRecordsResponses
+    - checkin gotest . TestTrackerRespond_RequiresEveryPendingSignoff => PASS TestTrackerRespond_RequiresEveryPendingSignoff
 - id: respond-unknown-student
   status: tbd
   critical: false
@@ -74,6 +88,15 @@
   intent: The sign-off checkout refuses a name that is not on the roster before it writes anything, with the status and message the plain check-in gives for an unknown name.
   acceptance:
     - checkin request POST /api/tracker/respond '{"student_name":"Ghost Student","responses":[]}' => 400 application/json / {"error":"Student not found. Please check the name and try again.","ok":false}
+- id: respond-class-item
+  status: tbd
+  critical: false
+  effort: 2
+  resolves: KI-5
+  intent: The sign-off checkout accepts a response to a class-scoped task, the item type the due list gives it, so a student with a required class sign-off can check out.
+  acceptance:
+    - checkin request POST /api/tracker/respond '{"student_name":"Henry Kim","responses":[{"item_type":"class","item_id":32,"item_name":"Reading Log Sign-off","status":"done"}]}' => 200 application/json / {"message":"Goodbye, Henry Kim!","ok":true}
+    - checkin request GET '/api/status?student_name=Henry%20Kim' => 200 application/json / {"checked_in":true,"checked_out":true,"pin_mode":"off","require_pin":false}
 - id: student-checkout
   status: verified
   critical: false
@@ -84,6 +107,7 @@
     - checkin request POST /api/checkout '{"student_name":"Frank Miller"}' => 200 application/json / {"message":"Goodbye, Frank Miller!","ok":true}
     - checkin request POST /api/checkout '{"student_name":"Frank Miller"}' => 200 application/json / {"error":"No active check-in found","ok":false}
     - checkin request GET '/api/status?student_name=Frank%20Miller' => 200 application/json / {"checked_in":true,"checked_out":true,"pin_mode":"off","require_pin":false}
+    - checkin gotest . TestCheckout_ClosesTheRowOfTheCheckedID => PASS TestCheckout_ClosesTheRowOfTheCheckedID
 - id: one-open-checkin
   status: tbd
   critical: false
@@ -92,6 +116,16 @@
   intent: A student who is checked in is told so whatever spelling of their name the request uses (full name in any case, or first name), and never gets a second open check-in.
   acceptance:
     - checkin request POST /api/checkin '{"student_name":"bob wang","device_type":"mobile","device_id":"d5"}' => 200 application/json / {"message":"Already checked in today!","ok":true}
+- id: shared-first-name
+  status: tbd
+  critical: false
+  effort: 2
+  resolves: KI-6
+  intent: A first name alone that more than one active student has is refused as ambiguous, so a checkout by first name never closes another student's check-in.
+  acceptance:
+    - checkin request POST /api/checkin '{"student_name":"Ivy Patel","device_type":"mobile","device_id":"d9"}' => 200 application/json / {"message":"Welcome, Ivy Patel!","ok":true,"require_pin":false}
+    - checkin request POST /api/checkout '{"student_name":"Ivy"}' => 400 application/json / {"error":"...","ok":false}
+    - checkin request GET '/api/status?student_name=Ivy%20Patel' => 200 application/json / {"checked_in":true,"checked_out":false,"pin_mode":"off","require_pin":false}
 - id: staff-checkin
   status: verified
   critical: false
@@ -139,7 +173,7 @@
   status: verified
   critical: true
   effort: 2
-  intent: The physical front-desk surfaces (kiosk, check-in, checkout, status, teacher check-in, PIN check and PIN setup) are not found for a request that came through the cloud tunnel.
+  intent: The physical front-desk surfaces (kiosk, student and teacher check-in, checkout and status, the due list, the sign-off checkout, PIN check and PIN setup) are not found for a request that came through the cloud tunnel.
   acceptance:
     - checkin request GET /kiosk --cloud => 404 text/plain
     - checkin request POST /api/checkin '{"student_name":"Carlos Garcia","device_id":"d3"}' --cloud => 404 text/plain
@@ -148,14 +182,17 @@
     - checkin request POST /api/teacher/checkin '{"teacher_name":"James Johnson"}' --cloud => 404 text/plain
     - checkin request POST /api/teacher/checkout '{"teacher_name":"Sarah Smith"}' --cloud => 404 text/plain
     - checkin request GET '/api/teacher/status?teacher_id=T01' --cloud => 404 text/plain
+    - checkin request GET '/api/tracker/due?student_id=S002&signoff_only=true' --cloud => 404 text/plain
+    - checkin request POST /api/tracker/respond '{"student_name":"Bob Wang","responses":[]}' --cloud => 404 text/plain
     - checkin request GET '/api/pin/check?student_id=S001' --cloud => 404 text/plain
     - checkin request POST /api/student/pin/setup '{}' --cloud => 404 text/plain
+    - checkin request GET '/api/status?student_name=Bob%20Wang' => 200 application/json / {"checked_in":true,"checked_out":false,"pin_mode":"off","require_pin":false}
     - checkin gotest . TestLANOnlyRoutesBlockedOverCloud => PASS TestLANOnlyRoutesBlockedOverCloud
 - id: admin-anonymous-refused
   status: verified
   critical: true
   effort: 1
-  intent: A request without a session reaches none of the admin routes of Check-in; the admin APIs answer 401 and the late sign-off sends the caller to the login page.
+  intent: A request without a session reaches none of the admin routes of Check-in; the admin APIs answer 401, the late sign-off sends the caller to the login page, and the refused requests change nothing.
   acceptance:
     - checkin request POST /api/admin/pin '{"pin":"1234"}' => 401 application/json / {"error":"Authentication required"}
     - checkin request POST /api/admin/pin/toggle '{"require_pin":true}' => 401 application/json / {"error":"Authentication required"}
@@ -170,14 +207,21 @@
 - id: admin-pin-and-audit
   status: verified
   critical: false
-  effort: 3
-  intent: An admin sets the PIN mode, flags a student for a personal PIN and resets it, reviews suspicious check-ins, and records a late sign-off; covered by ClassGo's own Go tests, since the launcher never logs in.
+  effort: 2
+  intent: Called directly by ClassGo's own Go tests (the launcher never logs in), the admin handlers change the PIN mode, flag and unflag a student for a personal PIN, reset that PIN, and record a late sign-off. Nothing here exercises the center PIN change, the PIN toggle, the device summary or the dismissal of an audit flag.
   acceptance:
     - checkin gotest . TestHandlePINModeChange => PASS TestHandlePINModeChange
     - checkin gotest . TestHandleStudentRequirePIN_FlagAndUnflag => PASS TestHandleStudentRequirePIN_FlagAndUnflag
     - checkin gotest . TestHandleStudentPINReset => PASS TestHandleStudentPINReset
-    - checkin gotest . TestAudit_BuddyPunchFlagged => PASS TestAudit_BuddyPunchFlagged
     - checkin gotest . TestTaskItems_LateSignoff => PASS TestTaskItems_LateSignoff
+- id: checkin-audit
+  status: verified
+  critical: false
+  effort: 1
+  intent: Every student check-in writes an audit record, and two students checked in from one device are flagged for an admin's review; pinned by ClassGo's own Go tests.
+  acceptance:
+    - checkin gotest . TestAudit_CheckinCreatesAuditRecord => PASS TestAudit_CheckinCreatesAuditRecord
+    - checkin gotest . TestAudit_BuddyPunchFlagged => PASS TestAudit_BuddyPunchFlagged
 - id: center-pin
   status: verified
   critical: true
@@ -203,7 +247,7 @@
   status: verified
   critical: true
   effort: 2
-  intent: A student the admin flagged needs their own daily PIN, whatever the PIN mode; covered by ClassGo's own Go tests, since flagging needs an admin session.
+  intent: A student the admin flagged needs their own daily PIN, whatever the PIN mode; pinned by ClassGo's own Go tests, since flagging needs an admin session.
   acceptance:
     - checkin gotest . TestPinOverride_FlaggedStudentNeedsPin => PASS TestPinOverride_FlaggedStudentNeedsPin
     - checkin gotest . TestPinOverride_FlaggedStudentWithPin => PASS TestPinOverride_FlaggedStudentWithPin

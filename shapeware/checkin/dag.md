@@ -11,12 +11,13 @@ Every step is exact and non-interactive. Run one from this folder with
 `bashy dag -f dag.md <step>`; without bashy, read the step's code block.
 `$BASHY` is the running bashy, set by `bashy dag`.
 
-Needs bashy, Git, Go, curl and jq. Only `source` (and `alone`, which runs it)
+Needs bashy, Git, Go, curl, jq and sqlite3. Only `source` (and `alone`, which runs it)
 may reach beyond loopback, and only when this folder stands alone: it then
 clones the public repository. `build` compiles with the host's Go module
 cache; nothing downloads modules after it. The app runs only through the
-`checkin` launcher, on a fresh state folder under the HOME it is given,
-seeded with the synthetic sample `data/csv.example`; nothing here opens
+`checkin` launcher, on a fresh state folder under `${TMPDIR:-/tmp}` (or
+`CHECKIN_STATE`), seeded with the synthetic sample `data/csv.example` and
+the synthetic additions in `scripts/seed/`; nothing here opens
 `~/.classgo`, a repository `config.json`, a real data folder or a
 credential. The judge is `bashy conform`; set `CONFORM=/path/to/conform` to
 use a standalone build of the same judge.
@@ -41,7 +42,7 @@ if [ -n "$top" ] && [ "$top" != "$PWD" ] && [ -f "$top/shapeware/index.bsh" ]; t
 else
   impl=$PWD/.shapeware/src
   [ -d "$impl/.git" ] || git clone -q "${REPO:-https://github.com/qiangli/classgo.git}" "$impl"
-  git -C "$impl" checkout -q --detach e44015d2b8761f598a192cf0ec9e0db6ee13dd00
+  git -C "$impl" checkout -q --detach 1dd60641b46b27c3f2defeb2208873aee65da0b0
 fi
 printf '%s\n' "$impl" > .shapeware/impl
 printf 'implementation: %s\n' "$impl"
@@ -141,7 +142,7 @@ ${CONFORM:-"$BASHY" conform} cert --contract CONTRACT.md --reference-cmd "$ref" 
 ```
 
 ### mutate
-Mutation-test the contract against the built reference, a fresh HOME per run, loopback only. Size: 212 mutants at one contract run each (102 assertions; each run starts the app twice and runs 14 pinned go tests), about an hour in one process; `SHARDS=N SHARD=K` runs one shard, and four shards run side by side in about 16 minutes.
+Mutation-test the contract against the built reference, a fresh HOME per run, loopback only. Size: 256 mutants at one contract run each (124 assertions; each run starts the app twice and runs 23 pinned go tests), well over an hour in one process; `SHARDS=N SHARD=K` runs one shard, and four shards run side by side in about 27 minutes.
 Effects: read, write, exec, net
 Band: none
 

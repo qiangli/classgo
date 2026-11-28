@@ -38,18 +38,29 @@ KILLED cli C-072/exit
 KILLED cli C-074/exit
 KILLED cli C-076/exit
 KILLED cli C-078/exit
-KILLED cli C-080/key/running
-KILLED cli C-081/output
-KILLED cli C-083/output
-KILLED cli C-085/output
-KILLED cli C-087/output
-KILLED cli C-089/output
-KILLED cli C-091/output
-KILLED cli C-093/output
-KILLED cli C-095/output
-KILLED cli C-097/output
+KILLED cli C-080/exit
+KILLED cli C-082/exit
+KILLED cli C-084/exit
+KILLED cli C-086/exit
+KILLED cli C-088/exit
+KILLED cli C-090/exit
+KILLED cli C-092/exit
+KILLED cli C-094/exit
+KILLED cli C-096/exit
 KILLED cli C-098/exit
 KILLED cli C-100/exit
-KILLED cli C-102/exit
-shard 3/4 of 212 mutants
-strength 53/53
+KILLED cli C-102/key/running
+KILLED cli C-103/output
+KILLED cli C-105/output
+KILLED cli C-107/output
+KILLED cli C-109/output
+KILLED cli C-111/output
+KILLED cli C-113/output
+KILLED cli C-115/output
+KILLED cli C-117/output
+KILLED cli C-119/output
+KILLED cli C-120/exit
+KILLED cli C-122/exit
+KILLED cli C-124/exit
+shard 3/4 of 256 mutants
+strength 64/64

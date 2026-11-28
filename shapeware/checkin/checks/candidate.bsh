@@ -4,7 +4,7 @@
 # surface copies it verbatim into its checks/ folder.
 #
 # Usage, from anywhere:
-#   bashy --bashsharp checks/candidate.bsh WORKCOPY
+#   bashy --bashsharp checks/candidate.bsh [--spec-change] WORKCOPY
 # WORKCOPY is a fresh clone or git worktree of the implementing repository.
 #
 # Read from this folder's SKILL.md frontmatter (metadata, string values):
@@ -12,30 +12,57 @@
 #   candidate-files  space-separated repo-relative globs a candidate may
 #                    change, e.g. "internal/backup/*.go"; * and ? never
 #                    cross "/", and there is no **
-#   build-outputs    optional globs of build outputs, left out of the comparison
+#   build-outputs    optional globs of build outputs, left out of the
+#                    comparison; a glob that matches a directory leaves out
+#                    everything under it (e.g. "node_modules")
+#   regression       (checkin surface addition) a command the copy must pass
+#                    after acceptance, run in the copy, split on spaces and
+#                    never evaluated, e.g. "go test -count=1 ./internal/... ."
+# Values may be bare, "double-quoted" or 'single-quoted', as the lint reads them.
 #
 # PASS/FAIL lines, then VARIANT <version>+shaped.<sha>; exit 1 on any FAIL:
 #   - the copy is not the installed implementation;
 #   - every file that differs between the installed implementation and the
-#     copy (tracked, or untracked and not ignored; .shapeware/ and build
-#     outputs left out; a deleted file counts) matches a candidate-files glob;
+#     copy matches a candidate-files glob. Every file counts, tracked,
+#     untracked or git-ignored; only .git/, .shapeware/ and build-outputs are
+#     left out. A file differs in its bytes, its mode (100644 or 100755) or
+#     its kind; a symlink is compared as a link (its target), never followed.
+#     An added or deleted file counts;
 #   - this folder's files in the copy are unchanged, except that features.yaml
-#     may add lines. (A spec change with a candidate, §6a, sprint 742 M2,
-#     relaxes this rule; this file does not implement it.)
-#   - the copy builds with this folder's dag.md build step, and this folder's
-#     checks/acceptance.bsh passes on it. Both run from this folder with
+#     may add lines. With --spec-change (a spec change with a candidate, §6a)
+#     the copy may also change CONTRACT.md, features.yaml (any line),
+#     examples/ and the Known issues section of SKILL.md; checks/,
+#     contract.bsh, dag.md, shaped.json and every other file stay unchanged.
+#     "Unchanged" means the same type (file or symlink), mode and bytes: a
+#     protected file replaced by a symlink to the same bytes fails, and a
+#     spec file that changes must stay a regular file. In SKILL.md only the
+#     Known issues section (its heading to the next "## " heading) may change.
+#     A SPEC-CHANGE section then lists every changed or removed features.yaml
+#     line and every changed or removed CONTRACT.md assertion id, and the
+#     build and acceptance below run this folder's (the INSTALLED) dag.md and
+#     checks/ over the COPY's spec files, in a scratch folder.
+#   - only when every comparison above passed (fail fast, checkin surface
+#     addition: otherwise nothing of the copy is built or run): the copy
+#     builds with this folder's dag.md build step, this folder's
+#     checks/acceptance.bsh passes on it, and metadata.regression passes on
+#     a scratch copy of the work tree (never in the work copy itself). Both run from this folder with
 #     IMPL=WORKCOPY and SHAPEWARE_BIN set to a scratch bin folder, so the
 #     installed build is never overwritten.
 # <sha> is the first 7 hex of a SHA-256 over the changed implementation
-# files (each file's SHA-256, or "deleted", two spaces, its repo-relative
-# path; sorted). No changed file gives "none". Reproducible.
+# files (each file's SHA-256 and mode, a symlink's "120000 TARGET", or
+# "deleted"; two spaces, its repo-relative path; sorted). No changed file
+# gives "none". Reproducible. With --spec-change the changed spec files are
+# hashed too, as <surface>/<path>, so a variant names its code and its spec
+# together.
 set -u
 export BASHY_HINTS=off
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 runner=${BASHY:-bashy}
 
-[[ $# -eq 1 ]] || { echo "usage: candidate.bsh WORKCOPY" >&2; exit 2; }
+spec_change=0
+if [[ ${1:-} == --spec-change ]]; then spec_change=1; shift; fi
+[[ $# -eq 1 ]] || { echo "usage: candidate.bsh [--spec-change] WORKCOPY" >&2; exit 2; }
 
 fail=0
 ok()  { echo "PASS $1"; }
@@ -50,10 +77,13 @@ meta() {
     f && m && /^[^ ]/ { m = 0 }
     f && m {
       line = $0; sub(/^ +/, "", line)
-      if (index(line, k ": ") == 1) {
-        v = substr(line, length(k) + 3); gsub(/^"|"$/, "", v); print v; exit
+      if (index(line, k ":") == 1) {
+        v = substr(line, length(k) + 2); sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
+        if (length(v) >= 2 && (v ~ /^".*"$/ || v ~ ("^" q ".*" q "$"))) v = substr(v, 2, length(v) - 2)
+        else if ((i = index(v, " #")) > 0) { v = substr(v, 1, i - 1); sub(/[ \t]+$/, "", v) }
+        print v; exit
       }
-    }' "$here/SKILL.md"
+    }' q="'" "$here/SKILL.md"
 }
 
 # glob_match PATH GLOB: segment by segment, so * and ? never cross "/".
@@ -74,15 +104,42 @@ match_any() { # PATH GLOB...
   return 1
 }
 
-# list DIR: the files git sees (tracked, or untracked and not ignored). The
-# host git by path: a shell's built-in git may not serve ls-files -co.
-hostgit=$(type -P git) || hostgit=/usr/bin/git
+# is_output PATH: PATH, or a directory above it, matches a build-outputs glob.
+is_output() {
+  local IFS=/ seg pre=
+  local -a segs
+  (( ${#outputs[@]} )) || return 1
+  read -ra segs <<<"$1"
+  for seg in "${segs[@]}"; do
+    pre=${pre:+$pre/}$seg
+    match_any "$pre" "${outputs[@]}" && return 0
+  done
+  return 1
+}
+
+# list DIR: every file and symlink under DIR, .git and .shapeware pruned.
+# Ignored files count: Go compiles a git-ignored .go file all the same.
+# Symlinks are listed, never followed.
 list() {
-  if [[ -d $1/.git || -f $1/.git ]]; then
-    "$hostgit" -C "$1" ls-files -co --exclude-standard
-  else
-    (cd "$1" && find . -type f ! -path './.git/*' | sed 's|^\./||')
-  fi
+  (cd "$1" && find . \( -name .git -o -name .shapeware \) -prune -o \( -type f -o -type l \) -print) | sed 's|^\./||'
+  return "${PIPESTATUS[0]}"
+}
+
+# kind PATH: git's view of one entry. "-" missing, "120000 TARGET" a symlink
+# (not followed), "100755" or "100644" a file, "other" anything else.
+kind() {
+  if [[ -L $1 ]]; then printf '120000 %s' "$(readlink "$1")"
+  elif [[ -f $1 ]]; then if [[ -x $1 ]]; then printf 100755; else printf 100644; fi
+  elif [[ -e $1 ]]; then printf other
+  else printf -; fi
+}
+# same_file A B: same kind, mode, link target and, for files, the same bytes.
+same_file() {
+  local ka kb
+  ka=$(kind "$1") kb=$(kind "$2")
+  [[ $ka == "$kb" ]] || return 1
+  [[ $ka == 100* ]] || return 0
+  cmp -s "$1" "$2"
 }
 
 sum256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
@@ -118,15 +175,14 @@ trap 'rm -rf "$tmp"' EXIT
 
 # 1. Implementation files: every difference matches a candidate-files glob.
 # Fail closed: a listing that fails is a FAIL, never "no changes".
-list "$base" >"$tmp/files.base" || bad "list the installed implementation's files" "(git ls-files failed in $base)"
-list "$copy" >"$tmp/files.copy" || bad "list the copy's files" "(git ls-files failed in $copy)"
+list "$base" >"$tmp/files.base" || bad "list the installed implementation's files" "(find failed in $base)"
+list "$copy" >"$tmp/files.copy" || bad "list the copy's files" "(find failed in $copy)"
 changed=()
 outside=0
 while IFS= read -r f; do
   case /$f/ in */.shapeware/* | "/$surface/"*) continue ;; esac
-  (( ${#outputs[@]} )) && match_any "$f" "${outputs[@]}" && continue
-  [[ -d $base/$f || -d $copy/$f ]] && continue # a submodule or a directory entry
-  cmp -s "$base/$f" "$copy/$f" 2>/dev/null && continue
+  is_output "$f" && continue
+  same_file "$base/$f" "$copy/$f" && continue
   if (( ${#allowed[@]} )) && match_any "$f" "${allowed[@]}"; then
     changed+=("$f")
   else
@@ -137,14 +193,55 @@ done < <(LC_ALL=C sort -u "$tmp/files.base" "$tmp/files.copy")
 (( outside == 0 )) && ok "changes within metadata.candidate-files (${#changed[@]} files)"
 
 # 2. This folder, as the copy carries it: unchanged, features.yaml adds only.
+# With --spec-change, the spec files may change (spec_file) and are listed.
+spec_file() { # REL: a file a spec change may change
+  case $1 in CONTRACT.md | features.yaml | SKILL.md | examples/*) return 0 ;; esac
+  return 1
+}
+# outside_known_issues FILE: SKILL.md without its Known issues section (the
+# "## Known issues" heading up to the next "## " heading or the end).
+outside_known_issues() { [[ -f $1 ]] && awk '/^## / { ki = ($0 ~ /^## Known issues[ \t]*$/) } !ki' "$1"; }
+# assertions FILE: "ID<TAB>sha" per CONTRACT.md assertion (### heading to the next).
+assertions() {
+  [[ -f $1 ]] || return 0
+  local id
+  for id in $(awk '/^### / { print $2 }' "$1" | LC_ALL=C sort -u); do
+    printf '%s\t%s\n' "$id" "$(awk -v id="$id" '/^### / { on = ($2 == id) } on' "$1" | sum256 | cut -c1-16)"
+  done
+}
+spec_changed=()
 if [[ -d $copy/$surface ]]; then
   before=$fail
   while IFS= read -r f; do
-    case /$f/ in */.shapeware/* | /features.yaml/) continue ;; esac
-    cmp -s "$here/$f" "$copy/$surface/$f" 2>/dev/null || bad "protected $surface/$f unchanged" "($f was changed, added or removed)"
-  done < <({ (cd "$here" && find . -type f); (cd "$copy/$surface" && find . -type f); } | sed 's|^\./||' | LC_ALL=C sort -u)
+    case /$f/ in */.shapeware/*) continue ;; esac
+    if (( spec_change )) && spec_file "$f"; then
+      # A spec file may change, but stays a regular file (or is removed):
+      # never a symlink, so it cannot point outside the copy.
+      case $(kind "$copy/$surface/$f") in
+        100* | -) same_file "$here/$f" "$copy/$surface/$f" || spec_changed+=("$f") ;;
+        *) bad "spec file $surface/$f is a regular file" "($f is $(kind "$copy/$surface/$f"))" ;;
+      esac
+      continue
+    fi
+    if [[ $f == features.yaml ]]; then # its lines are checked below; its kind and mode here
+      [[ $(kind "$here/$f") == "$(kind "$copy/$surface/$f")" ]] || bad "protected $surface/$f unchanged" "($f changed its type or mode)"
+      continue
+    fi
+    same_file "$here/$f" "$copy/$surface/$f" || bad "protected $surface/$f unchanged" "($f was changed, added or removed)"
+  done < <({ list "$here"; list "$copy/$surface"; } | LC_ALL=C sort -u)
+  if (( spec_change )); then
+    # Through files: cmp stops at the first difference, and a writer cut off
+    # mid-stream would end this script with SIGPIPE.
+    outside_known_issues "$here/SKILL.md" >"$tmp/skill.here"
+    outside_known_issues "$copy/$surface/SKILL.md" >"$tmp/skill.copy"
+    if cmp -s "$tmp/skill.here" "$tmp/skill.copy"; then
+      ok "SKILL.md changes only its Known issues"
+    else
+      bad "SKILL.md changes only its Known issues" "(SKILL.md changed outside its ## Known issues section)"
+    fi
+  fi
   (( fail == before )) && ok "protected $surface unchanged"
-  if [[ -f $here/features.yaml ]]; then
+  if (( ! spec_change )) && [[ -f $here/features.yaml ]]; then
     if [[ -f $copy/$surface/features.yaml ]]; then
       removed=$(diff "$here/features.yaml" "$copy/$surface/features.yaml" | grep -c '^<')
       (( removed == 0 )) && ok "features.yaml only adds lines" || bad "features.yaml only adds lines" "($removed existing lines changed or removed)"
@@ -156,23 +253,90 @@ else
   bad "copy has this folder" "($surface is missing)"
 fi
 
+# The spec change, for the owner's review: every changed or removed
+# features.yaml line and every changed or removed contract assertion id.
+if (( spec_change )); then
+  echo "SPEC-CHANGE files: ${spec_changed[*]:-(none)}"
+  diff "$here/features.yaml" "$copy/$surface/features.yaml" 2>/dev/null | sed -n 's/^< /SPEC-CHANGE features.yaml - /p'
+  diff "$here/features.yaml" "$copy/$surface/features.yaml" 2>/dev/null | sed -n 's/^> /SPEC-CHANGE features.yaml + /p'
+  join -t $'\t' -a 1 -e '' -o 0,1.2,2.2 <(assertions "$here/CONTRACT.md" | LC_ALL=C sort) <(assertions "$copy/$surface/CONTRACT.md" | LC_ALL=C sort) |
+    while IFS=$'\t' read -r id old new; do
+      if [[ -z $new ]]; then echo "SPEC-CHANGE assertion $id removed"
+      elif [[ $old != "$new" ]]; then echo "SPEC-CHANGE assertion $id changed"; fi
+    done
+  join -t $'\t' -v 2 <(assertions "$here/CONTRACT.md" | LC_ALL=C sort) <(assertions "$copy/$surface/CONTRACT.md" | LC_ALL=C sort) |
+    while IFS=$'\t' read -r id _; do echo "SPEC-CHANGE assertion $id added"; done
+fi
+
+# 4. The variant id, over the changed implementation files only.
+print_variant() {
+  ver=$(meta version)
+  sha=none
+  hashed=("${changed[@]}")
+  for f in "${spec_changed[@]}"; do hashed+=("$surface/$f"); done
+  if (( ${#hashed[@]} )); then
+    sha=$(for f in "${hashed[@]}"; do
+      k=$(kind "$copy/$f")
+      case $k in
+        100*) h=$(sum256 <"$copy/$f"); h="${h%% *} $k" ;;
+        -) h=deleted ;;
+        *) h=$k ;;
+      esac
+      printf '%s  %s\n' "$h" "$f"
+    done | sum256 | cut -c1-7)
+  fi
+  echo "VARIANT ${ver:-0.0.0}+shaped.$sha"
+}
+
+# Fail fast (surface addition, as the reusable grader is changing too):
+# every comparison is done; on any FAIL so far, nothing of the copy is built
+# or run.
+if (( fail )); then
+  echo "FAIL build, acceptance and regression not run (a comparison above failed)"
+  print_variant
+  exit 1
+fi
+
 # 3. Build the copy into a scratch bin folder, then this folder's checker grades it.
-if (cd "$here" && IMPL=$copy SHAPEWARE_BIN=$tmp/bin "$runner" dag -f dag.md build) >"$tmp/build.log" 2>&1; then
+# With --spec-change the checker is this folder's, the spec the copy's: a
+# scratch folder holds the installed files with the copy's spec files over them.
+grader=$here
+if (( spec_change )); then
+  grader=$tmp/surface
+  mkdir -p "$grader"
+  (cd "$here" && find . -type f ! -path './.shapeware/*' | while IFS= read -r f; do
+    mkdir -p "$grader/$(dirname "$f")" && cp -p "$f" "$grader/$f"; done)
+  rm -rf "$grader/examples" "$grader/CONTRACT.md" "$grader/features.yaml" "$grader/SKILL.md"
+  for f in CONTRACT.md features.yaml SKILL.md; do
+    [[ -f $copy/$surface/$f ]] && cp -p "$copy/$surface/$f" "$grader/$f"
+  done
+  [[ -d $copy/$surface/examples ]] && cp -Rp "$copy/$surface/examples" "$grader/examples"
+fi
+if (cd "$grader" && IMPL=$copy SHAPEWARE_BIN=$tmp/bin "$runner" dag -f dag.md build) >"$tmp/build.log" 2>&1; then
   ok "copy builds (dag.md build)"
-  (cd "$here" && IMPL=$copy SHAPEWARE_BIN=$tmp/bin "$runner" --bashsharp checks/acceptance.bsh "$copy") || fail=1
+  (cd "$grader" && IMPL=$copy SHAPEWARE_BIN=$tmp/bin "$runner" --bashsharp checks/acceptance.bsh "$copy") || fail=1
+  # Surface addition (checkin): the repository's own regression suite, run
+  # on a scratch copy of the work copy, because the candidate files also hold handlers of other
+  # apps that this folder's acceptance lines do not judge. The command is
+  # metadata.regression, split on spaces and never evaluated; Go runs outside
+  # any workspace, with no module download, on the scratch build cache.
+  read -ra regression <<<"$(meta regression)"
+  if (( ${#regression[@]} )); then
+    # In a scratch copy of the work tree (no .git, no .shapeware), so the
+    # tests never write into the work copy itself.
+    mkdir -p "$tmp/regress"
+    (cd "$copy" && find . \( -name .git -o -name .shapeware \) -prune -o -print | cpio -pdm --quiet "$tmp/regress") 2>/dev/null
+    if (cd "$tmp/regress" && GOWORK=off GOFLAGS=-mod=readonly GOPROXY=off GOCACHE="$tmp/bin/gocache" "${regression[@]}") >"$tmp/regression.log" 2>&1; then
+      ok "regression passes (${regression[*]})"
+    else
+      tail -n 30 "$tmp/regression.log" >&2
+      bad "regression passes (${regression[*]})" "(the copy fails its own tests)"
+    fi
+  fi
 else
   tail -n 20 "$tmp/build.log" >&2
   bad "copy builds (dag.md build)" "(acceptance not run)"
 fi
 
-# 4. The variant id, over the changed implementation files only.
-ver=$(meta version)
-sha=none
-if (( ${#changed[@]} )); then
-  sha=$(for f in "${changed[@]}"; do
-    if [[ -f $copy/$f ]]; then h=$(sum256 <"$copy/$f"); h=${h%% *}; else h=deleted; fi
-    printf '%s  %s\n' "$h" "$f"
-  done | sum256 | cut -c1-7)
-fi
-echo "VARIANT ${ver:-0.0.0}+shaped.$sha"
+print_variant
 exit $fail

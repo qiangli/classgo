@@ -29,7 +29,7 @@ here=$(cd "$script_dir/.." && pwd -P)
 bin=${SHAPEWARE_BIN:-$here/.shapeware/bin}
 launcher="$bin/checkin"
 [[ -x "$launcher" ]] || { echo "FAIL - - no launcher at $launcher: run the build step"; exit 1; }
-for tool in curl jq go; do
+for tool in curl jq go sqlite3; do
   command -v "$tool" >/dev/null 2>&1 || { echo "FAIL - - $tool is not on PATH"; exit 1; }
 done
 

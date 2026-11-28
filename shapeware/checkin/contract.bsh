@@ -3,11 +3,13 @@
 #   read   the resolved ClassGo checkout (its source, to build it and to run
 #          its pinned go tests; its synthetic sample data/csv.example, to
 #          seed the state folder), the host's Go module cache, and this folder
-#   exec   Go (build and the pinned go tests), the built ClassGo binary,
-#          curl and jq, through the `checkin` launcher
+#   exec   Go (build, the pinned go tests, and the candidate grader's
+#          regression suite in a work copy), the built ClassGo binary, curl,
+#          jq and sqlite3 (one synthetic seed row into the temp database),
+#          through the `checkin` launcher
 #   write  only scratch: the bin folder the build step writes (binary,
-#          launcher, Go build cache), and the launcher's state folder under
-#          the HOME it is given (config, data folder copy, SQLite file,
+#          launcher, Go build cache), and the launcher's state folder (CHECKIN_STATE,
+#          else a folder under ${TMPDIR:-/tmp}, never the user's HOME) (config, data folder copy, SQLite file,
 #          backup, export and report folders, log). Never the ClassGo
 #          checkout, ~/.classgo, a repository config.json or a real data folder
 #   net    loopback only: every request goes to 127.0.0.1; the pinned go
@@ -17,8 +19,9 @@
 #   - ClassGo has no bind-address option, so the app the launcher starts
 #     listens on every interface of the machine on its random port. The
 #     launcher and the checks only talk to 127.0.0.1, and the app serves
-#     synthetic data only; run the checks on a host whose firewall does not
-#     expose random ports, or on a test host.
+#     synthetic data only. Known issue KI-4 in SKILL.md: never serve real
+#     data through the launcher; run it on a test host or behind a firewall
+#     that does not expose random ports.
 #   - When this folder stands alone, the lifecycle's `source` step (and so
 #     `alone`) clones the public ClassGo repository over the network.
 #

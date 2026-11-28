@@ -16,15 +16,18 @@
 #   gotest PKG NAME                 run one pinned go test; "PASS NAME" or "FAIL NAME"
 #
 # Everything the app reads or writes lives in one state folder,
-# ${CHECKIN_STATE:-$HOME/.checkin-shapeware}: a HOME of its own, a working
-# directory holding the only config.json the app sees, the data folder
-# seeded with a copy of the implementation's synthetic sample
-# (data/csv.example), the SQLite file, and the backup, export and report
-# folders. The launcher never reads ~/.classgo, a repository config.json, a
+# $CHECKIN_STATE, by default checkin-shapeware-UID under ${TMPDIR:-/tmp} (a
+# temp folder, never the user's HOME): a HOME of its own, a working directory
+# holding the only config.json the app sees, the data folder seeded with a
+# copy of the implementation's synthetic sample (data/csv.example) plus this
+# folder's synthetic additions (scripts/seed/), the SQLite file, and the
+# backup, export and report folders. The launcher never reads ~/.classgo, a repository config.json, a
 # real data folder or a credential, and it never logs in.
 set -u
 impl=${LAUNCHER_IMPL:?LAUNCHER_IMPL is not set (run the build step)}
-state=${CHECKIN_STATE:-$HOME/.checkin-shapeware}
+tmpdir=${TMPDIR:-/tmp}
+state=${CHECKIN_STATE:-${tmpdir%/}/checkin-shapeware-$(id -u)}
+seed=$(cd "$(dirname "$0")/seed" && pwd -P) || { echo "error: no seed folder beside the launcher" >&2; exit 1; }
 
 running() {
   [ -f "$state/pid" ] && kill -0 "$(cat "$state/pid")" 2>/dev/null
@@ -57,6 +60,7 @@ serve)
   # Seed once: a stop keeps the data folder and the database.
   if [ ! -f "$state/seeded" ]; then
     cp "$impl"/data/csv.example/*.csv "$state/data/csv/" || exit 1
+    cat "$seed/students.csv" >>"$state/data/csv/students.csv" || exit 1
     : >"$state/seeded"
   fi
   # The only config the app sees: in its working directory, PIN mode explicit,
@@ -95,6 +99,15 @@ serve)
         echo "$pid" >"$state/pid"
         echo "$port" >"$state/port"
         echo "$mode" >"$state/mode"
+        # The synthetic task items of scripts/seed/, once, into the database
+        # the app has just created and seeded with its own sample items.
+        if [ ! -f "$state/seeded-db" ]; then
+          sqlite3 -cmd ".timeout 5000" "$state/classgo.db" <"$seed/task_items.sql" || {
+            echo "error: seeding the task items failed" >&2
+            exit 1
+          }
+          : >"$state/seeded-db"
+        fi
         # Watchdog: stop the app when its state folder goes away, or after
         # 30 minutes, so a run that never calls stop leaves nothing behind.
         (
