@@ -1,0 +1,76 @@
+{
+  "date_range": {
+    "From": "2026-02-09",
+    "To": "2026-02-15"
+  },
+  "parent_id": "P001",
+  "parent_name": "Parent Alpha",
+  "children": [
+    {
+      "student_id": "S001",
+      "student_name": "Student One",
+      "days_attended": 4,
+      "total_hours": 7.5,
+      "completion_pct": 100,
+      "engagement_level": "Excellent",
+      "daily_detail": [
+        {
+          "date": "2026-02-15",
+          "check_in": "10:00 AM",
+          "check_out": "11:30 AM",
+          "duration": "1h 30m"
+        },
+        {
+          "date": "2026-02-14",
+          "check_in": "10:00 AM",
+          "check_out": "12:00 PM",
+          "duration": "2h 0m"
+        },
+        {
+          "date": "2026-02-11",
+          "check_in": "2:00 PM",
+          "check_out": "4:00 PM",
+          "duration": "2h 0m"
+        },
+        {
+          "date": "2026-02-09",
+          "check_in": "9:00 AM",
+          "check_out": "11:00 AM",
+          "duration": "2h 0m"
+        }
+      ],
+      "incomplete_items": null,
+      "upcoming_tasks": [
+        {
+          "name": "Essay Outline",
+          "due_date": "2026-02-18",
+          "priority": "high"
+        }
+      ]
+    },
+    {
+      "student_id": "S002",
+      "student_name": "Student Two",
+      "days_attended": 1,
+      "total_hours": 0,
+      "completion_pct": 0,
+      "engagement_level": "Needs Attention",
+      "daily_detail": [
+        {
+          "date": "2026-02-11",
+          "check_in": "2:05 PM",
+          "check_out": "",
+          "duration": ""
+        }
+      ],
+      "incomplete_items": [
+        {
+          "name": "Science Lab Prep",
+          "status": "not_done",
+          "is_late": true
+        }
+      ],
+      "upcoming_tasks": null
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "date_range": {
+    "From": "2026-02-01",
+    "To": "2026-02-28"
+  },
+  "total_checkins": 10,
+  "unique_students": 3,
+  "avg_daily_attendance": 1.25,
+  "weekly_breakdown": [
+    {
+      "week_label": "Week 1",
+      "from": "2026-02-01",
+      "to": "2026-02-07",
+      "checkins": 3,
+      "unique_students": 1
+    },
+    {
+      "week_label": "Week 2",
+      "from": "2026-02-08",
+      "to": "2026-02-14",
+      "checkins": 6,
+      "unique_students": 3
+    },
+    {
+      "week_label": "Week 3",
+      "from": "2026-02-15",
+      "to": "2026-02-21",
+      "checkins": 1,
+      "unique_students": 1
+    },
+    {
+      "week_label": "Week 4",
+      "from": "2026-02-22",
+      "to": "2026-02-28",
+      "checkins": 0,
+      "unique_students": 0
+    }
+  ],
+  "new_students": 3,
+  "inactive_students": 1,
+  "completion_rate": 14.814814814814813,
+  "profile_gaps": {
+    "missing_grade": 1,
+    "missing_parent": 1,
+    "missing_dob": 1,
+    "parents_no_email": 1,
+    "total_students": 4
+  },
+  "fraud_flag_count": 3
+}

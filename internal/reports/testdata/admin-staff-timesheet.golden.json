@@ -1,0 +1,196 @@
+{
+  "period": "2026-02-09 to 2026-02-15",
+  "staff": [
+    {
+      "teacher_id": "T01",
+      "teacher_name": "Teacher Alpha",
+      "period": "2026-02-09 to 2026-02-15",
+      "days": [
+        {
+          "date": "2026-02-09",
+          "day_of_week": "Monday",
+          "hours_by_type": [
+            {
+              "type": "class",
+              "hours": 2
+            }
+          ],
+          "scheduled_hours": 2,
+          "net_hours": 2
+        },
+        {
+          "date": "2026-02-10",
+          "day_of_week": "Tuesday",
+          "hours_by_type": null,
+          "scheduled_hours": 0,
+          "net_hours": 0
+        },
+        {
+          "date": "2026-02-11",
+          "day_of_week": "Wednesday",
+          "hours_by_type": [
+            {
+              "type": "class",
+              "hours": 1
+            }
+          ],
+          "scheduled_hours": 2,
+          "time_off": [
+            {
+              "id": 1,
+              "user_id": "T01",
+              "user_type": "teacher",
+              "date": "2026-02-11",
+              "type": "sick",
+              "schedule_type": "class",
+              "hours": 1,
+              "notes": "Synthetic appointment",
+              "created_by": "admin",
+              "created_at": "2026-02-01 08:00:00"
+            }
+          ],
+          "net_hours": 1
+        },
+        {
+          "date": "2026-02-12",
+          "day_of_week": "Thursday",
+          "hours_by_type": null,
+          "scheduled_hours": 0,
+          "net_hours": 0
+        },
+        {
+          "date": "2026-02-13",
+          "day_of_week": "Friday",
+          "hours_by_type": null,
+          "scheduled_hours": 0,
+          "net_hours": 0
+        },
+        {
+          "date": "2026-02-14",
+          "day_of_week": "Saturday",
+          "hours_by_type": null,
+          "scheduled_hours": 0,
+          "net_hours": 0
+        },
+        {
+          "date": "2026-02-15",
+          "day_of_week": "Sunday",
+          "hours_by_type": null,
+          "scheduled_hours": 0,
+          "net_hours": 0
+        }
+      ],
+      "total_by_type": [
+        {
+          "type": "class",
+          "hours": 3
+        }
+      ],
+      "total_scheduled": 4,
+      "total_time_off": 1,
+      "net_hours": 3,
+      "weekly_summary": [
+        {
+          "week_number": 7,
+          "start_date": "2026-02-09",
+          "end_date": "2026-02-15",
+          "hours_by_type": [
+            {
+              "type": "class",
+              "hours": 3
+            }
+          ],
+          "scheduled_hours": 4,
+          "time_off_hours": 1,
+          "net_hours": 3
+        }
+      ]
+    },
+    {
+      "teacher_id": "T02",
+      "teacher_name": "Teacher Beta",
+      "period": "2026-02-09 to 2026-02-15",
+      "days": [
+        {
+          "date": "2026-02-09",
+          "day_of_week": "Monday",
+          "hours_by_type": null,
+          "scheduled_hours": 0,
+          "net_hours": 0
+        },
+        {
+          "date": "2026-02-10",
+          "day_of_week": "Tuesday",
+          "hours_by_type": [
+            {
+              "type": "tutoring",
+              "hours": 1.5
+            }
+          ],
+          "scheduled_hours": 1.5,
+          "net_hours": 1.5
+        },
+        {
+          "date": "2026-02-11",
+          "day_of_week": "Wednesday",
+          "hours_by_type": null,
+          "scheduled_hours": 0,
+          "net_hours": 0
+        },
+        {
+          "date": "2026-02-12",
+          "day_of_week": "Thursday",
+          "hours_by_type": null,
+          "scheduled_hours": 0,
+          "net_hours": 0
+        },
+        {
+          "date": "2026-02-13",
+          "day_of_week": "Friday",
+          "hours_by_type": null,
+          "scheduled_hours": 0,
+          "net_hours": 0
+        },
+        {
+          "date": "2026-02-14",
+          "day_of_week": "Saturday",
+          "hours_by_type": null,
+          "scheduled_hours": 0,
+          "net_hours": 0
+        },
+        {
+          "date": "2026-02-15",
+          "day_of_week": "Sunday",
+          "hours_by_type": null,
+          "scheduled_hours": 0,
+          "net_hours": 0
+        }
+      ],
+      "total_by_type": [
+        {
+          "type": "tutoring",
+          "hours": 1.5
+        }
+      ],
+      "total_scheduled": 1.5,
+      "total_time_off": 0,
+      "net_hours": 1.5,
+      "weekly_summary": [
+        {
+          "week_number": 7,
+          "start_date": "2026-02-09",
+          "end_date": "2026-02-15",
+          "hours_by_type": [
+            {
+              "type": "tutoring",
+              "hours": 1.5
+            }
+          ],
+          "scheduled_hours": 1.5,
+          "time_off_hours": 0,
+          "net_hours": 1.5
+        }
+      ]
+    }
+  ]
+}
