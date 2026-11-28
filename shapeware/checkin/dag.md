@@ -141,12 +141,12 @@ ${CONFORM:-"$BASHY" conform} cert --contract CONTRACT.md --reference-cmd "$ref" 
 ```
 
 ### mutate
-Mutation-test the contract against the built reference, a fresh HOME per run, loopback only. Size: about 200 mutants at one contract run each (each run starts the app twice and runs the pinned go tests), so well over an hour; `SHARDS=N SHARD=K` runs one shard.
+Mutation-test the contract against the built reference, a fresh HOME per run, loopback only. Size: 212 mutants at one contract run each (102 assertions; each run starts the app twice and runs 14 pinned go tests), about an hour in one process; `SHARDS=N SHARD=K` runs one shard, and four shards run side by side in about 16 minutes.
 Effects: read, write, exec, net
 Band: none
 
 ```bash
-set -eu
+set -euo pipefail
 mkdir -p evidence
 shard=""
 if [ -n "${SHARDS:-}" ]; then shard="--shards $SHARDS --shard ${SHARD:-0}"; fi

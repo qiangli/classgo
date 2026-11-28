@@ -65,7 +65,9 @@ serve)
   tries=0
   while [ $tries -lt 5 ]; do
     tries=$((tries + 1))
-    port=$(awk 'BEGIN { srand(); print 20000 + int(rand() * 40000) }')
+    # A random port from /dev/urandom: two launchers started in the same second
+    # must not pick the same one (awk's srand() seeds with the time in seconds).
+    port=$(( 20000 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 40000 ))
     curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$port/" && continue # taken
     : >"$state/log"
     rm -f "$state/pid.new"
@@ -75,7 +77,7 @@ serve)
       --backup-dir "$state/backups" --export-dir "$state/exports" --report-dir "$state/reports" \
       --port "$port" </dev/null >>"$state/log" 2>&1 &
     n=0
-    while [ ! -s "$state/pid.new" ] && [ $n -lt 50 ]; do
+    while [ ! -s "$state/pid.new" ] && [ $n -lt 300 ]; do
       sleep 0.1
       n=$((n + 1))
     done
@@ -83,7 +85,7 @@ serve)
     rm -f "$state/pid.new"
     [ -n "$pid" ] || break
     n=0
-    while [ $n -lt 150 ]; do
+    while [ $n -lt 600 ]; do  # up to about a minute on a loaded host
       kill -0 "$pid" 2>/dev/null || break
       code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 "http://127.0.0.1:$port/api/version")
       if [ "$code" = 200 ]; then
