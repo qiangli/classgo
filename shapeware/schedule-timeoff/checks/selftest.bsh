@@ -1,0 +1,104 @@
+# Self-test of this surface's own tooling: the harness's scenario reader and
+# the launcher's gotest verb refuse what they must refuse.
+# Usage: bashy --bashsharp checks/selftest.bsh
+# Runs the built `timeoff` launcher ($SHAPEWARE_BIN, or .shapeware/bin in
+# this folder). Prints PASS|FAIL selftest:<case> lines; exit 1 on any FAIL.
+# checks/acceptance.bsh runs it after the acceptance examples.
+#
+# The scenarios are written here, on the fly, into a scratch folder that is
+# removed on exit; none of them is an example.
+set -u
+export BASHY_HINTS=off
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+launcher=${SHAPEWARE_BIN:-$here/.shapeware/bin}/timeoff
+[[ -x $launcher ]] || { echo "FAIL selftest:launcher (no launcher at $launcher: run the build step)"; exit 1; }
+
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/.timeoff-selftest.XXXXXX")
+mkdir -p "$scratch/home" "$scratch/tmp"
+trap 'rm -rf "$scratch"' EXIT
+# tof runs the launcher. Lines a bashy shell may add on a non-zero exit (JSON
+# advice records starting {"schema_version":"bashy-) are not the launcher's
+# output and are dropped.
+tof() {
+  local out rc
+  out=$(env HOME="$scratch/home" TMPDIR="$scratch/tmp" "$launcher" "$@" 2>&1)
+  rc=$?
+  printf '%s\n' "$out" | grep -v '^{"schema_version":"bashy-'
+  return $rc
+}
+
+fail=0
+pass() { echo "PASS selftest:$1"; }
+bad() { echo "FAIL selftest:$1 ($2)"; fail=1; }
+
+# refused NAME WANT SCENARIO: the scenario is refused with exit 1 and exactly
+# the error line WANT, and nothing of it ran (no "> " request line).
+refused() {
+  local name=$1 want=$2 got rc
+  printf '%s\n' "$3" >"$scratch/$name.txt"
+  got=$(tof run "$scratch/$name.txt")
+  rc=$?
+  if [[ $rc -eq 1 && $got == "$want" ]]; then pass "$name"; else bad "$name" "exit $rc, got: ${got//$'\n'/ / }"; fi
+}
+
+ok='admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","date":"2026-06-10","type":"sick"}'
+# A bad line anywhere refuses the whole scenario before its first request.
+refused scenario-other-route "error: scenario line 2: /api/v1/schedule/week is not a time-off route" "$ok
+admin:T009 GET /api/v1/schedule/week"
+refused scenario-route-prefix "error: scenario line 1: /api/v1/timeoff/saveX is not a time-off route" \
+  'admin:T009 POST /api/v1/timeoff/saveX {}'
+refused scenario-route-dotdot "error: scenario line 1: /api/v1/timeoff/../restore is not a time-off route" \
+  'admin:T009 POST /api/v1/timeoff/../restore {}'
+refused scenario-superadmin "error: scenario line 1: unknown caller \"superadmin\"" \
+  'superadmin GET /api/v1/timeoff'
+refused scenario-caller-shape "error: scenario line 1: unknown caller \"admin:T#9\"" \
+  'admin:T#9 GET /api/v1/timeoff'
+refused scenario-method "error: scenario line 1: bad method \"get\"" \
+  'admin get /api/v1/timeoff'
+refused scenario-short "error: scenario line 1: want CALLER METHOD PATH [BODY] or rows" \
+  'admin GET'
+refused scenario-empty "error: scenario has no steps" '# only a comment'
+
+# The one-request form is held to the same rules.
+got=$(tof request admin GET /api/v1/rooms)
+rc=$?
+if [[ $rc -eq 1 && $got == "error: request: /api/v1/rooms is not a time-off route" ]]; then pass request-other-route; else bad request-other-route "exit $rc, got: ${got//$'\n'/ / }"; fi
+
+# The control: a scenario with comments, blank lines and a query string runs.
+printf '%s\n' "# a comment" "" "$ok" "  admin:T009 GET /api/v1/timeoff?user_id=T001" "rows" >"$scratch/allowed.txt"
+got=$(tof run "$scratch/allowed.txt")
+rc=$?
+if [[ $rc -eq 0 && $got == "> admin:T009 POST /api/v1/timeoff/save"*"rows: 1"* ]]; then pass scenario-allowed; else bad scenario-allowed "exit $rc, got: ${got%%$'\n'*}"; fi
+
+# Every run is a fresh database: a second run does not see the first's row.
+got=$(tof request admin:T009 GET /api/v1/timeoff)
+rc=$?
+if [[ $rc -eq 0 && $got == *$'\n[]' ]]; then pass fresh-database; else bad fresh-database "exit $rc, got: ${got//$'\n'/ / }"; fi
+
+# gotest NAME-OF-CASE WANT PKG NAME: exactly WANT ("PASS NAME" exit 0, or
+# "FAIL NAME" exit 1).
+gotest_case() {
+  local name=$1 want=$2 got rc want_rc=1
+  shift 2
+  [[ $want == PASS* ]] && want_rc=0
+  got=$(tof gotest "$@")
+  rc=$?
+  if [[ $rc -eq $want_rc && $got == "$want" ]]; then pass "$name"; else bad "$name" "exit $rc, got: ${got//$'\n'/ / }"; fi
+}
+t=TestS1C_MyTimeOff
+gotest_case gotest-pinned "PASS $t" . "$t"
+gotest_case gotest-pattern-package "FAIL Test.*" ./... 'Test.*'
+gotest_case gotest-pattern-name "FAIL TestS1C_.*" . 'TestS1C_.*'
+gotest_case gotest-name-alternation "FAIL $t|TestX" . "$t|TestX"
+gotest_case gotest-name-prefix-only "FAIL TestS1C_MyTime" . TestS1C_MyTime
+gotest_case gotest-dotdot "FAIL $t" ./internal/.. "$t"
+gotest_case gotest-absolute "FAIL $t" /internal/handlers "$t"
+gotest_case gotest-import-path "FAIL $t" classgo "$t"
+gotest_case gotest-empty-segment "FAIL $t" ./internal//handlers "$t"
+gotest_case gotest-bare-dot-slash "FAIL $t" ./ "$t"
+gotest_case gotest-missing-package "FAIL $t" ./no/such/package "$t"
+gotest_case gotest-wrong-package "FAIL $t" ./internal/handlers "$t"
+gotest_case gotest-not-a-test "FAIL BenchmarkX" . BenchmarkX
+
+exit $fail

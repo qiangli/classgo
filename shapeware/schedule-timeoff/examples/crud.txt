@@ -1,0 +1,11 @@
+# Staff time off, the happy path: create, update by id, list, filter, delete.
+# Synthetic ids only. Steps run in order on one fresh database.
+admin:T009 POST /api/v1/timeoff/save {"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"sick","schedule_type":"","hours":4,"notes":"flu"}
+admin POST /api/v1/timeoff/save {"user_id":"T002","user_type":"teacher","date":"2026-06-12","type":"personal","schedule_type":"office"}
+admin:T009 POST /api/v1/timeoff/save {"id":1,"user_id":"T001","user_type":"teacher","date":"2026-06-10","type":"personal","schedule_type":"","hours":2,"notes":"changed"}
+rows
+admin:T009 GET /api/v1/timeoff
+admin:T009 GET /api/v1/timeoff?user_id=T001&user_type=teacher&from=2026-06-01&to=2026-06-10
+admin:T009 GET /api/v1/timeoff?from=2027-01-01&to=2027-12-31
+admin:T009 POST /api/v1/timeoff/delete {"id":1}
+rows

@@ -1,0 +1,28 @@
+# Shaping contract: the base effect cap the checks and the launcher run under.
+#
+#   read   the resolved ClassGo checkout (its source, to compile this folder's
+#          harness against it and to run its pinned go tests), the host's Go
+#          module cache, and this folder (the harness source and the
+#          synthetic scenarios of examples/)
+#   exec   Go (the build and the pinned go tests) and the built harness,
+#          through the `timeoff` launcher
+#   write  only scratch: the bin folder the build step writes (harness binary,
+#          launcher, Go overlay file, Go build cache, the snapshot of the
+#          implementation the pinned go tests run in) and one new temporary
+#          directory per harness run, under TMPDIR, holding its SQLite file and
+#          removed when the run ends. Never the ClassGo checkout (the harness
+#          is placed in its module by a Go overlay, not by a file), ~/.classgo,
+#          a repository config.json or a real data folder
+#
+# No net: the harness opens no socket and listens on no port (every request
+# is sent in-process), and the pinned go tests run with GOPROXY=off, so
+# nothing is downloaded. The one network step of the lifecycle, `source` when
+# this folder stands alone (and `alone`, which runs it), clones the public
+# ClassGo repository; it is outside this cap.
+#
+# Not in the cap, and never needed: net, priv, destroy, a listening port,
+# production data, credentials, a login. The sessions the harness uses are
+# minted in the in-memory session store of the app it builds, for one run;
+# none is ever written to disk or sent over a socket, and none is a
+# superadmin.
+@effects("read,write,exec")
