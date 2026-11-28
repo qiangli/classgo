@@ -700,6 +700,7 @@ func ssoAdminReq(email string) *http.Request {
 	req := httptest.NewRequest("GET", "/admin", nil)
 	req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
 	req.Header.Set("Remote-User", email)
+	req.Header.Set("X-Periscope-User", email)
 	signOutpostHeaders(req, testSSOSecret)
 	return req
 }
@@ -829,6 +830,7 @@ func TestOutpostSSO_MultipleSecrets(t *testing.T) {
 		req := httptest.NewRequest("GET", "/dashboard", nil)
 		req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
 		req.Header.Set("Remote-User", "carol@example.com")
+		req.Header.Set("X-Periscope-User", "carol@example.com")
 		signOutpostHeaders(req, signWith)
 		return req
 	}
@@ -846,5 +848,122 @@ func TestOutpostSSO_MultipleSecrets(t *testing.T) {
 	}
 	if sess := run(mk("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")); sess != nil {
 		t.Errorf("request signed with an unlisted secret must be rejected; got %+v", sess)
+	}
+}
+
+// TestOutpostSSO_AdminMatchesConfiguredEmailOnly: over the cloud tunnel an
+// administrator is recognised only by the email configured for it. A signed
+// email whose local part equals an administrator's username is not that
+// administrator: with no roster entity it is refused with 403.
+func TestOutpostSSO_AdminMatchesConfiguredEmailOnly(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	app.Administrators = []models.Administrator{
+		{Username: "alice", Email: "alice@example.org", Role: "admin"},
+		{Username: "bob", Role: "admin"},
+	}
+	for _, email := range []string{"alice@other.example", "bob@example.org"} {
+		downstreamRan := false
+		next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			downstreamRan = true
+			w.WriteHeader(http.StatusOK)
+		})
+		w := httptest.NewRecorder()
+		withSSO(app, next).ServeHTTP(w, ssoAdminReq(email))
+		if downstreamRan || w.Code != http.StatusForbidden {
+			t.Errorf("%s: status=%d downstream=%v, want 403 and no session", email, w.Code, downstreamRan)
+		}
+	}
+	// The configured email, in any letter case, still gets the admin session.
+	var sess *auth.Session
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess = app.GetSession(r)
+		w.WriteHeader(http.StatusOK)
+	})
+	withSSO(app, next).ServeHTTP(httptest.NewRecorder(), ssoAdminReq("Alice@Example.org"))
+	if sess == nil || sess.Role != "admin" || sess.Active().Username != "alice" {
+		t.Fatalf("configured email: session=%+v, want admin alice", sess)
+	}
+}
+
+// TestOutpostSSO_IdentityFromSignedHeaderOnly: the SSO identity is the signed
+// X-Periscope-User. A Remote-User that equals it (in any letter case) is
+// accepted; one that differs, or one sent without a signed X-Periscope-User,
+// is refused with 403 and no session.
+func TestOutpostSSO_IdentityFromSignedHeaderOnly(t *testing.T) {
+	app, cleanup := setupOutpostTest(t)
+	defer cleanup()
+	mk := func(periscope, remote string) *http.Request {
+		req := httptest.NewRequest("GET", "/dashboard", nil)
+		req.Header.Set("X-Forwarded-Prefix", "/h/myhost/app/classgo")
+		if periscope != "" {
+			req.Header.Set("X-Periscope-User", periscope)
+		}
+		if remote != "" {
+			req.Header.Set("Remote-User", remote)
+		}
+		signOutpostHeaders(req, testSSOSecret)
+		return req
+	}
+	run := func(req *http.Request) (int, *auth.Session) {
+		var sess *auth.Session
+		w := httptest.NewRecorder()
+		withSSO(app, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sess = app.GetSession(r)
+			w.WriteHeader(http.StatusOK)
+		})).ServeHTTP(w, req)
+		return w.Code, sess
+	}
+
+	for _, tc := range []struct{ periscope, remote string }{
+		{"carol@example.com", ""},
+		{"carol@example.com", "carol@example.com"},
+		{"carol@example.com", "Carol@Example.com"},
+	} {
+		if code, sess := run(mk(tc.periscope, tc.remote)); code != http.StatusOK || sess == nil || sess.EntityID != "S100" {
+			t.Errorf("signed %q with Remote-User %q: status=%d session=%+v, want 200 S100", tc.periscope, tc.remote, code, sess)
+		}
+	}
+	for _, tc := range []struct{ periscope, remote string }{
+		{"carol@example.com", "tina@example.com"},
+		{"", "carol@example.com"},
+	} {
+		if code, sess := run(mk(tc.periscope, tc.remote)); code != http.StatusForbidden || sess != nil {
+			t.Errorf("signed %q with Remote-User %q: status=%d session=%+v, want 403 and no session", tc.periscope, tc.remote, code, sess)
+		}
+	}
+}
+
+// TestClientIP_TrustsForwardedOnlyFromLoopback: X-Forwarded-For and X-Real-IP
+// name the client only when the direct peer is loopback (Outpost on the same
+// host); from any other peer the peer's own address is the client address.
+func TestClientIP_TrustsForwardedOnlyFromLoopback(t *testing.T) {
+	tests := []struct {
+		name, remote, xff, xri, want string
+	}{
+		{"LAN peer, no headers", "192.0.2.7:5000", "", "", "192.0.2.7"},
+		{"LAN peer ignores X-Forwarded-For", "192.0.2.7:5000", "203.0.113.9", "", "192.0.2.7"},
+		{"LAN peer ignores X-Real-IP", "192.0.2.7:5000", "", "203.0.113.9", "192.0.2.7"},
+		{"IPv6 LAN peer ignores headers", "[2001:db8::7]:5000", "203.0.113.9", "", "2001:db8::7"},
+		{"loopback peer, X-Forwarded-For", "127.0.0.1:5000", "203.0.113.9", "", "203.0.113.9"},
+		{"loopback peer, first X-Forwarded-For entry", "127.0.0.1:5000", "203.0.113.9, 198.51.100.1", "", "203.0.113.9"},
+		{"loopback peer, X-Real-IP", "127.0.0.1:5000", "", "203.0.113.9", "203.0.113.9"},
+		{"IPv6 loopback peer, X-Forwarded-For", "[::1]:5000", "203.0.113.9", "", "203.0.113.9"},
+		{"loopback peer, no headers", "127.0.0.1:5000", "", "", "127.0.0.1"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.RemoteAddr = tc.remote
+			if tc.xff != "" {
+				req.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			if tc.xri != "" {
+				req.Header.Set("X-Real-IP", tc.xri)
+			}
+			if got := handlers.ClientIP(req); got != tc.want {
+				t.Errorf("ClientIP = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

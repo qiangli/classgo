@@ -38,7 +38,10 @@ process with a random sandbox password.
 - KI-2 [open] feature:data-import executing an entity CSV clears the four entity indexes absent from the upload, although the import UI describes replacement for the listed types. The contract records both the room replacement and the emptied indexes.
   retry: 1
   cause: proven by post-import SQLite queries. An absent entity slice is passed to an importer that interprets it as an empty replacement.
-- KI-3 [open] feature:destructive-gate security finding, see manager
+- KI-3 [fixed] feature:destructive-gate the destructive routes were not LAN-only -> fixed: restore, purge preview, purge and bulk purge answer 404 to every cloud-tunnel request, whatever the session (D-033, D-034); on the LAN the owner's superadmin session works as before
+  retry: 0
+  cause: proven (the superadmin API gate did not check the request origin; it now answers 404 when IsCloudRequest is true)
+  fixed-by: destructive-lan-only
 - KI-4 [open] feature:export-workbook the exported XLSX has an empty Sheet1 first and the upload checks that sheet for data, so uploading the exported file returns 400 File has no data rows.
   retry: 1
   cause: proven by downloading and uploading the workbook in the sandbox.

@@ -91,31 +91,36 @@ The launcher never reads a real ClassGo database, `~/.classgo`, a repository `co
   forbidden: serving real data through this launcher (a real data folder, database, roster or `config.json`); pointing `SESSION_STATE` at a real ClassGo home; copying the e2efake binary out of the bin folder
   expires: 2027-02-28
   todo: none
-- KI-5 [open] feature:admin-login security finding, see manager
+- KI-5 [fixed] feature:admin-login superadmin access was not LAN-only on every path -> fixed: the admin login page and API answer 404 over the cloud tunnel (C-142, C-143), the switcher refuses to add an admin identity over the tunnel (C-146), and the superadmin routes answer 404 to every cloud-tunnel request, whatever the session (C-115, C-118, C-144); on the LAN nothing changes (C-145)
   retry: 0
-  cause: proven (run 2026-11-28; the details are with the manager)
+  cause: proven (run 2026-11-28; the fix wraps the admin login routes in RequireLAN, refuses the switcher's admin branch over the tunnel, and makes RequireSuperAdminAPI answer 404 when IsCloudRequest is true)
   expires: 2027-02-28
   todo: none
-- KI-6 [open] feature:sso-admin security finding, see manager
+  fixed-by: admin-lan-only
+- KI-6 [fixed] feature:sso-admin SSO admin resolution did not match configured administrator emails only -> fixed: over the cloud tunnel an administrator is recognised only by its configured email, in any letter case (C-149); an email whose local part equals an administrator's username is not that administrator (C-150, C-151); the LAN admin login still takes a username or an email alias
   retry: 0
-  cause: proven (run 2026-11-28; the details are with the manager)
+  cause: proven (run 2026-11-28; the SSO path now uses resolveAdminByEmail, which compares configured emails only)
   expires: 2027-02-28
   todo: none
-- KI-7 [open] feature:account-switcher security finding, see manager
+  fixed-by: sso-admin-email-only
+- KI-7 [fixed] feature:account-switcher adding an identity did not apply the login lockout -> fixed: `/api/account/add` applies the lockout of the user and admin logins to its user and admin adds; after five failures for one account from one address the add answers 429 with `Retry-After` (C-161), and an admin add shares the admin login's budget (C-162)
   retry: 0
-  cause: proven (run 2026-11-28; the details are with the manager)
+  cause: proven (run 2026-11-28; the handler now calls the LoginLimiter's Check, RecordFailure and RecordSuccess like the logins)
   expires: 2027-02-28
   todo: none
-- KI-8 [open] feature:login-lockout security finding, see manager
+  fixed-by: switcher-lockout
+- KI-8 [fixed] feature:login-lockout the client address did not come from the direct peer only -> fixed: the client address is the direct peer's; `X-Forwarded-For` and `X-Real-IP` count only when the direct peer is loopback, where Outpost runs (C-165); requests from the local network are counted by their own address
   retry: 0
-  cause: suspected (code reading 2026-11-28; the details are with the manager)
+  cause: proven (code reading 2026-11-28 and TestClientIP_TrustsForwardedOnlyFromLoopback; ClientIP now trusts the forwarding headers from a loopback peer only)
   expires: 2027-02-28
   todo: none
-- KI-9 [open] feature:sso-refusals security finding, see manager
+  fixed-by: client-address
+- KI-9 [fixed] feature:sso-refusals the SSO identity did not come only from the signed header -> fixed: the identity is the signed `X-Periscope-User`; a `Remote-User` that is present and differs from it (in anything but letter case) is refused with 403 and no session (C-155); Outpost stamps both equal, so cloud logins are unchanged (C-154)
   retry: 0
-  cause: suspected (code reading 2026-11-28; the details are with the manager)
+  cause: proven (code reading 2026-11-28 and TestOutpostSSO_IdentityFromSignedHeaderOnly; OutpostSSO now reads the email from X-Periscope-User only)
   expires: 2027-02-28
   todo: none
+  fixed-by: sso-signed-identity
 
 ## Venue
 

@@ -46,8 +46,10 @@ teacher attendance row and the import-log marker come from
 
 - The admin export gate redirects unsigned and non-admin callers to
   /admin/login. API gates return 401 JSON for anonymous requests and
-  403 JSON for insufficient session roles. The signed superadmin alias with
-  no roster record is refused by Outpost SSO itself with 403 HTML.
+  403 JSON for insufficient session roles. The superadmin API gate is
+  LAN-only: every cloud-tunnel request gets 404 text, whatever its session.
+  The signed superadmin alias with no roster record is refused by Outpost
+  SSO itself with 403 HTML.
 - Exports read SQLite, omitting soft-deleted entities. Students and parents
   have additional columns in XLSX. The Attendance sheet uses student
   attendance, whereas the /admin/export CSV includes staff attendance.
@@ -434,21 +436,21 @@ exit: 0
 
 ### D-033
 
-Forwarded anonymous callers cannot restore, preview or purge.
+The destructive routes are LAN-only: a forwarded anonymous caller gets 404.
 
 ```console
 $ cg-data gates forwarded destructive --json
-{"/api/v1/purge":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/purge/bulk":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/purge/preview?type=students":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/restore":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+{"/api/v1/purge":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/purge/bulk":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/purge/preview?type=students":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/restore":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"}}
 ```
 exit: 0
 
 ### D-034
 
-A signed ordinary admin cannot restore, preview or purge.
+A signed ordinary admin over the cloud tunnel gets 404.
 
 ```console
 $ cg-data gates admin destructive --json
-{"/api/v1/purge":{"body":{"error":"Superadmin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"/api/v1/purge/bulk":{"body":{"error":"Superadmin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"/api/v1/purge/preview?type=students":{"body":{"error":"Superadmin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"/api/v1/restore":{"body":{"error":"Superadmin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}}
+{"/api/v1/purge":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/purge/bulk":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/purge/preview?type=students":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/restore":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"}}
 ```
 exit: 0
 

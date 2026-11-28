@@ -65,6 +65,14 @@
     - session request POST /api/login '{"email":"nora.quinn@example.test","password":"pw-nora-2","action":"setup"}' => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
     - session request POST /api/login '{"email":"smith@example.com","password":"wrong-1"}' => 401 application/json / {"error":"Invalid credentials","ok":false}
     - session gotest . TestLogin_RateLimitLocksOutAfterFailures => PASS TestLogin_RateLimitLocksOutAfterFailures
+- id: client-address
+  status: verified
+  critical: true
+  effort: 1
+  resolves: KI-8
+  intent: The client address the lockouts count by is the direct peer's address; X-Forwarded-For and X-Real-IP name the client only when the direct peer is loopback, where Outpost runs and overwrites X-Forwarded-For.
+  acceptance:
+    - session gotest . TestClientIP_TrustsForwardedOnlyFromLoopback => PASS TestClientIP_TrustsForwardedOnlyFromLoopback
 - id: require-auth
   status: verified
   critical: true
@@ -145,7 +153,7 @@
   status: verified
   critical: true
   effort: 1
-  intent: Superadmin APIs answer 401 without a session and 403 unless the active identity is a superadmin admin.
+  intent: Superadmin APIs answer 401 without a session and 403 unless the active identity is a superadmin admin; over the cloud tunnel they answer 404 whatever the session.
   acceptance:
     - session request GET /api/v1/scheduler/status => 401 application/json / {"error":"Authentication required"}
     - session request GET /api/v1/scheduler/status --cookie classgo_session=0123abcd => 401 application/json / {"error":"Session expired"}
@@ -197,6 +205,22 @@
     - session request POST /api/account/remove '{"index":0}' --jar n1 => 200 application/json / {"active_index":0,"identities":[{"display_name":"Guest (Kiosk)","entity_id":"","role":"guest","user_type":"","username":"guest"}],"ok":true}
     - session request POST /api/account/remove '{"index":0}' --jar n1 => 200 application/json / set-cookie classgo_session=; Path=/; Max-Age=0; HttpOnly / {"ok":true,"redirect":"/login"}
     - session request GET /api/account/list --jar n1 => 401 application/json / {"error":"Not authenticated","ok":false}
+- id: switcher-lockout
+  status: verified
+  critical: true
+  effort: 1
+  resolves: KI-7
+  intent: Adding a user or admin identity applies the same login lockout as the user and admin logins; five failures for one account from one address lock it for 15 minutes, and an admin add shares the admin login's budget.
+  acceptance:
+    - session request POST /api/login '{"email":"smith@example.com","password":"pw-smith-1","action":"setup"}' --jar m1 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"ok":true,"redirect":"/profile","role":"user"}
+    - session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-1"}' --jar m1 => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-2"}' --jar m1 => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-3"}' --jar m1 => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-4"}' --jar m1 => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-5"}' --jar m1 => 401 application/json / {"error":"Invalid credentials","ok":false}
+    - session request POST /api/account/add '{"type":"user","entity_id":"S014","password":"wrong-6"}' --jar m1 => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
+    - session request POST /api/account/add '{"type":"admin","username":"pat","password":"{PASS}"}' --jar m1 => 429 application/json / retry-after 15m / {"error":"Too many failed attempts. Please try again later.","ok":false}
+    - session gotest . TestAccountAdd_RateLimitLocksOutAfterFailures => PASS TestAccountAdd_RateLimitLocksOutAfterFailures
 - id: sso-user
   status: verified
   critical: true
@@ -213,11 +237,23 @@
   status: verified
   critical: true
   effort: 1
-  intent: A cloud caller whose Outpost-signed email is an administrators alias with role admin gets an admin session, never a superadmin one.
+  intent: A cloud caller whose Outpost-signed email is an administrators alias with role admin gets an admin session, never a superadmin one; the superadmin routes stay closed to it over the tunnel.
   acceptance:
     - session request GET /api/account/list --sso pat.admin@example.test --jar s2 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"active_index":0,"identities":[{"display_name":"pat.admin","entity_id":"","role":"admin","user_type":"","username":"pat"}],"ok":true}
     - session request GET /api/attendees --jar s2 --cloud => 200 application/json / []
-    - session request GET /api/v1/scheduler/status --jar s2 --cloud => 403 application/json / {"error":"Superadmin access required"}
+    - session request GET /api/v1/scheduler/status --jar s2 --cloud => 404 text/plain
+- id: sso-admin-email-only
+  status: verified
+  critical: true
+  effort: 1
+  resolves: KI-6
+  intent: Over the cloud tunnel an administrator is recognised only by the email configured for it, in any letter case; a signed email whose local part equals an administrator's username is not that administrator.
+  acceptance:
+    - session request GET /api/account/list --sso PAT.Admin@Example.test --jar s10 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"active_index":0,"identities":[{"display_name":"pat.admin","entity_id":"","role":"admin","user_type":"","username":"pat"}],"ok":true}
+    - session request GET /api/account/list --sso pat@example.test --jar s11 --has 'pat@example.test' --has 'not on the roster' => 403 text/html / has pat@example.test / has not on the roster
+    - session request GET /api/attendees --jar s11 --cloud => 401 application/json / {"error":"Authentication required"}
+    - session gotest ./internal/handlers TestResolveAdminByEmail => PASS TestResolveAdminByEmail
+    - session gotest . TestOutpostSSO_AdminMatchesConfiguredEmailOnly => PASS TestOutpostSSO_AdminMatchesConfiguredEmailOnly
 - id: sso-superadmin-bar
   status: verified
   critical: true
@@ -226,8 +262,22 @@
   acceptance:
     - session request GET /api/account/list --sso owner.admin@example.test --jar s3 --has 'Access denied' => 403 text/html / has Access denied
     - session request GET /api/account/list --sso smith@example.com --jar s4 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"active_index":0,"identities":[{"display_name":"Sarah Smith","entity_id":"T01","role":"user","user_type":"teacher","username":"t01"}],"ok":true}
-    - session request GET /api/v1/scheduler/status --jar s4 --cloud => 403 application/json / {"error":"Superadmin access required"}
+    - session request GET /api/v1/scheduler/status --jar s4 --cloud => 404 text/plain
     - session request GET /api/attendees --jar s4 --cloud => 403 application/json / {"error":"Admin access required"}
+- id: admin-lan-only
+  status: verified
+  critical: true
+  effort: 2
+  resolves: KI-5
+  intent: Superadmin access is LAN-only on every path. The admin login page and its API answer 404 over the cloud tunnel; the switcher refuses to add an admin identity over the tunnel; a superadmin session made on the LAN gets 404 from the superadmin routes when it comes through the tunnel.
+  acceptance:
+    - session request GET /admin/login --cloud => 404 text/plain
+    - session request POST /admin/api/login '{"username":"{OWNER}","password":"{PASS}"}' --cloud => 404 text/plain
+    - session request GET /api/v1/scheduler/status --jar a --cloud => 404 text/plain
+    - session request GET /api/v1/scheduler/status --jar a => 200 application/json / {"schedulers":1,"totalJobs":6}
+    - session request POST /api/account/add '{"type":"admin","username":"{OWNER}","password":"{PASS}"}' --jar s1 --cloud => 403 application/json / {"error":"Admin sign-in is available on the local network only","ok":false}
+    - session request GET /api/account/list --jar s1 --cloud => 200 application/json / {"active_index":0,"identities":[{"display_name":"Nora Quinn","entity_id":"S013","role":"user","user_type":"student","username":"s013"}],"ok":true}
+    - session gotest . TestSuperadminIsLANOnly => PASS TestSuperadminIsLANOnly
 - id: sso-refusals
   status: verified
   critical: true
@@ -241,6 +291,15 @@
     - session request GET /dashboard --sso-bad ghost@example.test => 302 text/html / -> /login
     - session request GET /kiosk --sso nora.quinn@example.test --jar s1 => 404 text/plain
     - session gotest . TestOutpostSSO_SecretEmptyNoOps => PASS TestOutpostSSO_SecretEmptyNoOps
+- id: sso-signed-identity
+  status: verified
+  critical: true
+  effort: 1
+  resolves: KI-9
+  intent: The SSO identity is the signed X-Periscope-User only; a Remote-User that is present and differs from it (in anything but letter case) is refused with 403 and no session.
+  acceptance:
+    - session request GET /api/account/list --sso wei@example.com --jar s12 => 200 application/json / set-cookie classgo_session={TOKEN}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax / {"active_index":0,"identities":[{"display_name":"Wei Wang","entity_id":"P001","role":"user","user_type":"parent","username":"p001"}],"ok":true}
+    - session gotest . TestOutpostSSO_IdentityFromSignedHeaderOnly => PASS TestOutpostSSO_IdentityFromSignedHeaderOnly
 - id: cloud-logout
   status: verified
   critical: true

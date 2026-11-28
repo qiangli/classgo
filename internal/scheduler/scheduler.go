@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -49,12 +50,28 @@ func NewHandler(s gocron.Scheduler) *Handler {
 		schedulerNames: []string{"Default"},
 		wsClients:      make(map[*websocket.Conn]bool),
 		upgrader: websocket.Upgrader{
-			CheckOrigin: func(_ *http.Request) bool { return true },
+			CheckOrigin: sameOrigin,
 		},
 		done: make(chan struct{}),
 	}
 	go h.broadcastJobUpdates()
 	return h
+}
+
+// sameOrigin accepts a WebSocket handshake only from a page of this server:
+// the Origin's host must equal the request's Host (case-insensitive). A
+// handshake without an Origin header comes from a non-browser client and is
+// accepted; the route's own gate still decides who may connect.
+func sameOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host)
 }
 
 // RegisterRoutes registers all scheduler UI routes on the given mux with auth middleware.

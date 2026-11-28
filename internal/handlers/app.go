@@ -171,8 +171,15 @@ func (a *App) RequireAdminAPI(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // RequireSuperAdminAPI wraps an API handler to require superadmin role.
+// Superadmin routes are LAN-only: a cloud-tunnel request gets the same 404
+// RequireLAN gives, whatever its session, so a superadmin session made on the
+// local network cannot be used through the tunnel either.
 func (a *App) RequireSuperAdminAPI(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if IsCloudRequest(r) {
+			http.NotFound(w, r)
+			return
+		}
 		token := auth.GetSessionToken(r)
 		if token == "" {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Authentication required"})
@@ -251,6 +258,25 @@ func (a *App) resolveAdmin(idOrEmail string) (username, role string) {
 	}
 	if r := a.getAdminRole(id); r != "" {
 		return id, r
+	}
+	return "", ""
+}
+
+// resolveAdminByEmail maps a verified SSO email to the administrators entry
+// whose configured email alias equals it (case-insensitive), returning that
+// entry's OS username and role, or ("", "") when no entry has that email.
+// It never matches by username: an SSO identity is an email, and an email
+// whose local part happens to equal an administrator's username is not that
+// administrator.
+func (a *App) resolveAdminByEmail(email string) (username, role string) {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return "", ""
+	}
+	for _, admin := range a.Administrators {
+		if admin.Email != "" && strings.EqualFold(strings.TrimSpace(admin.Email), email) {
+			return admin.Username, normalizeAdminRole(admin.Role)
+		}
 	}
 	return "", ""
 }
@@ -967,22 +993,30 @@ func (a *App) HandleSettings(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ClientIP extracts the real client IP from the request.
+// ClientIP returns the client address the request came from. The
+// X-Forwarded-For and X-Real-IP headers are trusted only when the direct peer
+// (RemoteAddr) is a loopback address: Outpost, the only proxy in front of
+// ClassGo, runs on the same host and overwrites X-Forwarded-For. From any
+// other peer the headers are ignored and the peer's own address is used, so a
+// caller cannot choose the address the lockouts and the audit see.
 func ClientIP(r *http.Request) string {
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		if idx := strings.Index(fwd, ","); idx != -1 {
-			return strings.TrimSpace(fwd[:idx])
-		}
-		return strings.TrimSpace(fwd)
+	peer := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(peer); err == nil {
+		peer = host
 	}
-	if ip := r.Header.Get("X-Real-IP"); ip != "" {
+	if ip := net.ParseIP(peer); ip == nil || !ip.IsLoopback() {
+		return peer
+	}
+	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+		first, _, _ := strings.Cut(fwd, ",")
+		if first = strings.TrimSpace(first); first != "" {
+			return first
+		}
+	}
+	if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); ip != "" {
 		return ip
 	}
-	host := r.RemoteAddr
-	if idx := strings.LastIndex(host, ":"); idx != -1 {
-		return host[:idx]
-	}
-	return host
+	return peer
 }
 
 // ValidatePIN checks the PIN based on the current mode.

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"classgo/internal/auth"
@@ -131,6 +132,8 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	clientIP := ClientIP(r)
+
 	switch req.Type {
 	case "guest":
 		id := auth.GuestIdentity()
@@ -143,6 +146,12 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "index": idx, "redirect": PrefixPath(r, "/kiosk")})
 
 	case "admin":
+		// Admin sign-in is LAN-only, like /admin/api/login: over the cloud
+		// tunnel an admin identity comes only from Outpost SSO.
+		if IsCloudRequest(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Admin sign-in is available on the local network only"})
+			return
+		}
 		if req.Username == "" || req.Password == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Username and password required"})
 			return
@@ -152,10 +161,18 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Not authorized as administrator"})
 			return
 		}
+		// The same lockout as /admin/api/login, keyed on the resolved OS
+		// user, so the two share one budget per account and address.
+		limiterKey := strings.ToLower(osUser)
+		if a.limitLogin(w, limiterKey, clientIP) {
+			return
+		}
 		if err := auth.Authenticate(osUser, req.Password); err != nil {
+			a.recordLoginFailure(limiterKey, clientIP)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
+		a.recordLoginSuccess(limiterKey, clientIP)
 		id := auth.Identity{
 			Username:     osUser,
 			Role:         "admin",
@@ -177,15 +194,23 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		username := strings.ToLower(req.EntityID)
+		// The same lockout as /api/login, keyed on the account (the
+		// lower-cased entity id); unknown ids count as failures too.
+		if a.limitLogin(w, username, clientIP) {
+			return
+		}
 		user, err := users.Get(a.DB, username)
 		if err != nil || user == nil {
+			a.recordLoginFailure(username, clientIP)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		if err := users.VerifyPassword(user, req.Password); err != nil {
+			a.recordLoginFailure(username, clientIP)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
+		a.recordLoginSuccess(username, clientIP)
 		userType := a.detectUserType(req.EntityID)
 		displayName := user.Nickname
 		if displayName == "" {
@@ -209,5 +234,35 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid type, must be 'admin', 'user', or 'guest'"})
+	}
+}
+
+// limitLogin applies the LoginLimiter lockout to a credential check keyed on
+// key and clientIP. When the pair is locked it writes 429 with Retry-After and
+// returns true; the caller must then stop.
+func (a *App) limitLogin(w http.ResponseWriter, key, clientIP string) bool {
+	if a.LoginLimiter == nil {
+		return false
+	}
+	retryAfter := a.LoginLimiter.Check(key, clientIP)
+	if retryAfter <= 0 {
+		return false
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
+	writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
+	return true
+}
+
+// recordLoginFailure counts a failed credential check against the lockout.
+func (a *App) recordLoginFailure(key, clientIP string) {
+	if a.LoginLimiter != nil {
+		a.LoginLimiter.RecordFailure(key, clientIP)
+	}
+}
+
+// recordLoginSuccess clears the key's failure count after a good credential.
+func (a *App) recordLoginSuccess(key, clientIP string) {
+	if a.LoginLimiter != nil {
+		a.LoginLimiter.RecordSuccess(key, clientIP)
 	}
 }

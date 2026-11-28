@@ -3,10 +3,15 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"classgo/internal/auth"
 	"classgo/internal/models"
+	"classgo/internal/scheduler"
+
+	"github.com/go-co-op/gocron/v2"
+	"github.com/gorilla/websocket"
 )
 
 // TestLANOnlyRoutesBlockedOverCloud proves that RequireLAN-wrapped routes are
@@ -83,5 +88,161 @@ func TestLANOnlyRoutesBlockedOverCloud(t *testing.T) {
 		if w.Code == http.StatusNotFound {
 			t.Errorf("cloud %s: got 404, want reachable (must not be treated as LAN-only)", path)
 		}
+	}
+}
+
+// TestSuperadminIsLANOnly proves superadmin access is LAN-only on every path:
+// the admin login page and API are LAN-only, the switcher refuses to add an
+// admin identity over the cloud tunnel, and RequireSuperAdminAPI answers 404
+// to a cloud-tunnel request even with a superadmin session made on the LAN.
+func TestSuperadminIsLANOnly(t *testing.T) {
+	const prefix = "/h/test/app/lern"
+
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+
+	mux := http.NewServeMux()
+	if err := app.RegisterRoutes(mux, staticFS); err != nil {
+		t.Fatal(err)
+	}
+	handler := app.OutpostSSO(mux)
+
+	token := app.Sessions.Create("owner", "admin", "", "")
+	app.Sessions.SetSuperAdmin(token)
+	cookie := &http.Cookie{Name: "classgo_session", Value: token}
+
+	do := func(method, path, body string, cloud bool) *httptest.ResponseRecorder {
+		var req *http.Request
+		if body != "" {
+			req = httptest.NewRequest(method, path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+		} else {
+			req = httptest.NewRequest(method, path, nil)
+		}
+		req.AddCookie(cookie)
+		if cloud {
+			req.Header.Set("X-Forwarded-Prefix", prefix)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+
+	// The admin login page and its API are LAN-only.
+	for _, path := range []string{"/admin/login", "/admin/api/login"} {
+		if w := do(http.MethodGet, path, "", true); w.Code != http.StatusNotFound {
+			t.Errorf("cloud %s: status %d, want 404", path, w.Code)
+		}
+		if w := do(http.MethodGet, path, "", false); w.Code == http.StatusNotFound {
+			t.Errorf("LAN %s: status 404, want the handler to run", path)
+		}
+	}
+	if w := do(http.MethodPost, "/admin/api/login", `{"username":"owner","password":"x"}`, true); w.Code != http.StatusNotFound {
+		t.Errorf("cloud POST /admin/api/login: status %d, want 404", w.Code)
+	}
+
+	// The switcher adds an admin identity on the LAN only.
+	w := do(http.MethodPost, "/api/account/add", `{"type":"admin","username":"owner","password":"x"}`, true)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "local network only") {
+		t.Errorf("cloud account add admin: status %d body %s, want 403 local network only", w.Code, w.Body.String())
+	}
+
+	// Superadmin routes answer the LAN superadmin session on the LAN only.
+	for _, path := range []string{"/api/v1/purge/preview?type=students", "/api/v1/restore"} {
+		if w := do(http.MethodGet, path, "", true); w.Code != http.StatusNotFound {
+			t.Errorf("cloud %s with a superadmin session: status %d, want 404", path, w.Code)
+		}
+		if w := do(http.MethodGet, path, "", false); w.Code == http.StatusNotFound || w.Code == http.StatusForbidden || w.Code == http.StatusUnauthorized {
+			t.Errorf("LAN %s with a superadmin session: status %d, want the handler to run", path, w.Code)
+		}
+	}
+}
+
+// TestUserSearchRequiresAdmin: the people search across students, parents and
+// teachers answers an admin session only: 401 without a session, 403 for a
+// user session, results for an admin.
+func TestUserSearchRequiresAdmin(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	mux := http.NewServeMux()
+	if err := app.RegisterRoutes(mux, staticFS); err != nil {
+		t.Fatal(err)
+	}
+	get := func(token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/users/search?q=alice", nil)
+		if token != "" {
+			req.AddCookie(&http.Cookie{Name: "classgo_session", Value: token})
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w
+	}
+	if w := get(""); w.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous: status %d, want 401", w.Code)
+	}
+	if w := get(app.Sessions.Create("s001", "user", "student", "S001")); w.Code != http.StatusForbidden {
+		t.Errorf("student: status %d, want 403", w.Code)
+	}
+	w := get(app.Sessions.Create("pat", "admin", "", ""))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"S001"`) {
+		t.Errorf("admin: status %d body %s, want 200 with S001", w.Code, w.Body.String())
+	}
+}
+
+// TestSchedulerWebSocketSameOrigin: the scheduler monitor's WebSocket
+// upgrades a superadmin's handshake only from a page of this server (Origin
+// host equal to the request Host) or from a client that sends no Origin; a
+// handshake from another origin is refused before the upgrade.
+func TestSchedulerWebSocketSameOrigin(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	sched, err := gocron.NewScheduler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sched.Shutdown() })
+	monitor := scheduler.NewHandler(sched)
+	t.Cleanup(monitor.Shutdown)
+	mux := http.NewServeMux()
+	app.RegisterSchedulerRoutes(mux, monitor)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	token := app.Sessions.Create("owner", "admin", "", "")
+	app.Sessions.SetSuperAdmin(token)
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/scheduler/ws"
+	host := strings.TrimPrefix(srv.URL, "http://")
+
+	for _, tc := range []struct {
+		name, origin string
+		want         int
+	}{
+		{"same origin", "http://" + host, http.StatusSwitchingProtocols},
+		{"same origin, other letter case", "HTTP://" + strings.ToUpper(host), http.StatusSwitchingProtocols},
+		{"no origin", "", http.StatusSwitchingProtocols},
+		{"other origin", "http://other.example", http.StatusForbidden},
+		{"same host name, other port", "http://127.0.0.1:1", http.StatusForbidden},
+		{"null origin", "null", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := http.Header{}
+			h.Set("Cookie", "classgo_session="+token)
+			if tc.origin != "" {
+				h.Set("Origin", tc.origin)
+			}
+			conn, resp, err := websocket.DefaultDialer.Dial(wsURL, h)
+			if conn != nil {
+				conn.Close()
+			}
+			if resp == nil {
+				t.Fatalf("no response: %v", err)
+			}
+			if resp.StatusCode != tc.want {
+				t.Errorf("status %d, want %d (err %v)", resp.StatusCode, tc.want, err)
+			}
+		})
 	}
 }
