@@ -154,3 +154,35 @@ func TestSuperadminIsLANOnly(t *testing.T) {
 		}
 	}
 }
+
+// TestUserSearchRequiresAdmin: the people search across students, parents and
+// teachers answers an admin session only: 401 without a session, 403 for a
+// user session, results for an admin.
+func TestUserSearchRequiresAdmin(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	app.Sessions = auth.NewSessionStore()
+	mux := http.NewServeMux()
+	if err := app.RegisterRoutes(mux, staticFS); err != nil {
+		t.Fatal(err)
+	}
+	get := func(token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/users/search?q=alice", nil)
+		if token != "" {
+			req.AddCookie(&http.Cookie{Name: "classgo_session", Value: token})
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w
+	}
+	if w := get(""); w.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous: status %d, want 401", w.Code)
+	}
+	if w := get(app.Sessions.Create("s001", "user", "student", "S001")); w.Code != http.StatusForbidden {
+		t.Errorf("student: status %d, want 403", w.Code)
+	}
+	w := get(app.Sessions.Create("pat", "admin", "", ""))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"S001"`) {
+		t.Errorf("admin: status %d body %s, want 200 with S001", w.Code, w.Body.String())
+	}
+}

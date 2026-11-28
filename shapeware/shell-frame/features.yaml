@@ -171,6 +171,8 @@
     - shellframe request GET '/api/students/search?q=zzz' => 200 application/json / []
     - shellframe request GET /api/students/search => 200 application/json / []
     - shellframe request GET '/api/students/search?q=' => 200 application/json / []
+    - shellframe request GET '/api/students/search?q=WANG' --cloud --jq 'map(.id)' => 200 application/json / ["S001","S002"]
+    - shellframe request GET '/api/students/search?q=S0' --jq 'length' => 200 application/json / 10
 - id: teacher-search
   status: verified
   critical: false
@@ -183,17 +185,29 @@
     - shellframe request GET '/api/teachers/search?q=zzz' => 200 application/json / []
     - shellframe request GET /api/teachers/search => 200 application/json / []
     - shellframe request POST '/api/teachers/search?q=smith' --jq 'map(.id)' => 200 application/json / ["T01"]
+    - shellframe request GET '/api/teachers/search?q=smith' --cloud --jq 'map(.id)' => 200 application/json / ["T01"]
 - id: user-search
   status: verified
   critical: true
   effort: 1
-  intent: An admin searches people across students, parents and teachers by id, name, email or phone, with each result's type and contact fields; short queries and no match give an empty list.
+  intent: With an admin session, the people search covers students, parents and teachers by id, name, email or phone, with each result's type and contact fields; short queries and no match give an empty list.
   acceptance:
     - shellframe request GET '/api/users/search?q=wang' --as superadmin => 200 application/json / [{"email":"","first_name":"Alice","id":"S001","last_name":"Wang","phone":"","type":"Student"},{"email":"","first_name":"Bob","id":"S002","last_name":"Wang","phone":"","type":"Student"},{"email":"wei@example.com","first_name":"Wei","id":"P001","last_name":"Wang","phone":"555-1234","type":"Parent"}]
     - shellframe request GET '/api/users/search?q=t0' --as superadmin --jq 'map(.type + " " + .id)' => 200 application/json / ["Teacher T01","Teacher T02","Teacher T03","Teacher T04"]
     - shellframe request GET '/api/users/search?q=example.com' --as superadmin --jq 'map(.type + " " + .id)' => 200 application/json / ["Student S007","Parent P001","Parent P002","Parent P003","Parent P004","Parent P005","Teacher T01","Teacher T02","Teacher T03","Teacher T04"]
     - shellframe request GET '/api/users/search?q=w' --as superadmin => 200 application/json / []
     - shellframe request GET '/api/users/search?q=zz' --as superadmin => 200 application/json / []
+- id: user-search-admin-gate
+  status: verified
+  critical: true
+  effort: 1
+  resolves: KI-1
+  intent: The people search answers admin sessions only, on the LAN and through the cloud tunnel: no session is 401 and a user session is 403.
+  acceptance:
+    - shellframe request GET '/api/users/search?q=wang' => 401 application/json / {"error":"Authentication required"}
+    - shellframe request GET '/api/users/search?q=wang' --as student => 403 application/json / {"error":"Admin access required"}
+    - shellframe request GET '/api/users/search?q=wang' --cloud => 401 application/json / {"error":"Authentication required"}
+    - shellframe request GET '/api/users/search?q=wang' --sso frame.admin@example.test --jq 'map(.id)' => 200 application/json / ["S001","S002","P001"]
 - id: static-files
   status: verified
   critical: false

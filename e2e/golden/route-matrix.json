@@ -835,13 +835,13 @@
     "route": "/api/users/search",
     "app": "A",
     "lan": {
-      "status": 200,
+      "status": 401,
       "location": null,
       "cacheControl": "no-cache, no-store, must-revalidate",
       "contentType": "application/json"
     },
     "forwarded": {
-      "status": 200,
+      "status": 401,
       "location": null,
       "cacheControl": "no-cache, no-store, must-revalidate",
       "contentType": "application/json"

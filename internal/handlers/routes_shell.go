@@ -17,7 +17,7 @@ func (app *App) registerShellRoutes(mux routeRegistrar, staticFS fs.FS) error {
 	mux.HandleFunc("/api/account/switch", NoCache(app.HandleAccountSwitch))
 	mux.HandleFunc("/api/account/remove", NoCache(app.HandleAccountRemove))
 	mux.HandleFunc("/api/account/add", NoCache(app.HandleAccountAdd))
-	mux.HandleFunc("/api/users/search", NoCache(app.HandleUserSearch))
+	mux.HandleFunc("/api/users/search", NoCache(app.RequireAdminAPI(app.HandleUserSearch)))
 	mux.HandleFunc("/api/settings", NoCache(app.HandleSettings))
 	mux.HandleFunc("/api/students/search", NoCache(app.HandleStudentSearch))
 	mux.HandleFunc("/api/teachers/search", NoCache(app.HandleTeacherSearch))

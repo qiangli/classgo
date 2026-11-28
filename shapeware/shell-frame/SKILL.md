@@ -67,12 +67,12 @@ The launcher builds the e2efake sandbox binary (`go build -tags e2efake`; `inter
 
 ## Known issues
 
-- KI-1 [open] feature:user-search security finding, see manager
+- KI-1 [fixed] feature:user-search the people search did not require an admin session -> fixed: `/api/users/search` is behind `RequireAdminAPI`: no session 401, a user session 403, an admin session (LAN or a plain admin through the cloud tunnel) gets the results (C-148 to C-151); no page or script of ClassGo calls it without one
   retry: 0
-  cause: proven (run 2026-11-28 on the synthetic sample; details reported to the manager, not in this public spec)
-  forbidden: relying on `/api/users/search` being restricted to admins; describing the finding here
+  cause: proven (run 2026-11-28 on the synthetic sample; the route now registers with RequireAdminAPI)
   expires: 2027-02-28
   todo: none
+  fixed-by: user-search-admin-gate
 - KI-2 [open] feature:scheduler-monitor the scheduler monitor describes a job by the gap between its next two runs, so the monthly job `report-monthly-dashboard` (07:00 on the first of each month, cron `0 7 1 * *`) reads `Every 31 days` / `Duration: 31d` in November and another day count in other months (C-110); its next-run list is right -> read the job's `nextRuns`, not its `schedule`, for a monthly job
   retry: 1
   cause: proven (`inferSchedule` in `internal/scheduler/scheduler.go` divides the first gap into days; run 2026-11-28 with the six jobs `main.go` schedules)

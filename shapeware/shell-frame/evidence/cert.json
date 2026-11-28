@@ -1,6 +1,6 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "c87df22828d637c0a8e65195c121c8173f3711065cce438079e9b70c0b7f5d75",
+  "contract_sha256": "4da01e9bf345e0961f6c67f8dc0b87ed4bd29a5c25954576a2908ecffe0fad2c",
   "candidate": {
     "name": "shellframe",
     "digest": "sha256:60ebb3b78975c37ce710d31a571090220ecb97b99e63130795fdb29930e60067"
@@ -166,7 +166,14 @@
         "C-144": "PASS",
         "C-145": "PASS",
         "C-146": "PASS",
-        "C-147": "PASS"
+        "C-147": "PASS",
+        "C-148": "PASS",
+        "C-149": "PASS",
+        "C-150": "PASS",
+        "C-151": "PASS",
+        "C-152": "PASS",
+        "C-153": "PASS",
+        "C-154": "PASS"
       },
       {
         "C-001": "PASS",
@@ -315,7 +322,14 @@
         "C-144": "PASS",
         "C-145": "PASS",
         "C-146": "PASS",
-        "C-147": "PASS"
+        "C-147": "PASS",
+        "C-148": "PASS",
+        "C-149": "PASS",
+        "C-150": "PASS",
+        "C-151": "PASS",
+        "C-152": "PASS",
+        "C-153": "PASS",
+        "C-154": "PASS"
       },
       {
         "C-001": "PASS",
@@ -464,7 +478,14 @@
         "C-144": "PASS",
         "C-145": "PASS",
         "C-146": "PASS",
-        "C-147": "PASS"
+        "C-147": "PASS",
+        "C-148": "PASS",
+        "C-149": "PASS",
+        "C-150": "PASS",
+        "C-151": "PASS",
+        "C-152": "PASS",
+        "C-153": "PASS",
+        "C-154": "PASS"
       }
     ]
   },
@@ -958,6 +979,20 @@
     },
     {
       "layer": "cli",
+      "name": "C-152",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "C-153",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
       "name": "C-070",
       "status": "PASS",
       "detail": "ok",
@@ -1000,6 +1035,13 @@
     },
     {
       "layer": "cli",
+      "name": "C-154",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
       "name": "C-076",
       "status": "PASS",
       "detail": "ok",
@@ -1029,6 +1071,34 @@
     {
       "layer": "cli",
       "name": "C-080",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "C-148",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "C-149",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "C-150",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "C-151",
       "status": "PASS",
       "detail": "ok",
       "freshness": "fresh"
@@ -1503,6 +1573,6 @@
       "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T20:15:21Z",
-  "seal": "aa5f5e09ce947d794c5c903dda735afd11073a8c9bc2d57595a1f56a1e9254f6"
+  "timestamp": "2026-11-28T20:35:11Z",
+  "seal": "1bc18a70655dbafdf4eece4b24a936fac6cd31f89439418a28bd994e11166c16"
 }

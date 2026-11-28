@@ -38,8 +38,8 @@ The people searches run against the sample roster: active students S001 to S010 
 | `/admin` | admin session (`RequireAdmin`) | LAN and cloud | C-031 to C-038 |
 | `/api/settings` | anyone, read only | LAN and cloud | C-039 to C-043, C-135 |
 | `/api/v1/preferences` | any session (`RequireAuth`) | LAN and cloud | C-044 to C-061, C-130 to C-134 |
-| `/api/students/search`, `/api/teachers/search` | anyone | LAN and cloud | C-062 to C-075 |
-| `/api/users/search` | an admin session in these assertions (KI-1) | — | C-076 to C-080 |
+| `/api/students/search`, `/api/teachers/search` | anyone | LAN and cloud | C-062 to C-075, C-152 to C-154 |
+| `/api/users/search` | admin session (`RequireAdminAPI`) | LAN and cloud | C-076 to C-080, C-148 to C-151 |
 | `/static/` | anyone | LAN and cloud | C-081 to C-091 |
 | `/api/v1/scheduler/status`, `/api/v1/scheduler/jobs`, `/api/v1/scheduler/jobs/<id>`, `/api/v1/scheduler/jobs/<id>/run` | superadmin session (`RequireSuperAdminAPI`) | LAN only (404 over the tunnel) | C-092 to C-116, C-136, C-143 to C-145, C-147 |
 | `/api/v1/scheduler/ws` | superadmin session (`RequireSuperAdminAPI`) | LAN only (404 over the tunnel) | C-117 to C-123, C-146 |
@@ -56,8 +56,8 @@ The scheduler monitor routes are mounted after the background scheduler starts (
 5. **Cloud identities are never superadmin.** A superadmin email that arrives by cloud SSO with no roster entity, and an email that is neither on the roster nor an administrator, get the 403 Access denied page (C-022, C-023), also on the scheduler routes (C-095, C-120). A plain admin email arrives as a plain admin (C-021, C-038).
 6. **Settings are read-only here.** `/api/settings` answers anyone `{"pin_mode", "require_pin"}`, whatever the method or body, and changes nothing (C-039 to C-043). The PIN settings are changed by the Check-in app's admin routes, not here.
 7. **Preferences are per user, behind a session.** Without a session, reads and writes are redirected to `/login` and store nothing (C-044 to C-046). A session reads its own flat object of string values (`{}` when none) and writes any string keys; a write merges into the stored keys (C-047 to C-051). A body that is not a JSON object of strings is 400 `Invalid request`; methods other than GET and POST are 405 (C-053 to C-056). Preferences are keyed by the session's user, so another user sees none of them, and the same person signed in by cloud SSO sees the same ones (C-052, C-059). They are stored in the database and survive a restart (C-132, C-134).
-8. **Student and teacher searches are public and list active people only, without contact details.** `q` matches the id, first, last or full name as a case-insensitive substring, ordered by first and last name; inactive people are left out; no `q`, an empty `q` or no match is `[]` (C-062 to C-075). The student result carries id, names, grade, school and the PIN flag; the teacher result carries id, names and subjects; the other fields are empty.
-9. **The people search** covers students, parents and teachers (up to five of each, inactive included) by id, name, email or phone, and needs at least two characters (C-076 to C-080). Who may call it is not specified here (KI-1).
+8. **Student and teacher searches are public and list active people only, without contact details.** `q` matches the id, first, last or full name as a case-insensitive substring, ordered by first and last name, at most ten rows (C-153); inactive people are left out; no `q`, an empty `q` or no match is `[]` (C-062 to C-075). The student result carries id, names, grade, school and the PIN flag; the teacher result carries id, names and subjects; the other fields are empty.
+9. **The people search** covers students, parents and teachers (up to five of each, inactive included) by id, name, email or phone, and needs at least two characters (C-076 to C-080). It answers admin sessions only (`RequireAdminAPI`), on the LAN and through the cloud tunnel: no session 401 `Authentication required`, a user session 403 `Admin access required` (C-148 to C-151).
 10. **Static files.** `/static/` serves the app's embedded static folder to anyone, with media types by extension, lists a folder without an index, and answers 404 for a missing file (C-081 to C-087). A `..` segment never reaches a file outside it: the router cleans the path and redirects (307) to the cleaned path, which the root does not serve (404), and an encoded `..` is 404 (C-088 to C-091).
 11. **The scheduler monitor is for the superadmin only, on the LAN only.** Over the cloud tunnel its APIs and its WebSocket answer 404 whatever the session, a plain admin's and a superadmin session made on the LAN included (C-094, C-096, C-099, C-102, C-119, C-121, C-143 to C-146). On the LAN its APIs answer 401 `Authentication required` without a session and 403 `Superadmin access required` for any session that is not a superadmin's (C-092, C-093, C-097, C-098, C-100, C-101, C-111). For the superadmin: the status (one scheduler, six jobs), the job list, one job by id, and running a job now (C-103 to C-116). A job id that is not a UUID is 400, an unknown one 404; a job takes GET, and POST only on `/run` (C-112 to C-116).
 12. **The live WebSocket opens only for the superadmin.** The same gate runs before the upgrade: on the LAN no session 401 and other sessions 403; over the cloud tunnel 404, whatever the session (C-117 to C-121, C-146). The superadmin's handshake answers 101 with `Upgrade: websocket` (C-122); a plain GET without the upgrade headers is 400 (C-123).
@@ -91,7 +91,6 @@ The scheduler monitor routes are mounted after the background scheduler starts (
 
 - Login, logout, the account switcher, session lifetime and cookies, login rate limiting and the access-control middleware as such: specified by `shell-session`. This contract signs in only to judge the frame per role.
 - The pages' markup, styling and scripts beyond the title, navigation entries, folder listings and home tiles; the sections inside the dashboard and admin frames (other apps); the account switcher partial.
-- Who may call `/api/users/search` (KI-1).
 - Whether a redirect target is rewritten for the cloud tunnel: the frame's gates redirect to `/login` and `/admin/login` without the tunnel prefix (C-025, C-036); the proxy in front is out of scope.
 - The scheduler WebSocket's messages after the upgrade (an initial job list, then updates every second), and the scheduler monitor's page in the admin frame.
 - `tailwind.css`: a build output of `make build`, not committed; a `go build` alone serves no stylesheet (404).
@@ -730,6 +729,24 @@ $ shellframe request GET '/api/students/search?q='
 ```
 exit: 0
 
+### C-152
+The student search answers the cloud tunnel the same way.
+```console
+$ shellframe request GET '/api/students/search?q=WANG' --cloud --jq 'map(.id)'
+200 application/json
+["S001","S002"]
+```
+exit: 0
+
+### C-153
+It lists at most ten students: eleven active ids contain `S0`.
+```console
+$ shellframe request GET '/api/students/search?q=S0' --jq 'length'
+200 application/json
+10
+```
+exit: 0
+
 ### C-070
 Anyone searches active teachers; the result is a list of teacher objects with their subjects (contact fields empty).
 ```console
@@ -784,6 +801,15 @@ $ shellframe request POST '/api/teachers/search?q=smith' --jq 'map(.id)'
 ```
 exit: 0
 
+### C-154
+The teacher search answers the cloud tunnel the same way.
+```console
+$ shellframe request GET '/api/teachers/search?q=smith' --cloud --jq 'map(.id)'
+200 application/json
+["T01"]
+```
+exit: 0
+
 ### C-076
 With an admin session, the people search covers students, parents and teachers, up to five of each, matching id, name, email or phone; each result carries its type and contact fields.
 ```console
@@ -826,6 +852,42 @@ No match is an empty list.
 $ shellframe request GET '/api/users/search?q=zz' --as superadmin
 200 application/json
 []
+```
+exit: 0
+
+### C-148
+Without a session the people search is refused with 401.
+```console
+$ shellframe request GET '/api/users/search?q=wang'
+401 application/json
+{"error":"Authentication required"}
+```
+exit: 0
+
+### C-149
+A user session is refused with 403.
+```console
+$ shellframe request GET '/api/users/search?q=wang' --as student
+403 application/json
+{"error":"Admin access required"}
+```
+exit: 0
+
+### C-150
+The cloud tunnel with no identity is refused with 401.
+```console
+$ shellframe request GET '/api/users/search?q=wang' --cloud
+401 application/json
+{"error":"Authentication required"}
+```
+exit: 0
+
+### C-151
+A plain admin through the cloud tunnel searches people.
+```console
+$ shellframe request GET '/api/users/search?q=wang' --sso frame.admin@example.test --jq 'map(.id)'
+200 application/json
+["S001","S002","P001"]
 ```
 exit: 0
 
