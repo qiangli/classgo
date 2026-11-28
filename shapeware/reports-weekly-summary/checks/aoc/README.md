@@ -56,7 +56,11 @@ group the mount admits.
 6. O approves the exact verified revision; history credits C; every member is
    served the new revision. Approving the second candidate is refused as
    stale, naming the base and the active revision.
-7. O undoes: the baseline is served again, and `bashy shape ledger` shows the
+7. O requests undo. The restore gate grades the baseline against the installed
+   spec. If the date-range expectation still blocks restore, O withdraws the
+   three manually reviewed expectations, checks the baseline and retries
+   `bashy shape undo`. The shared page then serves the baseline again.
+   `bashy shape ledger` shows the
    undone attempt, the refused stale attempt and A's pending request, with no
    attempt deleted.
 
@@ -88,5 +92,7 @@ python3 shapeware/reports-weekly-summary/checks/aoc/run.py \
 
 Each attempt writes a new raw log (kept on the lane: it names host paths) and
 a new output directory with `summary.json`, the PNG captures and their text.
-`run.py` fails if an output file carries a home path, a host name, a
-synthetic address or a token.
+`run.py` scans JSON and text outputs for common private paths, external URLs,
+fixture email addresses and token patterns. Review the browser captures before
+publishing. The public evidence consists of the reviewed PNGs and a short
+summary. Keep the full gate logs private.
