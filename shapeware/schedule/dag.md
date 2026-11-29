@@ -141,5 +141,5 @@ if [ -n "${SHARDS:-}" ]; then
 fi
 judge=("$BASHY" conform)
 if [ -n "${CONFORM:-}" ]; then judge=("$CONFORM"); fi
-"${judge[@]}" mutate CONTRACT.md --path "$(cd .shapeware/bin && pwd -P)" --dir "$PWD" --fresh-home "${args[@]}" | tee "evidence/mutate$suffix.log"
+"${judge[@]}" mutate CONTRACT.md --path "$(cd .shapeware/bin && pwd -P)" --dir "$PWD" --fresh-home --timeout 120s "${args[@]}" | tee "evidence/mutate$suffix.log"
 ```
