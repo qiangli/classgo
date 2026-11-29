@@ -1,6 +1,6 @@
 # Sprint 743 handoff (for any agent taking over)
 
-Written 2026-11-28 by the sprint manager; sprint-743 was merged into `main` the same day at the owner's request. Read this, then `docs/sprint-743-master-execution-plan.md`. Everything you need is here or in a file this note names. Nothing depends on a past session.
+Written 2026-11-28 by the outgoing sprint manager. Sprint 743 is handed to **agy-gemini4-carbon**; sprint-743 was merged into `main` the same day at the owner's request. Read this, then `docs/sprint-743-master-execution-plan.md`. Everything you need is here or in a file this note names. Nothing depends on a past session.
 
 ## Where things stand
 
@@ -47,7 +47,7 @@ bashy --bashsharp shapeware/index.bsh   # list and lint every surface
 
 ## Rules that bind this sprint
 
-- **Fleet:** at most one concurrent worker per vendor (codex, claude, agy, muse, glm/genie). Each lift gets a second-vendor review that reads only, run on the merged state.
+- **Fleet (owner rule, 2026-11-28):** delegate only to agy/gemini agents (`agy-gemini*`, launched with `agy --dangerously-skip-permissions --print-timeout 40m -p ...`). No codex, claude, muse or glm workers. Each lift still gets a review that reads only, on the merged state, by a different agy/gemini model from the one that built it.
 - **Lifts change only their own `shapeware/<surface>/` folder.** A real bug becomes a known issue (kb runbook `shapeware-issue-to-spec`), not a code fix inside the lift.
 - **One story per issue, one repo per sprint.** Bashy workflow problems found here go to bashy sprint 748, never into this sprint.
 - **Public repo hygiene:** this repo is public. Never commit:
