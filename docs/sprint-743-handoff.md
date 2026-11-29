@@ -1,10 +1,10 @@
 # Sprint 743 handoff (for any agent taking over)
 
-Written 2026-11-28 at the end of the day by the sprint manager. Read this, then `docs/sprint-743-master-execution-plan.md`. Everything you need is here or in a file this note names. Nothing depends on a past session.
+Written 2026-11-28 by the sprint manager; sprint-743 was merged into `main` the same day at the owner's request. Read this, then `docs/sprint-743-master-execution-plan.md`. Everything you need is here or in a file this note names. Nothing depends on a past session.
 
 ## Where things stand
 
-- **Branch:** `sprint-743`. HEAD is the commit that adds this note. It is ahead of `main` and has never been pushed. Merging to `main`, pushing and deploying are **the owner's steps**. Do not do them unasked.
+- **Branch:** `sprint-743` was merged into `main` and pushed on 2026-11-28 (owner's call). Deploying is the owner's step; do not do it unasked.
 - **Status:** **paused for the owner.** Do not start new work until the owner answers the open decisions below.
 
 | Story (sprint 743) | What | State |
@@ -31,13 +31,13 @@ Written 2026-11-28 at the end of the day by the sprint manager. Read this, then 
 ## Open decisions (ask the owner; do not guess)
 
 1. **Security story 28017f00:** run another fix round, and on which items? The remaining items are recorded privately (see "Security detail" below). Do not write them into this repo.
-2. **Merge and release:** when to merge `sprint-743` to `main`, push it and deploy it.
+2. **Release:** when to deploy `main` (merged and pushed 2026-11-28).
 3. **Remaining lifts:** when to start C, D, F and the rest of E and H.
 
 ## How to take over
 
 ```sh
-cd <classgo-public checkout>; git switch sprint-743
+cd <classgo-public checkout>; git switch main; git pull
 bashy weave baton take --as <you>      # conductor lock + the previous baton
 bashy sprint take 743 --owner <you>     # sprint lease (needed for checkpoint/accept)
 bashy sprint show 743                   # stories, goals, continuity line
@@ -84,4 +84,4 @@ bashy --bashsharp shapeware/index.bsh   # list and lint every surface
 
 ## Security detail
 
-The finding list, the round-by-round history, the remaining blockers with file locations, the reviewer reports, the worker briefs, the gate scripts and the re-cert script are kept **outside this repo**, in the owner's private sprint-743 folder next to the checkout (`../.sprint-743-private/`, file `HANDOFF-2026-11-28.md`). Ask the owner if you cannot read it. Never copy its contents here.
+The finding list, the round-by-round history, the remaining items with file locations, the reviewer reports, the worker briefs, the gate scripts and the re-cert script are kept outside this repo with the owner. Ask the owner for the private handoff note. Never copy its contents here.
