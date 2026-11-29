@@ -27,32 +27,33 @@ KILLED cli D-017/key/body
 KILLED cli D-017/key/status
 KILLED cli D-018/key/error
 KILLED cli D-018/key/type
-KILLED cli D-019/key/cache
+KILLED cli D-019/key/location
 KILLED cli D-019/exit
 KILLED cli D-020/key/status
 KILLED cli D-021/key/cache
 KILLED cli D-021/exit
-KILLED cli D-022/key/location
-KILLED cli D-023/key/body
-KILLED cli D-023/key/status
-KILLED cli D-024/key/error
-KILLED cli D-024/key/type
-KILLED cli D-025/key/cache
-KILLED cli D-025/exit
-KILLED cli D-026/key/location
-KILLED cli D-027/key/body
-KILLED cli D-027/key/status
-KILLED cli D-028/key/error
-KILLED cli D-028/key/type
-KILLED cli D-029/key/cache
-KILLED cli D-029/exit
-KILLED cli D-030/key/location
-KILLED cli D-031/key/body
-KILLED cli D-031/key/status
-KILLED cli D-032/key/error
-KILLED cli D-032/key/type
-KILLED cli D-033/key/cache
-KILLED cli D-033/exit
+KILLED cli D-106/key/status
+KILLED cli D-022/key/error
+KILLED cli D-022/key/type
+KILLED cli D-023/key/cache
+KILLED cli D-023/exit
+KILLED cli D-024/key/location
+KILLED cli D-025/key/body
+KILLED cli D-025/key/status
+KILLED cli D-026/key/error
+KILLED cli D-026/key/type
+KILLED cli D-027/key/cache
+KILLED cli D-027/exit
+KILLED cli D-028/key/location
+KILLED cli D-029/key/body
+KILLED cli D-029/key/status
+KILLED cli D-030/key/error
+KILLED cli D-030/key/type
+KILLED cli D-031/key/cache
+KILLED cli D-031/exit
+KILLED cli D-032/key/location
+KILLED cli D-033/key/body
+KILLED cli D-033/key/type
 KILLED cli D-034/key/location
 KILLED cli D-035/key/cache
 KILLED cli D-035/exit
@@ -181,7 +182,7 @@ KILLED cli D-103/key/summary
 KILLED cli D-103/key/students
 KILLED cli D-103/key/location
 KILLED cli D-104/key/body
-KILLED cli D-104/key/status
+KILLED cli D-104/key/type
 KILLED cli D-105/exit
-shard 2/4 of 739 mutants
-strength 185/185
+shard 2/4 of 743 mutants
+strength 186/186

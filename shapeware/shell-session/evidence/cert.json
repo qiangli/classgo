@@ -3,11 +3,11 @@
   "contract_sha256": "81f0bb343adbd78e299edb0b1ad0425501b134484cdcfa15b20eefe33dfa3021",
   "candidate": {
     "name": "session",
-    "digest": "sha256:ddec50e206f35b7cc33aa16cfbf1ba4dc698ac5e69f0d25ef7553e124c940395"
+    "digest": "sha256:24111f0e7f993ebc40c6fbaa16ca01c9f0f205b89f7cb11c005d702dd274f756"
   },
   "reference": {
     "name": "session",
-    "digest": "sha256:ddec50e206f35b7cc33aa16cfbf1ba4dc698ac5e69f0d25ef7553e124c940395"
+    "digest": "sha256:24111f0e7f993ebc40c6fbaa16ca01c9f0f205b89f7cb11c005d702dd274f756"
   },
   "environment": {
     "os": "darwin",
@@ -1833,6 +1833,6 @@
       "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-28T23:37:45Z",
-  "seal": "ac393642a747b2cba9cc116610b0ac803bdc2b3631349b74e29e0770907d2457"
+  "timestamp": "2026-11-28T23:53:16Z",
+  "seal": "004401bf80b1f322c829272660521ff4bb124180211c495ce8a30cadf33f92c0"
 }
