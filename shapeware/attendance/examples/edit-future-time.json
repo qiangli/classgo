@@ -1,0 +1,6 @@
+{
+  "id": 1,
+  "user_type": "student",
+  "check_in_time": "2099-01-01 10:00:00",
+  "reason": "Test future check in time"
+}

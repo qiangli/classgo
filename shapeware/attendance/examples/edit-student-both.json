@@ -1,0 +1,7 @@
+{
+  "id": 1,
+  "user_type": "student",
+  "check_in_time": "2024-02-01 09:15:00",
+  "check_out_time": "2024-02-01 10:00:00",
+  "reason": "Adjusted kiosk check-in and check-out"
+}
