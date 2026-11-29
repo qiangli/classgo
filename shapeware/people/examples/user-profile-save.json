@@ -1,0 +1,34 @@
+{
+  "student": {
+    "id": "S001",
+    "first_name": "Alice",
+    "last_name": "Wang",
+    "grade": "6",
+    "school": "Lincoln Middle",
+    "parent_id": "P001",
+    "email": "alice.s001@people.invalid",
+    "phone": "555-0101",
+    "address": "100 Main St",
+    "notes": "Updated via user profile",
+    "dob": "2014-05-10",
+    "birthplace": "China",
+    "years_in_us": "6",
+    "first_language": "Mandarin",
+    "previous_schools": "",
+    "courses_outside": ""
+  },
+  "parent": {
+    "id": "P001",
+    "first_name": "Wei",
+    "last_name": "Wang",
+    "email": "wei@example.com",
+    "phone": "555-1234",
+    "email2": "li.wang@example.com",
+    "phone2": "555-1235",
+    "address": "100 Main St"
+  },
+  "tracker_values": {
+    "1": "4.0",
+    "3": "1120"
+  }
+}

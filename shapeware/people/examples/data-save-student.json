@@ -1,0 +1,15 @@
+{
+  "action": "save",
+  "type": "students",
+  "original_id": "",
+  "data": {
+    "id": "S901",
+    "first_name": "Priya",
+    "last_name": "Nair",
+    "grade": "10",
+    "school": "Oak High",
+    "parent_id": "P001",
+    "email": "priya.s901@people.invalid",
+    "active": true
+  }
+}

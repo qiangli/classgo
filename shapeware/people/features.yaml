@@ -1,0 +1,143 @@
+# The DAG runs the ordered, measured examples in CONTRACT.md.
+- id: lifecycle
+  status: verified
+  critical: false
+  effort: 2
+  intent: Start the sandbox app on a random loopback port, verify persistence across stop and restart, and stop cleanly.
+  acceptance:
+    - >-
+      cg-people status --json => {"running":false}
+- id: auth-gates
+  status: verified
+  critical: true
+  effort: 2
+  intent: Redirect anonymous LAN and forwarded callers to /login on /profile, /api/v1/user/profile and /api/dashboard/my-students.
+  acceptance:
+    - >-
+      cg-people gates anonymous auth --json => {"/api/dashboard/my-students":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":"text/html; charset=utf-8"},"/api/v1/user/profile":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":"text/html; charset=utf-8"},"/profile":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":"text/html; charset=utf-8"}}
+- id: admin-page-gates
+  status: verified
+  critical: true
+  effort: 2
+  intent: Redirect anonymous and non-admin callers to /admin/login on /admin/directory and /admin/profile; serve /admin/directory redirect and /admin/profile form to LAN and cloud admins.
+  acceptance:
+    - >-
+      cg-people gates anonymous admin-pages --json => {"/admin/directory":{"cache":"no-cache, no-store, must-revalidate","location":"/admin/login","status":302,"type":"text/html; charset=utf-8"},"/admin/profile?id=S001":{"cache":"no-cache, no-store, must-revalidate","location":"/admin/login","status":302,"type":"text/html; charset=utf-8"}}
+    - >-
+      cg-people page admin /admin/directory --json => {"cache":"no-cache, no-store, must-revalidate","location":"/admin#data","status":302,"type":"text/html; charset=utf-8"}
+- id: admin-api-gates
+  status: verified
+  critical: true
+  effort: 2
+  intent: Return 401 JSON for anonymous callers, 403 JSON for non-admin sessions, and 403 HTML from Outpost SSO for an unknown-roster cloud superadmin on all four admin People APIs.
+  acceptance:
+    - >-
+      cg-people gates anonymous admin-api --json => {"/api/v1/data":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/directory":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/password-reset":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/student/profile?id=S001":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+    - >-
+      cg-people gates student admin-api --json => {"/api/v1/data":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"/api/v1/directory":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"/api/v1/password-reset":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"/api/v1/student/profile?id=S001":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}}
+- id: user-profile-page
+  status: verified
+  critical: true
+  effort: 2
+  intent: Render the standalone /profile page with role-appropriate fields for authenticated students, parents, teachers and admins.
+  acceptance:
+    - >-
+      cg-people page student /profile --json => {"cache":"no-cache, no-store, must-revalidate","location":null,"page":{"buttons":["Edit","Cancel","Save","Cancel","Save Profile"],"headings":["My Profile","Personal Information","Parent / Guardian Information","High School Education","Notes"],"pfields":["s-first_name","s-last_name","s-dob","s-birthplace","s-years_in_us","s-first_language","s-email","s-phone","s-address","p-first_name","p-last_name","p-email","p-phone","p-email2","p-phone2","p-address","s-school","s-grade","s-previous_schools","s-courses_outside","s-notes"],"title":"People Spec - Profile","user_type_var":"student"},"status":200,"type":"text/html; charset=utf-8"}
+- id: user-profile
+  status: verified
+  critical: true
+  effort: 3
+  intent: Allow students to read and save their own profile, parents to read and save linked children only, and teachers to read and save their own teacher profile through /api/v1/user/profile.
+  acceptance:
+    - >-
+      cg-people profile-summary parent '?student_id=S003' --json => {"body":{"error":"Access denied","ok":false},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}
+    - >-
+      cg-people post student /api/v1/user/profile examples/user-profile-save.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: profile-auto-assign
+  status: verified
+  critical: false
+  effort: 3
+  intent: Auto-assign missing center tracker items as personal tasks with grade-aware filtering on POST /api/v1/user/profile, while POST /api/v1/student/profile saves profile fields only without auto-assignment.
+  acceptance:
+    - >-
+      cg-people auto-tasks S001 --json => {"count":13,"creators":["system"],"names":["AMC/AIME Score","Awards & Honors","Club Activities","College Major Interest","Favorite Subjects","Hobbies & Interests","Internship Update","Leadership Roles","Sports","Summer Experience","Talents & Instruments","Unweighted GPA Update","Volunteer Work"],"owner_types":["admin"],"recurrences":["none"],"responses":[{"item_id":1,"item_name":"Weighted GPA Update","notes":"4.0","status":"done"},{"item_id":3,"item_name":"PSAT 8/9 Score","notes":"1120","status":"done"}],"types":["task"]}
+    - >-
+      cg-people auto-tasks S003 --json => {"count":0,"creators":[],"names":[],"owner_types":[],"recurrences":[],"responses":[],"types":[]}
+- id: my-students
+  status: verified
+  critical: true
+  effort: 2
+  intent: Return the caller's scoped student roster with embedded parent summaries from /api/dashboard/my-students for student, parent, teacher and admin sessions.
+  acceptance:
+    - >-
+      cg-people my-students parent --json => {"body":[{"email":"alice.s001@people.invalid","first_name":"Alice","grade":"6","id":"S001","last_name":"Wang","parent":{"email":"wei@example.com","id":"P001","name":"Wei Wang","phone":"555-1234"},"parent_id":"P001","phone":"","school":"Lincoln Middle"},{"email":"","first_name":"Bob","grade":"8","id":"S002","last_name":"Wang","parent":{"email":"wei@example.com","id":"P001","name":"Wei Wang","phone":"555-1234"},"parent_id":"P001","phone":"","school":"Washington High"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-people my-students owner --json => {"body":[],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: admin-directory
+  status: verified
+  critical: true
+  effort: 2
+  intent: Serve all five roster tables from /api/v1/directory, omitting soft-deleted rows unless include_deleted=1 is passed.
+  acceptance:
+    - >-
+      cg-people directory admin --json => {"body":{"counts":{"parents":9,"rooms":4,"schedules":11,"students":15,"teachers":4},"deleted_ids":{"parents":[],"rooms":[],"schedules":[],"students":[],"teachers":[]},"deleted_meta":{}},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-people directory owner '?include_deleted=1' --json => {"body":{"counts":{"parents":10,"rooms":5,"schedules":12,"students":16,"teachers":5},"deleted_ids":{"parents":["P901"],"rooms":["R91"],"schedules":["SCH91"],"students":["S901"],"teachers":["T91"]},"deleted_meta":{"P901":{"deleted_at":"<TIMESTAMP>","deleted_by":"<OWNER>"},"R91":{"deleted_at":"<TIMESTAMP>","deleted_by":"<OWNER>"},"S901":{"deleted_at":"<TIMESTAMP>","deleted_by":"<OWNER>"},"SCH91":{"deleted_at":"<TIMESTAMP>","deleted_by":"<OWNER>"},"T91":{"deleted_at":"<TIMESTAMP>","deleted_by":"<OWNER>"}}},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: admin-student-profile
+  status: verified
+  critical: true
+  effort: 2
+  intent: Read, update and finalize student and parent profile fields through /api/v1/student/profile for LAN and cloud admins without running task auto-assignment.
+  acceptance:
+    - >-
+      cg-people post admin /api/v1/student/profile examples/admin-profile-finalize.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: password-reset
+  status: verified
+  critical: true
+  effort: 2
+  intent: Create or overwrite a roster student, parent or teacher bcrypt credential via /api/v1/password-reset and authenticate with the new password on /api/login.
+  acceptance:
+    - >-
+      cg-people post owner /api/v1/password-reset examples/password-reset.json --json => {"body":{"message":"Password set for Grace Lee (s007)","ok":true,"username":"s007"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-people login-check grace@example.com ResetPass123! --json => {"body":{"ok":true,"redirect":"/home","role":"user"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: data-crud-save
+  status: verified
+  critical: true
+  effort: 3
+  intent: Create and update all five entity types through /api/v1/data action=save for LAN and cloud admins, enforcing duplicate-ID 409 and immutable-ID 400 while preserving deletion state and profile status.
+  acceptance:
+    - >-
+      cg-people post admin /api/v1/data examples/data-save-student.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-people record students S901 --json => [{"deleted":1,"deleted_by":"<OWNER>","first_name":"Priya","grade":"11","has_deleted_at":true,"last_name":"Nair-Edited","profile_status":"","school":""}]
+- id: data-crud-delete-lan-only
+  status: verified
+  critical: true
+  effort: 2
+  intent: Restrict /api/v1/data action=delete to LAN superadmins via SuperAdminSession (404 over the cloud tunnel whatever the session, 403 for LAN plain admin, 200 soft-delete for LAN superadmin).
+  acceptance:
+    - >-
+      cg-people post admin /api/v1/data examples/data-delete.json --json => {"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"}
+    - >-
+      cg-people post owner-cloud /api/v1/data examples/data-delete.json --json => {"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"}
+    - >-
+      cg-people post owner /api/v1/data examples/data-delete.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: my-students-excludes-deleted
+  status: tbd
+  critical: false
+  effort: 2
+  resolves: KI-2
+  intent: Omit soft-deleted students from GET /api/dashboard/my-students for teachers and return results in deterministic ID order.
+  acceptance:
+    - >-
+      cg-people my-students teacher --json => {"body":[{"email":"","first_name":"Carlos","grade":"7","id":"S003","last_name":"Garcia","parent":{"email":"maria@example.com","id":"P002","name":"Maria Garcia","phone":"555-5679"},"parent_id":"P002","phone":"","school":"Lincoln Middle"},{"email":"","first_name":"Frank","grade":"7","id":"S006","last_name":"Miller","parent":{"email":"robert@example.com","id":"P005","name":"Robert Miller","phone":"555-7890"},"parent_id":"P005","phone":"","school":"Washington High"},{"email":"grace@example.com","first_name":"Grace","grade":"9","id":"S007","last_name":"Lee","parent":{"email":"jennifer@example.com","id":"P006","name":"Jennifer Lee","phone":"555-2345"},"parent_id":"P006","phone":"","school":"Washington High"},{"email":"","first_name":"Henry","grade":"4","id":"S008","last_name":"Kim","parent":{"email":"soo@example.com","id":"P007","name":"Soo Kim","phone":"555-6789"},"parent_id":"P007","phone":"555-3333","school":"Lincoln Elementary"},{"email":"","first_name":"Jack","grade":"6","id":"S010","last_name":"Brown","parent":{"email":"lisa@example.com","id":"P004","name":"Lisa Taylor","phone":"555-3456"},"parent_id":"P004","phone":"","school":"Lincoln Middle"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: user-profile-preserves-omitted-fields
+  status: tbd
+  critical: false
+  effort: 2
+  resolves: KI-3
+  intent: Preserve existing student columns that are omitted from a partial POST /api/v1/user/profile student payload.
+  acceptance:
+    - >-
+      cg-people record students S017 --json => [{"deleted":0,"deleted_by":"","first_name":"Maya","grade":"9","has_deleted_at":false,"last_name":"Xu","profile_status":"draft","school":"Oak High"}]
