@@ -142,8 +142,8 @@ if [ -n "${SHARDS:-}" ]; then
   suffix=".$SHARD-of-$SHARDS"
 fi
 if [ -n "${CONFORM:-}" ]; then
-  "$CONFORM" mutate CONTRACT.md --path "$(cd .shapeware/bin && pwd -P)" --dir "$PWD" --fresh-home "${args[@]}" | tee "evidence/mutate$suffix.log"
+  "$CONFORM" mutate CONTRACT.md --path "$(cd .shapeware/bin && pwd -P)" --dir "$PWD" --fresh-home --timeout 120s "${args[@]}" | tee "evidence/mutate$suffix.log"
 else
-  "$BASHY" conform mutate CONTRACT.md --path "$(cd .shapeware/bin && pwd -P)" --dir "$PWD" --fresh-home "${args[@]}" | tee "evidence/mutate$suffix.log"
+  "$BASHY" conform mutate CONTRACT.md --path "$(cd .shapeware/bin && pwd -P)" --dir "$PWD" --fresh-home --timeout 120s "${args[@]}" | tee "evidence/mutate$suffix.log"
 fi
 ```

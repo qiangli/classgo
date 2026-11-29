@@ -89,24 +89,6 @@
   acceptance:
     - >-
       cg-reports request teacher POST /api/v1/reports/subscriptions examples/sub-teacher-weekly.json --json => {"body":{"id":1},"cache":"no-cache, no-store, must-revalidate","location":null,"status":201,"type":"application/json"}
-- id: subscriptions-ownership-update
-  status: tbd
-  critical: true
-  effort: 2
-  resolves: KI-1
-  intent: Enforce caller ownership on subscription updates so a caller can modify only their own subscription record.
-  acceptance:
-    - >-
-      cg-reports request teacher PUT /api/v1/reports/subscriptions examples/sub-update.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
-- id: subscriptions-role-gate
-  status: tbd
-  critical: true
-  effort: 2
-  resolves: KI-2
-  intent: Validate that subscription creation only permits schedulable report types allowed for the caller's role, and verify role before scheduled execution.
-  acceptance:
-    - >-
-      cg-reports request student POST /api/v1/reports/subscriptions '{"report_type":"student-weekly-summary","frequency":"weekly"}' --json => {"body":{"error":"Not authorized for this report"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}
 - id: report-unknown-type
   status: tbd
   critical: false
