@@ -23,6 +23,12 @@ function getAdminCookie(adminPage: import('@playwright/test').Page): Promise<str
   });
 }
 
+// The people search (/api/users/search) is admin-only: these searches send the
+// sandbox admin's session from the adminPage fixture.
+async function adminFetch(adminPage: import('@playwright/test').Page, url: string): Promise<Response> {
+  return fetch(url, { headers: { Cookie: await getAdminCookie(adminPage) } });
+}
+
 // ---------------------------------------------------------------------------
 // 1. Profile Finalization
 // ---------------------------------------------------------------------------
@@ -102,9 +108,15 @@ test.describe('Profile finalization', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('User search', () => {
-  test('search returns students by name', async () => {
-    // Use "Wang" which matches multiple students (S001 Alice Wang, S002 Bob Wang)
+  test('search without an admin session is refused', async () => {
     const res = await fetch(`${BASE_URL}/api/users/search?q=Wang`);
+    expect(res.status).toBe(401);
+    expect((await res.json()).error).toBe('Authentication required');
+  });
+
+  test('search returns students by name', async ({ adminPage }) => {
+    // Use "Wang" which matches multiple students (S001 Alice Wang, S002 Bob Wang)
+    const res = await adminFetch(adminPage, `${BASE_URL}/api/users/search?q=Wang`);
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(Array.isArray(data)).toBe(true);
@@ -114,9 +126,9 @@ test.describe('User search', () => {
     expect(student.last_name).toBe('Wang');
   });
 
-  test('search returns parents', async () => {
+  test('search returns parents', async ({ adminPage }) => {
     // Search for a parent by name (from csv.example: P001 is Li Wang, P002 is Maria Garcia)
-    const res = await fetch(`${BASE_URL}/api/users/search?q=Maria`);
+    const res = await adminFetch(adminPage, `${BASE_URL}/api/users/search?q=Maria`);
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(Array.isArray(data)).toBe(true);
@@ -124,33 +136,33 @@ test.describe('User search', () => {
     expect(parent).toBeTruthy();
   });
 
-  test('search returns teachers', async () => {
+  test('search returns teachers', async ({ adminPage }) => {
     // T01 is Sarah Smith
-    const res = await fetch(`${BASE_URL}/api/users/search?q=Sarah`);
+    const res = await adminFetch(adminPage, `${BASE_URL}/api/users/search?q=Sarah`);
     expect(res.status).toBe(200);
     const data = await res.json();
     const teacher = data.find((u: any) => u.type === 'Teacher');
     expect(teacher).toBeTruthy();
   });
 
-  test('search by ID works', async () => {
-    const res = await fetch(`${BASE_URL}/api/users/search?q=S001`);
+  test('search by ID works', async ({ adminPage }) => {
+    const res = await adminFetch(adminPage, `${BASE_URL}/api/users/search?q=S001`);
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.length).toBeGreaterThan(0);
     expect(data[0].id).toBe('S001');
   });
 
-  test('short query returns empty', async () => {
-    const res = await fetch(`${BASE_URL}/api/users/search?q=A`);
+  test('short query returns empty', async ({ adminPage }) => {
+    const res = await adminFetch(adminPage, `${BASE_URL}/api/users/search?q=A`);
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(Array.isArray(data)).toBe(true);
     expect(data.length).toBe(0);
   });
 
-  test('no match returns empty array', async () => {
-    const res = await fetch(`${BASE_URL}/api/users/search?q=ZZZZZZNOTFOUND`);
+  test('no match returns empty array', async ({ adminPage }) => {
+    const res = await adminFetch(adminPage, `${BASE_URL}/api/users/search?q=ZZZZZZNOTFOUND`);
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.length).toBe(0);

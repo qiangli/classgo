@@ -11,7 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strconv"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +37,8 @@ type App struct {
 	LoginLimiter   *LoginLimiter
 	Administrators []models.Administrator // from config.json
 	ProcessUser    string                 // OS user who started this process (always superadmin)
+	principalOS    string                 // overrides runtime.GOOS for the admin name rules (tests)
+	principalHost  string                 // overrides the Windows computer name for the admin lockout key (tests)
 	Outpost        models.OutpostConfig   // SSO + bottom-up provisioning when classgo runs behind outpost
 	ConfigPath     string                 // absolute path of the config.json that was loaded; saveConfig writes back here
 
@@ -171,24 +173,45 @@ func (a *App) RequireAdminAPI(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // RequireSuperAdminAPI wraps an API handler to require superadmin role.
+// Superadmin routes are LAN-only: a cloud-tunnel request gets the same 404
+// RequireLAN gives, whatever its session, so a superadmin session made on the
+// local network cannot be used through the tunnel either.
 func (a *App) RequireSuperAdminAPI(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		token := auth.GetSessionToken(r)
-		if token == "" {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Authentication required"})
-			return
-		}
-		sess, ok := a.Sessions.Get(token)
-		if !ok {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Session expired"})
-			return
-		}
-		if sess.Role != "admin" || !sess.IsSuperAdmin {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Superadmin access required"})
+		if a.SuperAdminSession(w, r) == nil {
 			return
 		}
 		next(w, r)
 	}
+}
+
+// SuperAdminSession is the one superadmin check, for RequireSuperAdminAPI and
+// for a handler that allows a superadmin-only action on a route open to other
+// callers (the delete action of /api/v1/data). It returns the caller's session
+// when the request comes from the local network and the active identity is a
+// superadmin admin. Otherwise it writes the answer and returns nil: 404 for
+// every cloud-tunnel request, whatever its session (superadmin is LAN-only);
+// 401 without a valid session; 403 for any other identity.
+func (a *App) SuperAdminSession(w http.ResponseWriter, r *http.Request) *auth.Session {
+	if IsCloudRequest(r) {
+		http.NotFound(w, r)
+		return nil
+	}
+	token := auth.GetSessionToken(r)
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Authentication required"})
+		return nil
+	}
+	sess, ok := a.Sessions.Get(token)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Session expired"})
+		return nil
+	}
+	if sess.Role != "admin" || !sess.IsSuperAdmin {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Superadmin access required"})
+		return nil
+	}
+	return &sess
 }
 
 // RequireLAN restricts a route to the local network, rejecting cloud-tunnel
@@ -213,15 +236,59 @@ func (a *App) RequireLAN(next http.HandlerFunc) http.HandlerFunc {
 // The process owner is always "superadmin". Other users are looked up
 // in the Administrators config list. Returns "" if the user is not authorized.
 func (a *App) getAdminRole(username string) string {
-	if sameUser(username, a.ProcessUser) {
-		return "superadmin"
+	_, role := a.findAdminRecord(username)
+	return role
+}
+
+// findAdminRecord returns the configured account a typed login name names —
+// the process owner first, then the administrators entries in order — and
+// its role, or ("", "") when it names none. Names are compared with
+// matchAdminName under this host's rules.
+func (a *App) findAdminRecord(typed string) (record, role string) {
+	windows := a.windowsNames()
+	if matchAdminName(typed, a.ProcessUser, windows) {
+		return a.ProcessUser, "superadmin"
 	}
 	for _, admin := range a.Administrators {
-		if sameUser(admin.Username, username) {
-			return normalizeAdminRole(admin.Role)
+		if matchAdminName(typed, admin.Username, windows) {
+			return admin.Username, normalizeAdminRole(admin.Role)
 		}
 	}
-	return ""
+	return "", ""
+}
+
+// windowsNames reports whether admin account names follow the Windows
+// principal rules (matchAdminName). principalOS overrides the host OS in
+// tests.
+func (a *App) windowsNames() bool {
+	goos := a.principalOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	return goos == "windows"
+}
+
+// matchAdminName reports whether the typed login name names the configured
+// account record. On Windows a name is a principal, DOMAIN\user (or a UPN):
+// a qualified typed name matches only the same qualified record (letter case
+// aside), and the bare shorthand "user" matches a record whose account part
+// is "user", so it resolves to that record's principal, which is what the OS
+// then authenticates. "OTHER\user" never matches "OFFICE\user". Elsewhere
+// (macOS, Linux) names carry no domain and sameUser's case-insensitive
+// compare applies, unchanged.
+func matchAdminName(typed, record string, windows bool) bool {
+	if !windows {
+		return sameUser(typed, record)
+	}
+	t := strings.ToLower(strings.TrimSpace(typed))
+	r := strings.ToLower(strings.TrimSpace(record))
+	if t == "" || r == "" {
+		return false
+	}
+	if strings.ContainsAny(t, `\@`) {
+		return t == r
+	}
+	return bareUser(r) == t
 }
 
 // normalizeAdminRole canonicalizes a configured role, defaulting an
@@ -241,16 +308,108 @@ func normalizeAdminRole(role string) string {
 // session identity should use, so callers get the same login flow whether the
 // user typed their username or their email.
 func (a *App) resolveAdmin(idOrEmail string) (username, role string) {
+	username, role, _ = a.resolveAdminAccount(idOrEmail)
+	return username, role
+}
+
+// resolveAdminAccount is resolveAdmin plus the account's stable lockout key.
+// The key comes from the matched record — the process owner, or the
+// administrators entry matched by email alias or by username — never from the
+// typed form, so every way of naming one account ("John", "COMPUTER\John",
+// "JOHN", its email alias) spends one LoginLimiter budget. It is "admin:" and
+// the record's lower-cased canonical name: on Windows the full principal
+// (DOMAIN\user), so two principals with the same account part never share
+// one; elsewhere the bare account name. An entry for the process owner
+// shares the owner's key. On Windows the returned username, the OS
+// authentication input, is the matched record's principal, so the account
+// authorized is the account authenticated; elsewhere it is the typed name.
+func (a *App) resolveAdminAccount(idOrEmail string) (username, role, limiterKey string) {
 	id := strings.TrimSpace(idOrEmail)
+	record := ""
 	if strings.Contains(id, "@") {
 		for _, admin := range a.Administrators {
 			if admin.Email != "" && strings.EqualFold(admin.Email, id) {
-				return admin.Username, normalizeAdminRole(admin.Role)
+				username, role, record = admin.Username, normalizeAdminRole(admin.Role), admin.Username
+				break
 			}
 		}
 	}
-	if r := a.getAdminRole(id); r != "" {
-		return id, r
+	if record == "" {
+		record, role = a.findAdminRecord(id)
+		if role == "" {
+			return "", "", ""
+		}
+		username = id
+		if a.windowsNames() {
+			username = record
+		}
+	}
+	if a.windowsNames() {
+		// On Windows the account is the full principal, DOMAIN\user: its
+		// bare, qualified and email forms all resolved to this record, and
+		// two principals with the same account part are two accounts. The
+		// key is the canonical principal, so equivalent forms of one local
+		// account in different records share one budget.
+		return username, role, "admin:" + a.windowsPrincipalKey(record)
+	}
+	if sameUser(record, a.ProcessUser) {
+		record = a.ProcessUser
+	}
+	return username, role, "admin:" + bareUser(record)
+}
+
+// windowsPrincipalKey canonicalizes a Windows principal for the lockout key,
+// lower-cased. The OS authenticates a bare "user", ".\user" and
+// "COMPUTER\user" (this machine's name) as the same local account
+// (auth.Authenticate gives a bare name the "." local domain), so all three
+// map to ".\user". Any other domain keeps its "DOMAIN\user" form, and a UPN
+// ("user@domain") is kept whole.
+func (a *App) windowsPrincipalKey(record string) string {
+	r := strings.ToLower(strings.TrimSpace(record))
+	i := strings.LastIndex(r, `\`)
+	if i < 0 {
+		if strings.Contains(r, "@") {
+			return r
+		}
+		return `.\` + r
+	}
+	domain, user := r[:i], r[i+1:]
+	if domain == "" || domain == "." || domain == a.windowsComputerName() {
+		return `.\` + user
+	}
+	return domain + `\` + user
+}
+
+// windowsComputerName is this machine's name, lower-cased: principalHost in
+// tests, else COMPUTERNAME, else the first label of the host name.
+func (a *App) windowsComputerName() string {
+	name := a.principalHost
+	if name == "" {
+		name = os.Getenv("COMPUTERNAME")
+	}
+	if name == "" {
+		if h, err := os.Hostname(); err == nil {
+			name, _, _ = strings.Cut(h, ".")
+		}
+	}
+	return strings.ToLower(strings.TrimSpace(name))
+}
+
+// resolveAdminByEmail maps a verified SSO email to the administrators entry
+// whose configured email alias equals it (case-insensitive), returning that
+// entry's OS username and role, or ("", "") when no entry has that email.
+// It never matches by username: an SSO identity is an email, and an email
+// whose local part happens to equal an administrator's username is not that
+// administrator.
+func (a *App) resolveAdminByEmail(email string) (username, role string) {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return "", ""
+	}
+	for _, admin := range a.Administrators {
+		if admin.Email != "" && strings.EqualFold(strings.TrimSpace(admin.Email), email) {
+			return admin.Username, normalizeAdminRole(admin.Role)
+		}
 	}
 	return "", ""
 }
@@ -344,7 +503,7 @@ func (a *App) HandleAdminLoginAPI(w http.ResponseWriter, r *http.Request) {
 
 	// Resolve the identifier (OS username OR an admin's email alias) to the
 	// canonical OS username + role, then run the unchanged OS-password login.
-	osUser, adminRole := a.resolveAdmin(req.Username)
+	osUser, adminRole, limiterKey := a.resolveAdminAccount(req.Username)
 	if adminRole == "" {
 		log.Printf("Admin login blocked for %q: not in administrators list", req.Username)
 		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Access denied. User not authorized as administrator."})
@@ -353,27 +512,22 @@ func (a *App) HandleAdminLoginAPI(w http.ResponseWriter, r *http.Request) {
 	// Rate-limit before touching the OS authenticator: auth.Authenticate calls
 	// LogonUserW/dscl/PAM, and repeated failures there can trip the OS account's
 	// lockout policy — denying every login (incl. SSH) until it resets. Key on
-	// the resolved OS user so username and email attempts share one budget.
+	// the matched account's stable key (resolveAdminAccount) so every form of
+	// its username and its email alias share one budget, with the switcher's
+	// admin add too.
 	clientIP := ClientIP(r)
-	limiterKey := strings.ToLower(osUser)
-	if a.LoginLimiter != nil {
-		if retryAfter := a.LoginLimiter.Check(limiterKey, clientIP); retryAfter > 0 {
-			w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
-			writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
-			return
-		}
+	att, locked := a.beginLogin(w, limiterKey, clientIP)
+	if locked {
+		return
 	}
+	defer att.End()
 	if err := auth.Authenticate(osUser, req.Password); err != nil {
-		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordFailure(limiterKey, clientIP)
-		}
+		att.Fail()
 		log.Printf("Admin login failed for %q: %v", osUser, err)
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 		return
 	}
-	if a.LoginLimiter != nil {
-		a.LoginLimiter.RecordSuccess(limiterKey, clientIP)
-	}
+	att.Succeed()
 
 	id := auth.Identity{
 		Username:     osUser,
@@ -444,17 +598,16 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		email := strings.ToLower(strings.TrimSpace(req.Email))
-		// Pre-resolution lockout check — symmetric with the login path
-		// so a setup-endpoint probe can't bypass the limiter that the
-		// login endpoint enforces.
-		if a.LoginLimiter != nil {
-			if retryAfter := a.LoginLimiter.Check(email, clientIP); retryAfter > 0 {
-				w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
-				writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
-				return
-			}
-		}
+		// The same lockout key as the login path (userLimiterKey), checked
+		// before any differing answer, so a setup-endpoint probe can't
+		// bypass the limiter that the login endpoint enforces.
 		entityID, name, ambiguous := a.resolveLoginEntityByEmail(email)
+		limiterKey := userLimiterKey(entityID, email)
+		att, locked := a.beginLogin(w, limiterKey, clientIP)
+		if locked {
+			return
+		}
+		defer att.End()
 		// Both "unknown email" and "ambiguous email" return the same
 		// generic rejection. Distinct messages would let an attacker
 		// probe the setup endpoint to enumerate which emails are on
@@ -462,15 +615,23 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		// the per-(email, IP) limiter so repeated probing trips the
 		// same lockout the login endpoint uses.
 		if ambiguous || entityID == "" {
-			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(email, clientIP)
-			}
+			att.Fail()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account setup is not available for this email. Please contact your administrator."})
 			return
 		}
 		username := strings.ToLower(entityID)
-		if _, err := users.Ensure(a.DB, username, name, email, req.Password); err != nil {
+		// Setup only gives a first password: it never authenticates an
+		// account that already has one. That account signs in through
+		// the login action, and a setup for it is refused like a wrong
+		// password, counted, with the tally left as it is.
+		created, err := users.SetInitialPassword(a.DB, username, name, email, req.Password)
+		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to create account"})
+			return
+		}
+		if !created {
+			att.Fail()
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		userType := a.detectUserType(entityID)
@@ -487,9 +648,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		// classgo tile on their cloudbox dashboard. No-op when outpost
 		// isn't wired.
 		a.ProvisionUser(email, name, "user")
-		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordSuccess(email, clientIP)
-		}
+		att.Succeed()
 		log.Printf("User setup + login: %s (%s, %s)", name, username, userType)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": PrefixPath(r, "/profile")})
 
@@ -503,47 +662,39 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		email := strings.ToLower(strings.TrimSpace(req.Email))
-		// Per-email + per-IP lockout. Checked BEFORE the credential
-		// lookup so a locked-out caller can't probe whether an email
-		// exists by timing the response.
-		if a.LoginLimiter != nil {
-			if retryAfter := a.LoginLimiter.Check(email, clientIP); retryAfter > 0 {
-				w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
-				writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
-				return
-			}
-		}
+		// Per-account + per-IP lockout, keyed like the switcher's user
+		// add (userLimiterKey) so the two share one budget per account.
+		// Checked BEFORE any credential check or differing answer, so a
+		// locked-out caller learns nothing about the email.
 		entityID, displayName, ambiguous := a.resolveLoginEntityByEmail(email)
+		limiterKey := userLimiterKey(entityID, email)
+		att, locked := a.beginLogin(w, limiterKey, clientIP)
+		if locked {
+			return
+		}
+		defer att.End()
 		if ambiguous {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is associated with more than one account. Please contact your administrator."})
 			return
 		}
 		if entityID == "" {
-			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(email, clientIP)
-			}
+			att.Fail()
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		username := strings.ToLower(entityID)
 		user, err := users.Get(a.DB, username)
 		if err != nil || user == nil {
-			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(email, clientIP)
-			}
+			att.Fail()
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		if err := users.VerifyPassword(user, req.Password); err != nil {
-			if a.LoginLimiter != nil {
-				a.LoginLimiter.RecordFailure(email, clientIP)
-			}
+			att.Fail()
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
-		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordSuccess(email, clientIP)
-		}
+		att.Succeed()
 		userType := a.detectUserType(entityID)
 		if user.Nickname != "" {
 			displayName = user.Nickname
@@ -576,21 +727,59 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		email := strings.ToLower(strings.TrimSpace(req.Email))
-		// If the email is already attached to a different entity, the
-		// caller is the wrong person trying to claim someone else's
-		// identity. Block at the door.
-		if existingID, _, _ := a.resolveLoginEntityByEmail(email); existingID != "" {
-			existingByName := a.findEntityByName(req.FirstName, req.LastName)
-			if existingByName != "" && existingByName != existingID {
-				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is already associated with a different account."})
+		// Signup gives a first password, so it goes through the same
+		// account/address lockout reservation as setup and login, before
+		// anything changes the roster or issues a session. The account is
+		// the entity the name names, else the one the email names; a new
+		// person is keyed on the email (userLimiterKey's unresolved key).
+		//
+		// The binding is read again once the reservation is held: a signup
+		// queued behind another may find the email or name bound meanwhile,
+		// and then takes the reservation of the account they now name.
+		var existingID, existingByName string
+		var ambiguous bool
+		var att *LoginAttempt
+		for tries := 0; ; tries++ {
+			existingID, _, ambiguous = a.resolveLoginEntityByEmail(email)
+			existingByName = a.findEntityByName(req.FirstName, req.LastName)
+			key := userLimiterKey(firstNonEmpty(existingByName, existingID), email)
+			next, locked := a.beginLogin(w, key, clientIP)
+			if locked {
+				return
+			}
+			existingID, _, ambiguous = a.resolveLoginEntityByEmail(email)
+			existingByName = a.findEntityByName(req.FirstName, req.LastName)
+			if userLimiterKey(firstNonEmpty(existingByName, existingID), email) == key {
+				att = next
+				break
+			}
+			next.End()
+			if tries >= 3 {
+				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "Signup is busy for this account. Please try again."})
 				return
 			}
 		}
+		defer att.End()
+		// An email already on the roster belongs to that entity only: a
+		// signup under another name (or under no roster name) never binds it
+		// a second time.
+		if ambiguous || (existingID != "" && existingByName != existingID) {
+			att.Fail()
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is already associated with a different account."})
+			return
+		}
 		// Find existing student by name, or create a new one with the
-		// supplied email.
-		entityID := a.findEntityByName(req.FirstName, req.LastName)
+		// supplied email. Both claim the email atomically: the write
+		// happens only while no live roster entity has that email.
+		entityID := existingByName
 		if entityID == "" {
-			entityID = a.createStudent(req.FirstName, req.LastName, email)
+			var taken bool
+			entityID, taken = a.createStudent(req.FirstName, req.LastName, email)
+			if taken {
+				att.Fail()
+				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is already associated with a different account."})
+				return
+			}
 			if entityID == "" {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to create student record"})
 				return
@@ -601,8 +790,13 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			_, existingEmail := a.lookupEntity(entityID)
 			existingEmail = strings.ToLower(strings.TrimSpace(existingEmail))
 			if existingEmail == "" {
-				a.setEntityEmail(entityID, email)
+				if !a.setEntityEmail(entityID, email) {
+					att.Fail()
+					writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "This email is already associated with a different account."})
+					return
+				}
 			} else if existingEmail != email {
+				att.Fail()
 				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "An account for this name is already registered under a different email. Please contact your administrator."})
 				return
 			}
@@ -611,6 +805,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		username := strings.ToLower(entityID)
 		existingUser, _ := users.Get(a.DB, username)
 		if existingUser != nil && existingUser.PasswordHash != "" {
+			att.Fail()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account already exists. If you forgot your password, please check with your administrator."})
 			return
 		}
@@ -619,8 +814,14 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		if n, _ := a.lookupEntity(entityID); n != "" {
 			name = n
 		}
-		if _, err := users.Ensure(a.DB, username, name, email, req.Password); err != nil {
+		created, err := users.SetInitialPassword(a.DB, username, name, email, req.Password)
+		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to create account"})
+			return
+		}
+		if !created {
+			att.Fail()
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "Account already exists. If you forgot your password, please check with your administrator."})
 			return
 		}
 		userType := a.detectUserType(entityID)
@@ -633,9 +834,7 @@ func (a *App) HandleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		a.addOrCreateSession(r, w, id)
 		a.ProvisionUser(email, name, "user")
-		if a.LoginLimiter != nil {
-			a.LoginLimiter.RecordSuccess(email, clientIP)
-		}
+		att.Succeed()
 		log.Printf("User signup: %s (%s, %s)", name, username, userType)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "user", "redirect": PrefixPath(r, "/profile")})
 
@@ -751,8 +950,17 @@ func (a *App) resolveLoginEntityByEmail(email string) (entityID, name string, am
 	return matches[0].id, matches[0].name, false
 }
 
-// createStudent inserts a new student with an auto-generated ID and returns the ID.
-func (a *App) createStudent(firstName, lastName, email string) string {
+// emailFreeClause is the SQL condition, with one email parameter, that no
+// live student, parent or teacher has that email (in any letter case).
+const emailFreeClause = `NOT EXISTS (SELECT 1 FROM students WHERE deleted = 0 AND LOWER(COALESCE(email,'')) = LOWER(?1))
+	AND NOT EXISTS (SELECT 1 FROM parents WHERE deleted = 0 AND LOWER(COALESCE(email,'')) = LOWER(?1))
+	AND NOT EXISTS (SELECT 1 FROM teachers WHERE deleted = 0 AND LOWER(COALESCE(email,'')) = LOWER(?1))`
+
+// createStudent inserts a new student with an auto-generated ID and the given
+// email, and returns the ID. The insert claims the email atomically: it
+// happens only while no live roster entity has that email; otherwise nothing
+// is written and taken is true. It returns ("", false) on a database error.
+func (a *App) createStudent(firstName, lastName, email string) (id string, taken bool) {
 	// Generate next student ID: find max numeric suffix and increment
 	var maxID string
 	a.DB.QueryRow("SELECT id FROM students WHERE id LIKE 'S%' ORDER BY CAST(SUBSTR(id, 2) AS INTEGER) DESC LIMIT 1").Scan(&maxID)
@@ -762,34 +970,38 @@ func (a *App) createStudent(firstName, lastName, email string) string {
 		nextNum++
 	}
 	newID := fmt.Sprintf("S%03d", nextNum)
-	_, err := a.DB.Exec(
-		"INSERT INTO students (id, first_name, last_name, email, active) VALUES (?, ?, ?, ?, 1)",
-		newID, firstName, lastName, email,
+	res, err := a.DB.Exec(
+		"INSERT INTO students (id, first_name, last_name, email, active) SELECT ?2, ?3, ?4, ?1, 1 WHERE "+emailFreeClause,
+		email, newID, firstName, lastName,
 	)
 	if err != nil {
 		log.Printf("createStudent error: %v", err)
-		return ""
+		return "", false
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", true
 	}
 	log.Printf("Created new student: %s %s (%s)", firstName, lastName, newID)
-	return newID
+	return newID, false
 }
 
-// setEntityEmail backfills the email column for an existing entity. Used
-// during signup when an existing student/parent/teacher row has no email
-// on file. Returns silently on no-match — the signup case has already
-// resolved the entity ID so this should always hit.
-func (a *App) setEntityEmail(entityID, email string) {
+// setEntityEmail backfills the email column for an existing entity that has
+// none, during signup. The update claims the email atomically: it happens
+// only while no live roster entity has that email. It reports whether the
+// email was set.
+func (a *App) setEntityEmail(entityID, email string) bool {
 	for _, tbl := range []string{"students", "parents", "teachers"} {
 		res, err := a.DB.Exec(
-			fmt.Sprintf("UPDATE %s SET email = ? WHERE id = ? AND COALESCE(email,'') = ''", tbl),
+			fmt.Sprintf("UPDATE %s SET email = ?1 WHERE id = ?2 AND COALESCE(email,'') = '' AND ", tbl)+emailFreeClause,
 			email, entityID,
 		)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n > 0 {
-				return
+				return true
 			}
 		}
 	}
+	return false
 }
 
 // findEntityByName searches students, parents, teachers by first+last name and returns the entity ID.
@@ -814,6 +1026,40 @@ func (a *App) detectUserType(entityID string) string {
 		err := a.DB.QueryRow(fmt.Sprintf("SELECT id FROM %s WHERE id = ?", tbl.name), entityID).Scan(&id)
 		if err == nil {
 			return tbl.typ
+		}
+	}
+	return ""
+}
+
+// userLimiterKey is the LoginLimiter key of a user credential check, shared
+// by /api/login (login and first-time setup) and the switcher's user add so
+// they spend one budget per account: "user:" and the lower-cased entity id for
+// a known account, whichever form the caller typed. A caller whose email or id
+// resolves to no single account gets a separate fallback key,
+// "unresolved:" and the lower-cased email or id.
+func userLimiterKey(entityID, typed string) string {
+	if id := strings.ToLower(strings.TrimSpace(entityID)); id != "" {
+		return "user:" + id
+	}
+	return "unresolved:" + strings.ToLower(strings.TrimSpace(typed))
+}
+
+// canonicalAccountID maps an entity id typed in any case to the known
+// account's id: the local credential row (users are keyed on the lower-cased
+// entity id) or a student, parent or teacher with that id. It returns "" when
+// no account has that id.
+func (a *App) canonicalAccountID(typed string) string {
+	id := strings.TrimSpace(typed)
+	if id == "" {
+		return ""
+	}
+	if u, err := users.Get(a.DB, strings.ToLower(id)); err == nil && u != nil {
+		return u.Username
+	}
+	for _, tbl := range []string{"students", "parents", "teachers"} {
+		var found string
+		if a.DB.QueryRow(fmt.Sprintf("SELECT id FROM %s WHERE LOWER(id) = LOWER(?)", tbl), id).Scan(&found) == nil {
+			return found
 		}
 	}
 	return ""
@@ -874,10 +1120,7 @@ func (a *App) addOrCreateSession(r *http.Request, w http.ResponseWriter, id auth
 		}
 	}
 	// No existing session — create a new one.
-	token = a.Sessions.CreateWithDisplayName(id.Username, id.Role, id.UserType, id.EntityID, id.DisplayName)
-	if id.IsSuperAdmin {
-		a.Sessions.SetSuperAdmin(token)
-	}
+	token = a.Sessions.CreateIdentity(id)
 	auth.SetSessionCookie(w, token)
 	return token
 }
@@ -967,22 +1210,32 @@ func (a *App) HandleSettings(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ClientIP extracts the real client IP from the request.
+// ClientIP returns the client address the request came from. The
+// X-Forwarded-For and X-Real-IP headers are trusted only on a request whose
+// Outpost signature OutpostSSO has verified (outpostVerified): Outpost, the
+// only proxy in front of ClassGo, overwrites X-Forwarded-For on what it
+// signs. Every other request — LAN-direct, unsigned or badly signed, from a
+// loopback peer or not — uses the socket peer (RemoteAddr), so a caller
+// cannot choose the address the lockouts, the check-in rate limit and the
+// check-in audit see.
 func ClientIP(r *http.Request) string {
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		if idx := strings.Index(fwd, ","); idx != -1 {
-			return strings.TrimSpace(fwd[:idx])
-		}
-		return strings.TrimSpace(fwd)
+	peer := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(peer); err == nil {
+		peer = host
 	}
-	if ip := r.Header.Get("X-Real-IP"); ip != "" {
+	if !outpostVerified(r) {
+		return peer
+	}
+	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+		first, _, _ := strings.Cut(fwd, ",")
+		if first = strings.TrimSpace(first); first != "" {
+			return first
+		}
+	}
+	if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); ip != "" {
 		return ip
 	}
-	host := r.RemoteAddr
-	if idx := strings.LastIndex(host, ":"); idx != -1 {
-		return host[:idx]
-	}
-	return host
+	return peer
 }
 
 // ValidatePIN checks the PIN based on the current mode.

@@ -703,10 +703,14 @@
 
                 <!-- Execute Button -->
                 <div id="import-execute-area" class="hidden flex items-center gap-4 mt-6">
+                    {{if .IsSuperAdmin}}
                     <button onclick="executeImport()" id="import-execute-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2.5 rounded-lg transition font-medium flex items-center gap-2">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
                         Execute Import
                     </button>
+                    {{else}}
+                    <p id="import-execute-note" class="text-sm text-gray-500 dark:text-gray-400">Executing an import is a superadmin action on the local network.</p>
+                    {{end}}
                     <div id="import-result" class="hidden text-sm px-4 py-2 rounded-lg"></div>
                 </div>
             </section>
@@ -2563,7 +2567,10 @@
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(body)
                 });
-                const data = await res.json();
+                // Executing an import is a superadmin action, LAN only.
+                const data = (res.status === 403 || res.status === 404)
+                    ? { ok: false, error: 'Executing an import requires the superadmin on the local network' }
+                    : await res.json();
                 const resultEl = document.getElementById('import-result');
                 if (data.ok) {
                     resultEl.className = 'text-sm px-4 py-2 rounded-lg bg-green-100 text-green-700';

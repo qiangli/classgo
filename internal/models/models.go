@@ -48,8 +48,9 @@ type Config struct {
 //
 //   - SSO: when true, requests that arrive via the matrix tunnel
 //     (identified by the X-Forwarded-Prefix header outpost stamps)
-//     and carry Remote-User / Remote-Email / Remote-Groups are
-//     auto-logged-in. Lets a cloudbox-authenticated user reach classgo
+//     and carry a valid Outpost signature over the X-Periscope-User
+//     email are auto-logged-in when classgo's roster or configured
+//     administrator emails know that email. Lets a cloudbox-authenticated user reach classgo
 //     without typing classgo's own password. Direct LAN/loopback
 //     requests never carry these headers (outpost strips them
 //     server-side), so this toggle is safe to leave on even when
@@ -77,7 +78,7 @@ type OutpostConfig struct {
 	// SSOSecret is the HMAC key the operator pastes from `outpost apps
 	// secret <name>`. Outpost stamps X-Outpost-Identity-Sig with this
 	// secret on every proxied request; classgo verifies the signature
-	// before trusting Remote-User / Remote-Groups. Empty disables SSO
+	// before trusting the signed X-Periscope-User. Empty disables SSO
 	// authn (and logs a one-line bootstrap hint at startup) so the
 	// trusted headers are ignored — closes the LAN spoof window that
 	// the X-Forwarded-Prefix presence check alone wouldn't close.

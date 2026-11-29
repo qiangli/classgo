@@ -1,0 +1,33 @@
+# The launcher's gotest verb refuses what is not one pinned test (shapeware
+# spec §6). These cases cannot be acceptance lines: the lint (gotest-form)
+# admits only well-formed pins there. Run from the INSTALLED folder after
+# the build step; prints PASS|FAIL <case>; exit 1 on any FAIL.
+# Usage: bashy --bashsharp checks/gotest-refusals.bsh
+set -u
+export BASHY_HINTS=off
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+launcher=${SHAPEWARE_BIN:-$here/.shapeware/bin}/session
+[[ -x $launcher ]] || { echo "FAIL gotest-refusals no launcher at $launcher: run the build step"; exit 1; }
+fail=0
+# case PKG NAME RC OUT: exit status RC and output containing OUT.
+case_() {
+  local got rc
+  got=$("$launcher" gotest "$1" "$2" 2>&1)
+  rc=$?
+  if [[ $rc -eq $3 && $got == *"$4"* ]]; then
+    echo "PASS gotest-refusals $1 $2 => $3"
+  else
+    echo "FAIL gotest-refusals $1 $2 => $3 (exit $rc, got: $got)"
+    fail=1
+  fi
+}
+case_ ./... TestLogoutOverCloud 2 "gotest takes one package"
+case_ ./internal/... TestLogoutOverCloud 2 "gotest takes one package"
+case_ ./internal/../ TestLogoutOverCloud 2 "gotest takes one package"
+case_ internal/handlers TestLogoutOverCloud 2 "gotest takes one package"
+case_ . 'Test.*' 2 "gotest takes one top-level test name"
+case_ . 'TestLogout|TestOutpost' 2 "gotest takes one top-level test name"
+case_ . NotATest 2 "gotest takes one top-level test name"
+case_ . TestLogout 1 "FAIL TestLogout"
+case_ . TestLogoutOverCloud 0 "PASS TestLogoutOverCloud"
+exit $fail

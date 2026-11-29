@@ -45,6 +45,9 @@ type LoginLimiter struct {
 	ipFails     map[string][]time.Time // key = ip
 	emailLocked map[string]time.Time
 	ipLocked    map[string]time.Time
+	inFlight    map[string]*attemptLock // key = email + "\x00" + ip
+	ipPending   map[string]int          // key = ip; attempts reserved and not yet ended
+	ipFreed     *sync.Cond              // on mu; signalled when an attempt ends
 
 	PerEmailMax    int
 	PerEmailWindow time.Duration
@@ -65,12 +68,15 @@ func NewLoginLimiter() *LoginLimiter {
 		ipFails:        make(map[string][]time.Time),
 		emailLocked:    make(map[string]time.Time),
 		ipLocked:       make(map[string]time.Time),
+		inFlight:       make(map[string]*attemptLock),
+		ipPending:      make(map[string]int),
 		PerEmailMax:    5,
 		PerEmailWindow: 10 * time.Minute,
 		PerIPMax:       50,
 		PerIPWindow:    10 * time.Minute,
 		LockoutWindow:  15 * time.Minute,
 	}
+	l.ipFreed = sync.NewCond(&l.mu)
 	go func() {
 		for range time.Tick(5 * time.Minute) {
 			l.cleanup()
@@ -79,13 +85,131 @@ func NewLoginLimiter() *LoginLimiter {
 	return l
 }
 
+// attemptLock serializes the attempts on one (account, address) pair; refs
+// counts the attempts holding or waiting for it.
+type attemptLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// LoginAttempt is one credential check reserved with Begin. Until it ends,
+// no other attempt on the same (account, address) pair runs, so a burst of
+// concurrent requests cannot all pass the lockout check before the first
+// failure is recorded: each waits for the one before it to record its
+// outcome. Record the outcome with Fail or Succeed, and always call End
+// (deferred). All methods are nil-safe (no limiter configured).
+type LoginAttempt struct {
+	l         *LoginLimiter
+	email, ip string
+	lock      *attemptLock
+	reserved  bool // holds one unit of the address's capacity
+	recorded  bool
+	ended     bool
+}
+
+// Begin reserves an attempt for (email, ip): it waits for any earlier
+// attempt on the same pair to end, then checks the lockout. A positive
+// duration means locked: the attempt is already ended and nil is returned.
+//
+// The attempt also reserves capacity on the address: the failures the
+// address has recorded in PerIPWindow plus its attempts in flight never
+// exceed PerIPMax. When the address is full, Begin waits for an attempt on
+// it to end and then checks again, so concurrent attempts on different
+// accounts from one address cannot pass the per-address bound before their
+// failures are recorded.
+func (l *LoginLimiter) Begin(email, ip string) (*LoginAttempt, time.Duration) {
+	if l == nil {
+		return nil, 0
+	}
+	key := emailIPKey(email, ip)
+	l.mu.Lock()
+	lk := l.inFlight[key]
+	if lk == nil {
+		lk = &attemptLock{}
+		l.inFlight[key] = lk
+	}
+	lk.refs++
+	l.mu.Unlock()
+
+	lk.mu.Lock()
+	att := &LoginAttempt{l: l, email: email, ip: ip, lock: lk}
+	l.mu.Lock()
+	for {
+		if retry := l.lockedLocked(email, ip, time.Now()); retry > 0 {
+			l.mu.Unlock()
+			att.End()
+			return nil, retry
+		}
+		if ip == "" || l.PerIPMax <= 0 {
+			break
+		}
+		l.ipFails[ip] = pruneOlderThan(l.ipFails[ip], time.Now().Add(-l.PerIPWindow))
+		if len(l.ipFails[ip])+l.ipPending[ip] < l.PerIPMax {
+			break
+		}
+		l.ipFreed.Wait()
+	}
+	if ip != "" {
+		l.ipPending[ip]++
+		att.reserved = true
+	}
+	l.mu.Unlock()
+	return att, 0
+}
+
+// Fail records a failed credential check for the attempt (once).
+func (a *LoginAttempt) Fail() {
+	if a == nil || a.recorded || a.ended {
+		return
+	}
+	a.recorded = true
+	a.l.RecordFailure(a.email, a.ip)
+}
+
+// Succeed records a good credential for the attempt (once).
+func (a *LoginAttempt) Succeed() {
+	if a == nil || a.recorded || a.ended {
+		return
+	}
+	a.recorded = true
+	a.l.RecordSuccess(a.email, a.ip)
+}
+
+// End releases the attempt's reservation; the next waiting attempt on the
+// same pair then checks the lockout with this one's outcome recorded.
+func (a *LoginAttempt) End() {
+	if a == nil || a.ended {
+		return
+	}
+	a.ended = true
+	key := emailIPKey(a.email, a.ip)
+	a.l.mu.Lock()
+	if a.reserved {
+		a.reserved = false
+		if a.l.ipPending[a.ip]--; a.l.ipPending[a.ip] <= 0 {
+			delete(a.l.ipPending, a.ip)
+		}
+		a.l.ipFreed.Broadcast()
+	}
+	a.lock.refs--
+	if a.lock.refs == 0 {
+		delete(a.l.inFlight, key)
+	}
+	a.l.mu.Unlock()
+	a.lock.mu.Unlock()
+}
+
 // Check returns the remaining lockout duration when the caller is
 // currently locked out; zero means "proceed". The longer of the
 // per-(email, IP) and per-IP lockouts wins.
 func (l *LoginLimiter) Check(email, ip string) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := time.Now()
+	return l.lockedLocked(email, ip, time.Now())
+}
+
+// lockedLocked is Check with l.mu held.
+func (l *LoginLimiter) lockedLocked(email, ip string, now time.Time) time.Duration {
 	var worst time.Duration
 	if until, ok := l.emailLocked[emailIPKey(email, ip)]; ok {
 		if remaining := until.Sub(now); remaining > 0 {

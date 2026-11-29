@@ -211,7 +211,8 @@ test.describe('Soft-deleted student side effects', () => {
     });
 
     // Should be searchable before delete
-    let searchRes = await fetch(`${BASE_URL}/api/users/search?q=Deleteme`);
+    // The people search is admin-only: send the admin session.
+    let searchRes = await fetch(`${BASE_URL}/api/users/search?q=Deleteme`, { headers: { Cookie: cookie } });
     let results = await searchRes.json();
     let found = results.find((r: any) => r.id === studentId);
     expect(found).toBeTruthy();
@@ -220,7 +221,7 @@ test.describe('Soft-deleted student side effects', () => {
     await dataCRUD(cookie, { action: 'delete', type: 'students', id: studentId });
 
     // Should no longer appear in search
-    searchRes = await fetch(`${BASE_URL}/api/users/search?q=Deleteme`);
+    searchRes = await fetch(`${BASE_URL}/api/users/search?q=Deleteme`, { headers: { Cookie: cookie } });
     results = await searchRes.json();
     found = results.find((r: any) => r.id === studentId);
     expect(found).toBeUndefined();

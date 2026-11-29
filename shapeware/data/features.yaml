@@ -1,0 +1,169 @@
+# The DAG runs the ordered, measured examples in CONTRACT.md.
+- id: lifecycle
+  status: verified
+  critical: false
+  effort: 2
+  intent: Run the sandbox process on a random port and stop it with its database retained.
+  acceptance:
+    - >-
+      cg-data status --json => {"running":false}
+- id: export-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: Redirect anonymous and non-admin callers to the admin login on every export route.
+  acceptance:
+    - >-
+      cg-data gates anonymous exports --json => {"/admin/export":{"cache":"no-cache, no-store, must-revalidate","location":"/admin/login","status":302,"type":"text/html; charset=utf-8"},"/admin/export/csv/zip":{"cache":"no-cache, no-store, must-revalidate","location":"/admin/login","status":302,"type":"text/html; charset=utf-8"},"/admin/export/csv?type=rooms":{"cache":"no-cache, no-store, must-revalidate","location":"/admin/login","status":302,"type":"text/html; charset=utf-8"},"/admin/export/xlsx":{"cache":"no-cache, no-store, must-revalidate","location":"/admin/login","status":302,"type":"text/html; charset=utf-8"}}
+- id: export-attendance
+  status: verified
+  critical: true
+  effort: 2
+  intent: Download the student and teacher attendance CSV with optional date filtering.
+  acceptance:
+    - >-
+      cg-data export owner /admin/export --json => {"cache":"no-cache, no-store, must-revalidate","data":{"header":["ID","Name","Type","Device Type","Check In","Check Out","Duration"],"rows":3},"disposition":"attachment; filename=\"classgo-export-<DATE>.csv\"","location":null,"status":200,"type":"text/csv"}
+- id: export-workbook
+  status: verified
+  critical: true
+  effort: 2
+  intent: Download the XLSX file and inspect the sheet names, headers and row counts.
+  acceptance:
+    - >-
+      cg-data export admin /admin/export/xlsx --json => {"cache":"no-cache, no-store, must-revalidate","data":{"Attendance":{"header":["Student ID","Student Name","Device Type","Check In","Check Out","Duration"],"rows":2},"Parents":{"header":["id","first_name","last_name","email","phone","email2","phone2","address","notes"],"rows":8},"Rooms":{"header":["id","name","capacity","notes"],"rows":5},"Schedules":{"header":["id","day_of_week","start_time","end_time","teacher_id","room_id","subject","student_ids","effective_from","effective_until","type"],"rows":11},"Sheet1":{"header":[],"rows":0},"Students":{"header":["id","first_name","last_name","grade","school","parent_id","email","phone","address","notes","dob","birthplace","years_in_us","first_language","previous_schools","courses_outside","english_name","package","major","enroll_term","graduation","active"],"rows":12},"Teachers":{"header":["id","first_name","last_name","email","phone","address","subjects","active"],"rows":4}},"disposition":"attachment; filename=\"classgo-export-<DATE>.xlsx\"","location":null,"status":200,"type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+- id: export-entities
+  status: verified
+  critical: true
+  effort: 2
+  intent: Download an entity CSV or an archive of the five entity CSVs.
+  acceptance:
+    - >-
+      cg-data export admin /admin/export/csv/zip --json => {"cache":"no-cache, no-store, must-revalidate","data":{"parents.csv":{"header":["id","first_name","last_name","email","phone","address","notes"],"rows":8},"rooms.csv":{"header":["id","name","capacity","notes"],"rows":5},"schedules.csv":{"header":["id","day_of_week","start_time","end_time","teacher_id","room_id","subject","student_ids","effective_from","effective_until"],"rows":11},"students.csv":{"header":["id","first_name","last_name","grade","school","parent_id","email","phone","address","notes","english_name","package","major","enroll_term","graduation","active"],"rows":12},"teachers.csv":{"header":["id","first_name","last_name","email","phone","address","subjects","active"],"rows":4}},"disposition":"attachment; filename=\"classgo-csv-<DATE>.zip\"","location":null,"status":200,"type":"application/zip"}
+- id: import-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: Require admin access to upload and preview, LAN and cloud; executing an import is LAN-only superadmin (404 over the cloud).
+  acceptance:
+    - >-
+      cg-data gates anonymous imports --json => {"/api/v1/import/execute":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/import/upload":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+    - >-
+      cg-data request admin POST /api/v1/import/execute '{"upload_id":"missing"}' --json => {"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"}
+- id: import-errors
+  status: verified
+  critical: true
+  effort: 2
+  intent: Report upload and execute validation errors before importing.
+  acceptance:
+    - >-
+      cg-data request admin GET /api/v1/import/upload --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+- id: destructive-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: Refuse anonymous, ordinary admin and signed superadmin SSO callers on destructive routes.
+  acceptance:
+    - >-
+      cg-data gates anonymous destructive --json => {"/api/v1/purge":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/purge/bulk":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/purge/preview?type=students":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"/api/v1/restore":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+- id: destructive-lan-only
+  status: verified
+  critical: true
+  effort: 1
+  resolves: KI-3
+  intent: Restore, purge preview, purge and bulk purge are LAN-only; every cloud-tunnel request gets 404, a signed admin's included.
+  acceptance:
+    - >-
+      cg-data gates forwarded destructive --json => {"/api/v1/purge":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/purge/bulk":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/purge/preview?type=students":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/restore":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"}}
+    - >-
+      cg-data gates admin destructive --json => {"/api/v1/purge":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/purge/bulk":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/purge/preview?type=students":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"},"/api/v1/restore":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"}}
+- id: restore
+  status: verified
+  critical: true
+  effort: 2
+  intent: Clear all soft-delete markers of an existing entity by type and ID.
+  acceptance:
+    - >-
+      cg-data request owner GET /api/v1/restore --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+- id: purge-preview
+  status: verified
+  critical: true
+  effort: 2
+  intent: Count dependent rows for one ID and aggregate counts for a soft-deleted tab.
+  acceptance:
+    - >-
+      cg-data request owner POST /api/v1/purge/preview '{}' --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+- id: purge-single
+  status: verified
+  critical: true
+  effort: 2
+  intent: Purge a soft-deleted row under strict, cascade or detach mode.
+  acceptance:
+    - >-
+      cg-data request owner GET /api/v1/purge --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+- id: purge-bulk
+  status: verified
+  critical: true
+  effort: 2
+  intent: Purge soft-deleted rows and report skipped rows and their reasons.
+  acceptance:
+    - >-
+      cg-data request owner GET /api/v1/purge/bulk --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+- id: rebuild
+  status: verified
+  critical: false
+  effort: 2
+  intent: Rebuild the spreadsheet indexes on startup and continue serving.
+  acceptance:
+    - >-
+      cg-data roster --json => {"attendance":1,"import_log":1,"parents":8,"rooms":3,"schedules":11,"students":10,"teacher_attendance":1,"teachers":4}
+- id: watcher
+  status: verified
+  critical: false
+  effort: 2
+  intent: Re-index the spreadsheet after a qualifying event in the watched data directory.
+  acceptance:
+    - >-
+      cg-data watch nested --json => {"room":"Lift Lab"}
+- id: namelist
+  status: verified
+  critical: true
+  effort: 2
+  intent: Preview and apply name list imports with conflict decisions.
+  acceptance:
+    - >-
+      cg-data upload admin examples/namelist.csv file --json => {"body":{"format":"namelist","preview":{"conflicts":[{"differences":["grade"],"entry":{"address":"","email":"","english_name":"","enroll_term":"","first_name":"Alice","grade":"99","graduation":"","group_label":"Alpha","last_name":"Wang","major":"","package":"","parent_email":"","parent_name":"","parent_phone":"","phone":"","row_index":2,"school":"","student_name":"Alice Wang"},"existing":{"active":true,"address":"","birthplace":"China","courses_outside":"","deleted":false,"dob":"","email":"<STUDENT_EMAIL>","english_name":"","enroll_term":"","first_language":"Mandarin","first_name":"Alice","grade":"6","graduation":"","id":"S001","last_name":"Wang","major":"","notes":"","package":"","parent_id":"P001","phone":"","previous_schools":"","profile_status":"","require_pin":false,"school":"Lincoln Middle","years_in_us":"6"},"existing_id":"S001"}],"filename":"namelist.csv","matches":[{"address":"","email":"","english_name":"","enroll_term":"","first_name":"Bob","grade":"","graduation":"","group_label":"Alpha","last_name":"Wang","major":"","package":"","parent_email":"","parent_name":"","parent_phone":"","phone":"","row_index":3,"school":"","student_name":"Bob Wang"}],"new_entries":[{"address":"","email":"","english_name":"","enroll_term":"","first_name":"Lift","grade":"8","graduation":"","group_label":"Alpha","last_name":"Student","major":"","package":"","parent_email":"","parent_name":"","parent_phone":"","phone":"","row_index":1,"school":"Demo School","student_name":"Lift Student"}],"total_rows":3},"upload_id":"<UPLOAD>"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: data-import
+  status: verified
+  critical: true
+  effort: 2
+  intent: Preview and apply header-based spreadsheet data imports.
+  acceptance:
+    - >-
+      cg-data upload admin examples/rooms.csv file --json => {"body":{"filename":"rooms.csv","format":"data","summary":{"parents":0,"rooms":2,"schedules":0,"students":0,"teachers":0},"upload_id":"<UPLOAD>"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: watch-nested-csv
+  status: tbd
+  critical: false
+  effort: 2
+  resolves: KI-1
+  intent: Reimport after a write to a CSV under data/csv with no second event or restart.
+  acceptance:
+    - >-
+      cg-data watch nested --json => {"room":"Watched Lab"}
+- id: import-preserves-absent-entities
+  status: tbd
+  critical: true
+  effort: 3
+  resolves: KI-2
+  intent: A rooms CSV replaces rooms and preserves entity indexes absent from the file.
+  acceptance:
+    - >-
+      cg-data roster --json => {"attendance":1,"import_log":0,"parents":8,"rooms":2,"schedules":11,"students":13,"teacher_attendance":1,"teachers":4}
+- id: reimport-exported-workbook
+  status: tbd
+  critical: true
+  effort: 2
+  resolves: KI-4
+  intent: Accept an XLSX produced by the app as a data-format preview with the populated sheets.
+  acceptance:
+    - >-
+      cg-data reupload-workbook admin --json => {"body":{"filename":"export.xlsx","format":"data","summary":{"parents":8,"rooms":5,"schedules":11,"students":12,"teachers":4},"upload_id":"<UPLOAD>"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}

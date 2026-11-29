@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"classgo/internal/auth"
@@ -131,6 +132,8 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	clientIP := ClientIP(r)
+
 	switch req.Type {
 	case "guest":
 		id := auth.GuestIdentity()
@@ -143,19 +146,35 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "index": idx, "redirect": PrefixPath(r, "/kiosk")})
 
 	case "admin":
+		// Admin sign-in is LAN-only, like /admin/api/login: over the cloud
+		// tunnel an admin identity comes only from Outpost SSO.
+		if IsCloudRequest(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Admin sign-in is available on the local network only"})
+			return
+		}
 		if req.Username == "" || req.Password == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Username and password required"})
 			return
 		}
-		osUser, adminRole := a.resolveAdmin(req.Username)
+		osUser, adminRole, limiterKey := a.resolveAdminAccount(req.Username)
 		if adminRole == "" {
 			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Not authorized as administrator"})
 			return
 		}
+		// The same lockout as /admin/api/login, keyed on the matched
+		// account's stable key, so the two share one budget per account
+		// and address whichever form of the name or alias is typed.
+		att, locked := a.beginLogin(w, limiterKey, clientIP)
+		if locked {
+			return
+		}
+		defer att.End()
 		if err := auth.Authenticate(osUser, req.Password); err != nil {
+			att.Fail()
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
+		att.Succeed()
 		id := auth.Identity{
 			Username:     osUser,
 			Role:         "admin",
@@ -177,15 +196,27 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		username := strings.ToLower(req.EntityID)
+		// The same lockout as /api/login (userLimiterKey): a known
+		// account's budget is shared whether it is reached by email
+		// there or by id here; unknown ids count as failures too.
+		limiterKey := userLimiterKey(a.canonicalAccountID(req.EntityID), req.EntityID)
+		att, locked := a.beginLogin(w, limiterKey, clientIP)
+		if locked {
+			return
+		}
+		defer att.End()
 		user, err := users.Get(a.DB, username)
 		if err != nil || user == nil {
+			att.Fail()
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
 		if err := users.VerifyPassword(user, req.Password); err != nil {
+			att.Fail()
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid credentials"})
 			return
 		}
+		att.Succeed()
 		userType := a.detectUserType(req.EntityID)
 		displayName := user.Nickname
 		if displayName == "" {
@@ -210,4 +241,23 @@ func (a *App) HandleAccountAdd(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid type, must be 'admin', 'user', or 'guest'"})
 	}
+}
+
+// beginLogin reserves a credential check on key and clientIP with the
+// LoginLimiter (LoginLimiter.Begin): attempts on one (account, address) pair
+// run one at a time, each seeing the outcome of the one before. When the pair
+// is locked it writes 429 with Retry-After and returns locked; the caller must
+// then stop. Otherwise the caller records the outcome on the attempt (Fail or
+// Succeed) and defers its End.
+func (a *App) beginLogin(w http.ResponseWriter, key, clientIP string) (att *LoginAttempt, locked bool) {
+	if a.LoginLimiter == nil {
+		return nil, false
+	}
+	att, retryAfter := a.LoginLimiter.Begin(key, clientIP)
+	if retryAfter <= 0 {
+		return att, false
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
+	writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "Too many failed attempts. Please try again later."})
+	return nil, true
 }

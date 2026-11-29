@@ -4,12 +4,18 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"classgo/internal/auth"
 	"classgo/internal/database"
 	"classgo/internal/handlers"
+	"classgo/internal/models"
+	"classgo/internal/users"
 )
 
 // setupSignupTest creates a test app with the local users store for signup/login tests.
@@ -336,6 +342,58 @@ func TestLogin_RateLimitLocksOutAfterFailures(t *testing.T) {
 	}
 }
 
+// TestAccountAdd_RateLimitLocksOutAfterFailures: /api/account/add applies the
+// same lockout as /api/login and /admin/api/login. Five failed user adds for
+// one account from one address lock it (429 with Retry-After, even with the
+// right password); an admin add is refused with 429 before any password check
+// while that administrator is locked, sharing the admin login's budget.
+func TestAccountAdd_RateLimitLocksOutAfterFailures(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+	app.Administrators = []models.Administrator{{Username: "pat", Role: "admin"}}
+
+	signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"mypassword"}`)
+	token := app.Sessions.Create("p010", "user", "parent", "P010")
+	add := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/account/add", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(&http.Cookie{Name: "classgo_session", Value: token})
+		w := httptest.NewRecorder()
+		app.HandleAccountAdd(w, req)
+		return w
+	}
+
+	for i := 0; i < 5; i++ {
+		if w := add(`{"type":"user","entity_id":"S011","password":"wrongpass"}`); w.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: expected 401, got %d", i+1, w.Code)
+		}
+	}
+	w := add(`{"type":"user","entity_id":"s011","password":"mypassword"}`)
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("user add: expected 429 after 5 failures, got %d: %s", w.Code, w.Body.String())
+	}
+	if w.Header().Get("Retry-After") == "" {
+		t.Error("expected Retry-After header on lockout response")
+	}
+
+	// Another account from the same address is not locked.
+	signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"gracepass"}`)
+	if w := add(`{"type":"user","entity_id":"S010","password":"gracepass"}`); w.Code != http.StatusOK {
+		t.Fatalf("other account: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// Lock the admin "pat" for this address (as five failed admin logins
+	// would, under the admin's stable lockout key "admin:pat"); the admin
+	// add then answers 429 before any password check.
+	for i := 0; i < 5; i++ {
+		app.LoginLimiter.RecordFailure("admin:pat", "192.0.2.1")
+	}
+	w = add(`{"type":"admin","username":"pat","password":"anything"}`)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("admin add: expected 429 with Retry-After while locked, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 // ==================== SIGNUP THEN CHECKIN/CHECKOUT ====================
 
 func TestSignupThenCheckinCheckout(t *testing.T) {
@@ -643,4 +701,374 @@ func TestProfileTrackerValues_SaveAndLoad(t *testing.T) {
 func jsonInt(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// TestUserLockoutSharedAcrossLoginAndAccountAdd: /api/login and the
+// switcher's user add spend one lockout budget per account, keyed on the
+// account's entity id: failures by email at /api/login lock the account for
+// an add by id (in any case), and failures by id lock /api/login by email. A
+// caller whose email or id resolves to no account has a separate budget and
+// never locks a known account.
+func TestUserLockoutSharedAcrossLoginAndAccountAdd(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+
+	signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"mypassword"}`)
+	signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"gracepass"}`)
+	token := app.Sessions.Create("p010", "user", "parent", "P010")
+	add := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/account/add", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(&http.Cookie{Name: "classgo_session", Value: token})
+		w := httptest.NewRecorder()
+		app.HandleAccountAdd(w, req)
+		return w
+	}
+
+	// Henry (S011): five failed logins by email lock the add by id.
+	for i := 0; i < 5; i++ {
+		if w := signupJSON(app, `{"action":"login","email":"Henry@Example.com","password":"wrongpass"}`); w.Code != http.StatusUnauthorized {
+			t.Fatalf("login attempt %d: expected 401, got %d", i+1, w.Code)
+		}
+	}
+	if w := add(`{"type":"user","entity_id":"s011","password":"mypassword"}`); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("add by id after 5 login failures: expected 429, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// Grace (S010): five failed adds by id lock the login by email.
+	for i := 0; i < 5; i++ {
+		if w := add(`{"type":"user","entity_id":"S010","password":"wrongpass"}`); w.Code != http.StatusUnauthorized {
+			t.Fatalf("add attempt %d: expected 401, got %d", i+1, w.Code)
+		}
+	}
+	if w := signupJSON(app, `{"action":"login","email":"grace@example.com","password":"gracepass"}`); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("login after 5 add failures: expected 429, got %d", w.Code)
+	}
+
+	// Unresolved emails and ids have their own budget.
+	for i := 0; i < 6; i++ {
+		signupJSON(app, `{"action":"login","email":"nobody@nowhere.test","password":"x"}`)
+		add(`{"type":"user","entity_id":"S999","password":"x"}`)
+	}
+	if w := signupJSON(app, `{"action":"login","email":"nobody@nowhere.test","password":"x"}`); w.Code != http.StatusTooManyRequests {
+		t.Errorf("unknown email after 6 failures: expected 429, got %d", w.Code)
+	}
+	signupJSON(app, `{"action":"signup","first_name":"Ivy","last_name":"Park","email":"ivy@example.com","password":"ivypass1"}`)
+	if w := signupJSON(app, `{"action":"login","email":"ivy@example.com","password":"ivypass1"}`); w.Code != http.StatusOK {
+		t.Errorf("a known account untouched by the unresolved failures: expected 200, got %d", w.Code)
+	}
+}
+
+// TestSetup_ExistingPasswordIsNotAuthentication: setup gives a first password
+// only. For an account that already has one, setup is refused like a wrong
+// password (401, no session, password unchanged), whatever password is sent,
+// and the refusal counts toward the lockout without clearing earlier
+// failures.
+func TestSetup_ExistingPasswordIsNotAuthentication(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+
+	if w := signupJSON(app, `{"action":"setup","email":"henry@example.com","password":"first-pass"}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Fatalf("first setup: status %d body %s", w.Code, w.Body.String())
+	}
+	for _, pw := range []string{"attacker-pass", "first-pass"} {
+		w := signupJSON(app, `{"action":"setup","email":"henry@example.com","password":"`+pw+`"}`)
+		if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "Invalid credentials") {
+			t.Errorf("setup of an account with a password (%s): status %d body %s, want 401 Invalid credentials", pw, w.Code, w.Body.String())
+		}
+		if c := w.Header().Get("Set-Cookie"); strings.Contains(c, "classgo_session=") && !strings.Contains(c, "Max-Age=0") {
+			t.Errorf("setup of an account with a password set a session cookie: %s", c)
+		}
+	}
+	if w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"first-pass"}`); w.Code != http.StatusOK {
+		t.Fatalf("login with the first password: status %d (password changed?)", w.Code)
+	}
+	if w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"attacker-pass"}`); w.Code != http.StatusUnauthorized {
+		t.Fatalf("login with the setup-sent password: status %d, want 401", w.Code)
+	}
+
+	// Lockout: three wrong logins, then two setups make five failures.
+	for i := 0; i < 3; i++ {
+		signupJSON(app, `{"action":"login","email":"henry@example.com","password":"wrong"}`)
+	}
+	for i := 0; i < 2; i++ {
+		signupJSON(app, `{"action":"setup","email":"henry@example.com","password":"first-pass"}`)
+	}
+	if w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"first-pass"}`); w.Code != http.StatusTooManyRequests {
+		t.Errorf("after 3 failed logins and 2 refused setups: status %d, want 429", w.Code)
+	}
+}
+
+// TestSetInitialPassword_CreateOnly: the first call creates the row; a row
+// without a password gets one; a row with a password is never changed.
+func TestSetInitialPassword_CreateOnly(t *testing.T) {
+	app, cleanup := setupTest(t)
+	defer cleanup()
+	db := app.DB
+	ok, err := users.SetInitialPassword(db, "S001", "Alice", "a@example.test", "first")
+	if err != nil || !ok {
+		t.Fatalf("create: ok=%v err=%v", ok, err)
+	}
+	ok, err = users.SetInitialPassword(db, "s001", "Mallory", "m@example.test", "second")
+	if err != nil || ok {
+		t.Fatalf("second call: ok=%v err=%v, want false", ok, err)
+	}
+	u, err := users.Get(db, "s001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if users.VerifyPassword(u, "first") != nil || u.Nickname != "Alice" {
+		t.Errorf("row changed by the second call: nickname %q", u.Nickname)
+	}
+	if _, err := db.Exec(`INSERT INTO users (username, password_hash) VALUES ('t001', '')`); err != nil {
+		t.Fatal(err)
+	}
+	ok, err = users.SetInitialPassword(db, "t001", "Tess", "t@example.test", "pw")
+	if err != nil || !ok {
+		t.Fatalf("row without a password: ok=%v err=%v", ok, err)
+	}
+	u, _ = users.Get(db, "t001")
+	if users.VerifyPassword(u, "pw") != nil {
+		t.Error("password not set on a row that had none")
+	}
+}
+
+// TestLoginLockoutHoldsUnderConcurrency: the lockout check and the recording
+// of a failure are one step per (account, address). A burst of concurrent
+// wrong-password attempts on one account from one address, through the user
+// login and the switcher's user add together, gets exactly five credential
+// checks (401); every other attempt is refused with 429, and afterwards the
+// right password is locked out too.
+func TestLoginLockoutHoldsUnderConcurrency(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+	signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"mypassword"}`)
+	token := app.Sessions.Create("p010", "user", "parent", "P010")
+
+	const n = 24
+	codes := make(chan int, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			var req *http.Request
+			if i%2 == 0 {
+				req = httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(`{"action":"login","email":"henry@example.com","password":"wrongpass"}`))
+			} else {
+				req = httptest.NewRequest(http.MethodPost, "/api/account/add", strings.NewReader(`{"type":"user","entity_id":"S011","password":"wrongpass"}`))
+				req.AddCookie(&http.Cookie{Name: "classgo_session", Value: token})
+			}
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			if i%2 == 0 {
+				app.HandleLoginAPI(w, req)
+			} else {
+				app.HandleAccountAdd(w, req)
+			}
+			codes <- w.Code
+		}(i)
+	}
+	wg.Wait()
+	close(codes)
+	got := map[int]int{}
+	for c := range codes {
+		got[c]++
+	}
+	if got[http.StatusUnauthorized] != 5 || got[http.StatusTooManyRequests] != n-5 {
+		t.Errorf("concurrent wrong passwords: %v, want 5 × 401 and %d × 429", got, n-5)
+	}
+	if w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"mypassword"}`); w.Code != http.StatusTooManyRequests {
+		t.Errorf("right password after the burst: status %d, want 429", w.Code)
+	}
+}
+
+// TestSignupGoesThroughLockout: signup gives a first password, so it takes the
+// same account/address lockout reservation as setup and login before it
+// changes the roster or issues a session. A locked account (by entity, named
+// by its name or its email) and a locked unknown email are refused with 429,
+// no account row and no student are created and no cookie is set; refused
+// signups count as failures, and a good signup records its success on the
+// reservation.
+func TestSignupGoesThroughLockout(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+	hasCookie := func(w *httptest.ResponseRecorder) bool {
+		for _, c := range w.Result().Cookies() {
+			if c.Name == auth.SessionCookie && c.Value != "" {
+				return true
+			}
+		}
+		return false
+	}
+	countRows := func(q string, args ...any) int {
+		var n int
+		app.DB.QueryRow(q, args...).Scan(&n)
+		return n
+	}
+
+	// Grace (S010) has no password yet. Five wrong logins lock her account.
+	for i := 0; i < 5; i++ {
+		signupJSON(app, `{"action":"login","email":"grace@example.com","password":"wrong"}`)
+	}
+	w := signupJSON(app, `{"action":"signup","first_name":"Grace","last_name":"Lee","email":"grace@example.com","password":"pass1234"}`)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || hasCookie(w) {
+		t.Errorf("signup of a locked account: status=%d cookie=%v, want 429 with Retry-After and no cookie", w.Code, hasCookie(w))
+	}
+	if n := countRows(`SELECT COUNT(*) FROM users WHERE username = 's010'`); n != 0 {
+		t.Errorf("locked signup created %d account row(s), want 0", n)
+	}
+
+	// An unknown email locked by failed logins: signup under a new name with
+	// it creates no student.
+	for i := 0; i < 5; i++ {
+		signupJSON(app, `{"action":"login","email":"newbie@example.com","password":"wrong"}`)
+	}
+	w = signupJSON(app, `{"action":"signup","first_name":"New","last_name":"Person","email":"newbie@example.com","password":"pass1234"}`)
+	if w.Code != http.StatusTooManyRequests || hasCookie(w) {
+		t.Errorf("signup with a locked unknown email: status=%d cookie=%v, want 429 and no cookie", w.Code, hasCookie(w))
+	}
+	if n := countRows(`SELECT COUNT(*) FROM students WHERE LOWER(email) = 'newbie@example.com'`); n != 0 {
+		t.Errorf("locked signup created %d student(s), want 0", n)
+	}
+
+	// Henry signs up; repeated signups for his account are refused and
+	// count as failures, so the sixth attempt is locked out, and so is his
+	// right password at the login.
+	if w := signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"mypassword"}`); w.Code != http.StatusOK || !hasCookie(w) {
+		t.Fatalf("first signup: status=%d cookie=%v, want 200 with a session", w.Code, hasCookie(w))
+	}
+	for i := 0; i < 5; i++ {
+		signupJSON(app, `{"action":"signup","first_name":"Henry","last_name":"Kim","email":"henry@example.com","password":"other"}`)
+	}
+	if w := signupJSON(app, `{"action":"login","email":"henry@example.com","password":"mypassword"}`); w.Code != http.StatusTooManyRequests {
+		t.Errorf("login after five refused signups: status %d, want 429", w.Code)
+	}
+
+	// A good signup clears the failures recorded for its account.
+	for i := 0; i < 4; i++ {
+		signupJSON(app, `{"action":"login","email":"jennifer@example.com","password":"wrong"}`)
+	}
+	if w := signupJSON(app, `{"action":"signup","first_name":"Jennifer","last_name":"Lee","email":"jennifer@example.com","password":"pass1234"}`); w.Code != http.StatusOK {
+		t.Fatalf("signup after four failures: status %d, want 200", w.Code)
+	}
+	for i := 0; i < 4; i++ {
+		signupJSON(app, `{"action":"login","email":"jennifer@example.com","password":"wrong"}`)
+	}
+	if w := signupJSON(app, `{"action":"login","email":"jennifer@example.com","password":"pass1234"}`); w.Code != http.StatusOK {
+		t.Errorf("login after signup cleared the count and four more failures: status %d, want 200", w.Code)
+	}
+}
+
+// TestLoginAddressBoundHoldsUnderConcurrency: the per-address bound is
+// reserved together with the per-account one. Attempts on many different
+// accounts from one address that are all in flight at once (none has
+// recorded its outcome yet) never exceed PerIPMax: the rest wait, and once
+// the admitted ones fail the address is locked and the waiting ones get a
+// lockout. Then the login answers 429 for another account from that address
+// and not for another address.
+func TestLoginAddressBoundHoldsUnderConcurrency(t *testing.T) {
+	app, cleanup := setupSignupTest(t)
+	defer cleanup()
+	l := app.LoginLimiter
+	l.PerIPMax = 10
+
+	const n = 60
+	var admitted, locked atomic.Int32
+	release := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			att, retry := l.Begin("unresolved:nobody"+strconv.Itoa(i)+"@example.com", "192.0.2.10")
+			if retry > 0 {
+				locked.Add(1)
+				return
+			}
+			admitted.Add(1)
+			<-release
+			att.Fail()
+			att.End()
+		}(i)
+	}
+	// Give every goroutine time to reach Begin while none has recorded.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && admitted.Load()+locked.Load() < n && admitted.Load() < 10 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := admitted.Load(); got != 10 {
+		t.Errorf("attempts in flight at once from one address: %d, want PerIPMax = 10", got)
+	}
+	close(release)
+	wg.Wait()
+	if admitted.Load() != 10 || locked.Load() != n-10 {
+		t.Errorf("after the burst: %d admitted, %d locked, want 10 and %d", admitted.Load(), locked.Load(), n-10)
+	}
+
+	for remote, want := range map[string]int{"192.0.2.10:4001": http.StatusTooManyRequests, "192.0.2.11:4000": http.StatusUnauthorized} {
+		req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(`{"action":"login","email":"grace@example.com","password":"wrong"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = remote
+		w := httptest.NewRecorder()
+		app.HandleLoginAPI(w, req)
+		if w.Code != want {
+			t.Errorf("after the burst, from %s: status %d, want %d", remote, w.Code, want)
+		}
+	}
+}
+
+// TestSignupBindsAnEmailOnce: concurrent signups that name one email bind it
+// to one roster entity only. New names (which share the email's reservation)
+// and existing entities without an email (each on its own account
+// reservation) race for it; exactly one signup succeeds, one live entity
+// carries the email, and the others are refused with no account or session.
+func TestSignupBindsAnEmailOnce(t *testing.T) {
+	for round := 0; round < 5; round++ {
+		app, cleanup := setupSignupTest(t)
+		app.LoginLimiter = handlers.NewLoginLimiter()
+		// One connection: statements interleave between requests but never
+		// fail with SQLITE_BUSY, so the race under test is the binding's.
+		app.DB.SetMaxOpenConns(1)
+		app.DB.Exec("INSERT INTO students (id, first_name, last_name, active) VALUES ('S020', 'Pat', 'One', 1)")
+		app.DB.Exec("INSERT INTO students (id, first_name, last_name, active) VALUES ('S021', 'Pat', 'Two', 1)")
+		app.DB.Exec("INSERT INTO parents (id, first_name, last_name) VALUES ('P020', 'Pat', 'Three')")
+		names := [][2]string{{"Pat", "One"}, {"Pat", "Two"}, {"Pat", "Three"}, {"New", "Aaa"}, {"New", "Bbb"}, {"New", "Ccc"}, {"New", "Ddd"}}
+		var wg sync.WaitGroup
+		var okCount atomic.Int32
+		start := make(chan struct{})
+		for i, n := range names {
+			wg.Add(1)
+			go func(i int, first, last string) {
+				defer wg.Done()
+				<-start
+				req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(
+					`{"action":"signup","first_name":"`+first+`","last_name":"`+last+`","email":"shared@example.com","password":"pass1234"}`))
+				req.Header.Set("Content-Type", "application/json")
+				req.RemoteAddr = "192.0.2." + strconv.Itoa(10+i) + ":1234"
+				w := httptest.NewRecorder()
+				app.HandleLoginAPI(w, req)
+				var resp map[string]any
+				json.Unmarshal(w.Body.Bytes(), &resp)
+				if resp["ok"] == true {
+					okCount.Add(1)
+				}
+			}(i, n[0], n[1])
+		}
+		close(start)
+		wg.Wait()
+		var bound int
+		for _, tbl := range []string{"students", "parents", "teachers"} {
+			var n int
+			app.DB.QueryRow("SELECT COUNT(*) FROM " + tbl + " WHERE deleted = 0 AND LOWER(email) = 'shared@example.com'").Scan(&n)
+			bound += n
+		}
+		var accounts int
+		app.DB.QueryRow("SELECT COUNT(*) FROM users WHERE LOWER(email) = 'shared@example.com'").Scan(&accounts)
+		cleanup()
+		if okCount.Load() != 1 || bound != 1 || accounts != 1 {
+			t.Fatalf("round %d: %d signups succeeded, %d entities and %d accounts carry the email; want 1, 1, 1", round, okCount.Load(), bound, accounts)
+		}
+	}
 }

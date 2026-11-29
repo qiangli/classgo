@@ -143,9 +143,11 @@ func (a *App) HandleAdmin(w http.ResponseWriter, r *http.Request) {
 		Attendees:     attendees,
 		Count:         len(attendees),
 		Date:          time.Now().Format("Monday, January 2, 2006"),
-		IsSuperAdmin:  sess != nil && sess.IsSuperAdmin,
-		Accounts:      a.GetAccountInfo(r),
-		BasePrefix:    BasePrefix(r),
+		// Superadmin is LAN-only: over the cloud tunnel the page offers no
+		// superadmin controls, whatever the session.
+		IsSuperAdmin: sess != nil && sess.IsSuperAdmin && !IsCloudRequest(r),
+		Accounts:     a.GetAccountInfo(r),
+		BasePrefix:   BasePrefix(r),
 	}
 	a.Tmpl.ExecuteTemplate(w, "admin.html", data)
 }

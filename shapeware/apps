@@ -1,10 +1,9 @@
 # ClassGo feature apps (docs/sub-apps.md) and the surfaces that lift them.
-A-shell                 -                          platform the apps mount on; not lifted by design
+A-shell                 shell-session,shell-frame,platform-upgrade-migration  sprint 743 (session, frame); upgrade path sprint 741
 B-checkin               checkin                    production front desk; lifted first (sprint 741)
 C-attendance            attendance                 sprint 743
 D-tasks                 tasks                      sprint 743
 E-classes-schedule      schedule-timeoff,schedule  sprint 741 (time off), 743 (rest)
 F-people-profiles       people                     sprint 743
-G-data-management       data-backup-restore,data   sprint 741 (backup/restore), 743 (rest)
+G-data-management       data-backup-restore,data   sprint 741 (backup/restore), 743 (exports, import, restore gate, purge, watcher)
 H-reports               reports-weekly-summary     partial: weekly summary only; rest in sprint 743
-platform-upgrade        platform-upgrade-migration narrow Shell exception for the upgrade path (sprint 741)

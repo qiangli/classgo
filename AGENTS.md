@@ -75,8 +75,8 @@ ClassGo previously embedded the Memos server and used its `user` table as the
 credential store. Memos has been removed; credentials now live in the
 `users` table inside `classgo.db` (see `internal/users/`). Username convention
 is unchanged: lowercased entity_id (e.g. `s001`, `t042`). bcrypt hashes are
-stored in `password_hash`. SSO callers (cloudbox/outpost-stamped
-`Remote-User`) bypass this table entirely.
+stored in `password_hash`. SSO callers (identity in the Outpost-signed
+`X-Periscope-User`) bypass this table entirely.
 
 ### Admin accounts (two tiers: superadmin + admin)
 
@@ -91,17 +91,142 @@ or `superadmin`.
   email is accepted — the email is just a key to find the entry; classgo then
   runs the unchanged OS-password login against that entry's `username`
   (`LogonUserW`/`dscl`/PAM). Matching is case-insensitive.
-- **Web/cloud (outpost SSO):** a cloud-tunnel request whose stamped
-  `Remote-User` email matches an `admin` entry mints an admin session — even if
-  that email isn't in the student/parent/teacher roster (this is in addition to
-  the older `Remote-Groups=admin` path).
-- **Superadmin is barred over the cloud.** An SSO request is never elevated to
-  superadmin: a `superadmin` email with no roster entity is rejected (403); one
-  that *is* a roster entity logs in as a plain user. `IsSuperAdmin` is only ever
-  set by the LAN OS-password login, so `RequireSuperAdminAPI` routes stay
-  LAN-only. Adding an admin: edit `administrators` in `config.json` and restart
-  (no hot-reload). Tests: `internal/handlers/admin_role_test.go` (resolver) and
-  `outpost_test.go` (SSO email-admin + superadmin-cloud bar).
+- **Windows: one canonical principal.** On Windows an admin name is a
+  principal, `DOMAIN\user` (`findAdminRecord`/`matchAdminName`): a qualified
+  typed name matches only the same configured principal (any case), the bare
+  shorthand `user` resolves to the configured principal whose account part
+  it is, and `LogonUserW` checks that configured principal, never a typed
+  domain. `OTHER\user` is not `OFFICE\user` (403 before any password check).
+  macOS and Linux keep the case-insensitive name match. `App.principalOS`
+  overrides `runtime.GOOS` in tests (`TestAdminWindowsPrincipal`).
+- **Web/cloud (outpost SSO):** a cloud-tunnel request whose signed email
+  equals the configured `email` of an `admin` entry (case-insensitive) mints an
+  admin session — even if that email isn't in the student/parent/teacher
+  roster. The SSO path matches configured emails only
+  (`resolveAdminByEmail`), never usernames: an email whose local part equals
+  an admin's username is not that admin. A stamped `Remote-Groups=admin`
+  grants nothing. A signed request keeps the caller's session as it is only
+  when the active identity was minted by the SSO path for the same verified
+  email (`auth.Identity.SSOPrincipal`); an identity from a LAN login or the
+  switcher is never reused by a signed request, whatever its username, so
+  admin authority over the tunnel always comes from a configured email
+  (`TestOutpostSSO_ReuseBoundToSSOPrincipal`). A signed request that
+  continues as anonymous (the logout marker is present, or the signed
+  principal is empty) has every `classgo_session` cookie removed before the
+  routes see it (`stripSessionCookie`), so no other session, such as a LAN
+  admin's, gives it authority; logout and the login form keep working
+  (`TestSignedAnonymousRequestCarriesNoSession`).
+- **Superadmin is LAN-only on every path.** An SSO request is never elevated
+  to superadmin: a `superadmin` email with no roster entity is rejected (403);
+  one that *is* a roster entity logs in as a plain user. `IsSuperAdmin` is set
+  only by the LAN OS-password login: `/admin/login` and `/admin/api/login` are
+  wrapped in `RequireLAN`, and `/api/account/add` refuses `type: admin` over
+  the tunnel (403). `RequireSuperAdminAPI` itself answers 404 to every
+  cloud-tunnel request, whatever the session, so restore, purge, global
+  tracker item deletion (`/api/v1/tracker/items/delete`), executing an
+  import (`/api/v1/import/execute`; upload and preview at
+  `/api/v1/import/upload` stay open to every admin, cloud included) and the
+  scheduler monitor answer the LAN only. Every superadmin check goes through
+  `App.SuperAdminSession` (`internal/handlers/app.go`), the check behind
+  `RequireSuperAdminAPI`; a handler that allows one superadmin-only action
+  on a route open to other admins calls it for that action — the `delete`
+  action of `/api/v1/data` is LAN-only and superadmin-only while `save`
+  stays open to every admin, cloud included. A `save` never writes a
+  record's deletion state: it is an upsert that leaves `deleted`,
+  `deleted_at` and `deleted_by` as they are (`saveEntity`), so saving a
+  deleted record does not restore it; only the superadmin `delete` and
+  `/api/v1/restore` change deletion state. Never test `IsSuperAdmin`
+  directly in a handler; the admin page also offers its superadmin
+  controls on the LAN only (its import preview shows Execute only to a LAN
+  superadmin and a note to every other admin,
+  `TestImportPreviewExecuteControl`). Plain admins keep working over the
+  cloud via SSO. Adding an admin: edit `administrators` in `config.json` and
+  restart (no hot-reload). Tests: `internal/handlers/admin_role_test.go`
+  (resolvers), `outpost_test.go` (SSO email-admin + superadmin-cloud bar) and
+  `lan_only_test.go` (`TestSuperadminIsLANOnly`, `TestDataDeleteIsLANOnly`,
+  `TestDataSaveKeepsDeletionState`, `TestTrackerItemDeleteIsLANOnly`,
+  `TestImportExecuteIsSuperAdminOnly`, `TestTrackerDeleteScope`).
+- **Tracker item scope.** `/api/tracker/student-items/delete` needs a login
+  (401 otherwise) and deletes only personal-scoped items: an admin any
+  personal item, anyone else only items they created; the scope is in the
+  UPDATE's WHERE (`DeleteStudentTrackerItem`). `/api/dashboard/assign-library-item`
+  reads its source among personal items only and retires only an unassigned
+  personal template of the same owner (`RetireLibraryItem`). Center-scoped
+  items are deleted only through the superadmin
+  `/api/v1/tracker/items/delete` (`DeleteTrackerItem`).
+  `/api/tracker/student-items` (read and save) needs a login (401
+  otherwise): an admin acts for any student; anyone else reads and creates
+  only for a student they may act for (`canAccessStudent`; a student only
+  for themselves) or creates their own unassigned template, and updates only
+  a personal item they created. The update's scope, liveness and owner are
+  in its WHERE (`UpdateStudentTrackerItem`), so a center item is never
+  written there (`TestStudentTrackerItemsScope`). The save's id is 0 (a new
+  item) or a positive id (an update); any other id is refused with 400
+  before any write. A new item goes through the one insert branch, which
+  checks the student and assigns the owner from the session
+  (`InsertStudentTrackerItem`; `SaveTaskItem` refuses a negative id,
+  `TestStudentTrackerItemsRejectsNonPositiveID`). `/api/tracker/complete`
+  (complete and undo) needs a login and a live item assigned to a student
+  (404 for a missing or deleted item, 400 for an item with no student): an
+  admin acts for any such item, anyone else only for a student they may act
+  for. The UPDATE's WHERE holds the item's id, scope, student and liveness,
+  and the undo removes only that item's dashboard responses for that student
+  and item type (`CompleteTarget`/`UncompleteTarget`,
+  `TestTrackerCompleteScope`).
+- **First-time setup is create-only.** The `setup` action of `/api/login`
+  gives a first password through `users.SetInitialPassword` (creates the row
+  or fills an empty hash, never changes an existing password). For an account
+  that already has a password, setup is refused like a wrong password (401
+  `Invalid credentials`, a counted failure, the tally not cleared); that
+  account signs in with `login`. Signup uses the same write, and takes the
+  same lockout reservation as setup and login before it changes the roster
+  or issues a session (keyed on the entity its name or email names, else the
+  email; refusals count, a success is recorded on the reservation,
+  `TestSignupGoesThroughLockout`). Holding the reservation, signup reads
+  the name and email binding again and takes the reservation of the
+  account they now name if it changed. A roster email belongs to one
+  entity: a signup under another name, or a name not on the roster, is
+  refused, and creating the student or backfilling an empty email claims
+  the email in one write that happens only while no live entity has it
+  (`createStudent`, `setEntityEmail`; `TestSignupBindsAnEmailOnce`).
+- **Login lockout.** `/api/login` (login, setup and signup), `/admin/api/login` and the user and admin
+  adds of `/api/account/add` share `LoginLimiter` (five failures per account
+  and client address lock it for 15 minutes). Keys are per account, never
+  per typed form: a user is `user:<entity id>` (`userLimiterKey`), whether
+  named by email at `/api/login` (login and setup) or by id at the add, and
+  an email or id that resolves to no single account gets its own
+  `unresolved:<value>` key; an admin is `admin:<account>` of the matched
+  process owner or `administrators` record (`resolveAdminAccount`), where
+  the account is the bare account name on macOS and Linux and the full
+  principal `domain\name` on Windows, so every form that names the account
+  (any case, the email alias, and on Windows the configured `DOMAIN\name`
+  and the bare `name`) shares one budget at the admin login and the admin
+  add, and two Windows principals with the same account part never share
+  one (`TestAdminLockoutKeyWindowsPrincipal`). The Windows key is the
+  canonical principal (`windowsPrincipalKey`): a bare `user`, `.\user` and
+  `COMPUTER\user` (this machine's name, `COMPUTERNAME`) are the one local
+  account the OS authenticates, so records naming it in those forms share
+  one budget (`TestAdminLockoutKeyWindowsLocalAliases`). The key is
+  canonicalized rather than duplicate aliases refused at config load, so
+  the process owner (which `os/user` gives as `COMPUTER\user`) and a
+  configured bare name share one budget without refusing a config that
+  starts today. Checking the lock and
+  recording the outcome are one step: `LoginLimiter.Begin` (via
+  `App.beginLogin`) serializes attempts per account and address at every
+  entry point, so concurrent requests cannot all pass the check before a
+  failure is recorded (`TestLoginLockoutHoldsUnderConcurrency`). `Begin`
+  also reserves a unit of the per-address bound (50 failures): recorded
+  failures plus attempts in flight on one address never exceed it, and an
+  attempt beyond it waits (`TestLoginAddressBoundHoldsUnderConcurrency`).
+  The client address is `ClientIP(r)`: the socket peer (`RemoteAddr`),
+  except on a request whose Outpost signature `OutpostSSO` verified (marked
+  on the request context), where `X-Forwarded-For`/`X-Real-IP` name the
+  client (Outpost overwrites `X-Forwarded-For` on what it signs). An
+  unsigned request from a loopback peer counts by the peer. The check-in
+  rate limit and audit use the same address
+  (`TestClientIP_TrustsForwardedOnlyOnSignedRequest`).
+- **`/api/users/search`** (people search with contact fields) is behind
+  `RequireAdminAPI`; the student and teacher searches stay public.
 
 **Upgrading from a Memos-era install:** on first start, classgo looks for a
 legacy `<DataDir>/memos/memos_prod.db`. If found and the local `users`
@@ -149,10 +274,19 @@ cloudbox, the `outpost` block in `config.json` enables two orthogonal features
 
 - **Trusted-header SSO** (`sso`, `sso_secret`) — middleware in
   `internal/handlers/outpost_sso.go` HMAC-verifies the request the cloudbox
-  → Outpost chain signed. ClassGo authorizes the verified email using its
-  local roster or administrator list. Anonymous callers see the login form.
+  → Outpost chain signed. The identity is the signed `X-Periscope-User`
+  only; Outpost stamps `Remote-User` equal to it, so a `Remote-User` that is
+  present must be exactly one value equal to it (case-insensitive): empty,
+  repeated or differing is refused with 403, checked before the logout
+  marker is honoured. The session's display name is the roster name, else
+  the email's local part; the unsigned `Remote-Name` and `Remote-Groups`
+  are never read (the log records the signed `X-Periscope-Role`).
+  ClassGo authorizes the verified email using its local roster or the
+  configured administrator emails. Anonymous callers (an empty signed
+  identity, or the logout marker) see the login form and carry no session:
+  any session cookie on such a request is dropped.
   Unknown emails receive a 403. Cloud sessions can have admin access
-  through ClassGo's administrator list. Superadmin access requires LAN login.
+  through ClassGo's administrator list. Superadmin access is LAN-only.
 - **Bottom-up provisioning** (`admin_url`, `provisioning_token`) — classgo
   POSTs user grants to outpost on signup/admin-create so the granted user's
   cloudbox dashboard shows the classgo tile.
@@ -180,7 +314,19 @@ path list in outpost's config:
   `internal/handlers/routes_checkin.go` it wraps `/kiosk`, `/api/checkin`,
   `/api/checkout`, `/api/status`, `/api/teacher/{checkin,checkout,status}`,
   `/api/tracker/{due,respond}` (checkout sign-off is part of checkout),
-  `/api/pin/check`, and `/api/student/pin/setup`.
+  `/api/pin/check`, and `/api/student/pin/setup`; in
+  `internal/handlers/routes_shell.go` it wraps `/admin/login` and
+  `/admin/api/login`.
+- `RequireSuperAdminAPI` (restore, purge, import execute, the scheduler monitor) does the same
+  `IsCloudRequest` 404 before its session checks, so a superadmin session made
+  on the LAN cannot be used through the tunnel. The scheduler monitor's
+  WebSocket also accepts only a same-origin `Origin` (or none): exactly one
+  valid `http(s)` origin whose scheme, host and effective port equal the
+  request's (scheme from TLS, or `X-Forwarded-Proto` from a loopback peer);
+  an empty, malformed, `null` or repeated `Origin` gets 403. Brackets are
+  accepted only around a valid unzoned IPv6 literal (IPv4-mapped ones
+  included; `netip.ParseAddr` + `Is6`), in the `Origin` and the `Host` alike
+  (`hostPort`, `TestHostPortBrackets`).
 
 The check is **fail-safe**: a LAN attacker forging `X-Forwarded-Prefix` only
 makes itself look *more* like cloud, which can only restrict it further — never
@@ -190,7 +336,8 @@ grant access. HMAC verification stays load-bearing solely for the *identity*
 Because classgo enforces LAN-only itself, outpost's per-app `lan_only_paths`
 list is **no longer required** and should be left empty — that list was also
 redundant for admin/superadmin/destructive routes, which are already gated by
-`RequireAdmin*` and the cloud-superadmin bar. This is the pattern future custom
+`RequireAdmin*`, the LAN-only admin login and the LAN-only
+`RequireSuperAdminAPI`. This is the pattern future custom
 apps behind outpost should follow: declare your LAN-only routes in the app and
 enforce on `X-Forwarded-Prefix`, instead of maintaining a path list in the
 proxy config. The home.html tile-greying (`lanOnly` + `isCloud`) is the UI

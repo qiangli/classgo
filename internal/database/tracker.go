@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -137,8 +138,16 @@ func ListStudentTrackerItemsByCreator(db *sql.DB, createdBy, ownerType string) (
 
 // --- Save / Delete ---
 
-// SaveTaskItem inserts or updates a task item.
+// ErrInvalidItemID is returned for an item id that is neither 0 (a new
+// item) nor the positive id of an existing one.
+var ErrInvalidItemID = errors.New("invalid item id")
+
+// SaveTaskItem inserts (id 0) or updates (positive id) a task item; any other
+// id is refused with ErrInvalidItemID and nothing is written.
 func SaveTaskItem(db *sql.DB, item models.TaskItem) (int64, error) {
+	if item.ID < 0 {
+		return 0, ErrInvalidItemID
+	}
 	if item.Type == "" {
 		item.Type = models.TaskTypeTask
 	}
@@ -182,55 +191,188 @@ func SaveStudentTrackerItem(db *sql.DB, item models.TaskItem) (int64, error) {
 	return SaveTaskItem(db, item)
 }
 
-// DeleteTaskItem soft-deletes a task item with audit info.
-func DeleteTaskItem(db *sql.DB, id int, deletedBy string) error {
-	_, err := db.Exec("UPDATE task_items SET deleted = 1, deleted_at = datetime('now','localtime'), deleted_by = ? WHERE id = ?", deletedBy, id)
+// InsertStudentTrackerItem inserts a new personal-scoped item. The item must
+// be new (id 0): any other id is refused with ErrInvalidItemID, so this never
+// updates an existing row.
+func InsertStudentTrackerItem(db *sql.DB, item models.TaskItem) (int64, error) {
+	if item.ID != 0 {
+		return 0, ErrInvalidItemID
+	}
+	return SaveStudentTrackerItem(db, item)
+}
+
+// UpdateStudentTrackerItem updates the live personal-scoped item item.ID.
+// With a non-empty ownerID only an item created by ownerID is updated. The
+// scope and owner are in the UPDATE's WHERE clause, so a center-scoped,
+// deleted or other owner's item is never written; it reports whether a row
+// was updated.
+func UpdateStudentTrackerItem(db *sql.DB, item models.TaskItem, ownerID string) (bool, error) {
+	if item.Type == "" {
+		item.Type = models.TaskTypeTask
+	}
+	q := `UPDATE task_items SET type=?, name=?, notes=?, start_date=?, end_date=?,
+	 priority=?, recurrence=?, category=?, criteria=?, group_id=?, group_order=?, active=?,
+	 updated_at=datetime('now','localtime') WHERE id=? AND scope=? AND deleted=0`
+	args := []any{
+		item.Type, item.Name, item.Notes, nullStr(item.StartDate), nullStr(item.EndDate),
+		item.Priority, item.Recurrence, nullStr(item.Category),
+		nullStr(item.Criteria), nullStr(item.GroupID), nullInt(item.GroupOrder),
+		item.Active, item.ID, models.ScopePersonal,
+	}
+	if ownerID != "" {
+		q += " AND created_by = ?"
+		args = append(args, ownerID)
+	}
+	res, err := db.Exec(q, args...)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// softDeleteWhere soft-deletes the live task item id when it also matches
+// the scope predicate pred (with its args), recording who deleted it. The
+// predicate is part of the UPDATE itself, so an item outside the scope is
+// never written. It reports whether a row was deleted.
+func softDeleteWhere(db *sql.DB, id int, deletedBy, pred string, args ...any) (bool, error) {
+	q := "UPDATE task_items SET deleted = 1, deleted_at = datetime('now','localtime'), deleted_by = ? WHERE id = ? AND deleted = 0 AND " + pred
+	res, err := db.Exec(q, append([]any{deletedBy, id}, args...)...)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// DeleteTrackerItem soft-deletes a center-scoped (global) task item. Its
+// only route is the LAN-only superadmin /api/v1/tracker/items/delete.
+func DeleteTrackerItem(db *sql.DB, id int, deletedBy string) error {
+	_, err := softDeleteWhere(db, id, deletedBy, "scope = ?", models.ScopeCenter)
 	return err
 }
 
-// DeleteTrackerItem soft-deletes a task item. Backward-compat wrapper.
-func DeleteTrackerItem(db *sql.DB, id int, deletedBy string) error {
-	return DeleteTaskItem(db, id, deletedBy)
+// DeleteStudentTrackerItem soft-deletes a personal-scoped task item. With
+// a non-empty ownerID only an item created by ownerID is deleted; an empty
+// ownerID (an admin caller) deletes any personal item. Center and class
+// items are never deleted here. It reports whether a row was deleted.
+func DeleteStudentTrackerItem(db *sql.DB, id int, ownerID, deletedBy string) (bool, error) {
+	if ownerID == "" {
+		return softDeleteWhere(db, id, deletedBy, "scope = ?", models.ScopePersonal)
+	}
+	return softDeleteWhere(db, id, deletedBy, "scope = ? AND created_by = ?", models.ScopePersonal, ownerID)
 }
 
-// DeleteStudentTrackerItem soft-deletes a task item. Backward-compat wrapper.
-func DeleteStudentTrackerItem(db *sql.DB, id int, deletedBy string) error {
-	return DeleteTaskItem(db, id, deletedBy)
+// RetireLibraryItem soft-deletes an unassigned personal library template
+// (personal scope, no student) once it has been assigned. With a non-empty
+// ownerID only a template created by ownerID is retired. A center-scoped
+// or assigned item is never retired here.
+func RetireLibraryItem(db *sql.DB, id int, ownerID, retiredBy string) (bool, error) {
+	if ownerID == "" {
+		return softDeleteWhere(db, id, retiredBy, "scope = ? AND COALESCE(student_id,'') = ''", models.ScopePersonal)
+	}
+	return softDeleteWhere(db, id, retiredBy, "scope = ? AND COALESCE(student_id,'') = '' AND created_by = ?", models.ScopePersonal, ownerID)
 }
 
 // --- Complete / Uncomplete ---
 
-// CompleteTaskItem marks a one-time task as completed and records a tracker_response.
-func CompleteTaskItem(db *sql.DB, id int, completedBy string) error {
+// CompletionTarget is what a completion write is scoped to: a live item's
+// id, scope and student, read by LiveItemForCompletion and checked by the
+// caller before the write.
+type CompletionTarget struct {
+	ID        int
+	Scope     int
+	StudentID string
+	Name      string
+}
+
+// LiveItemForCompletion reads the live (not deleted) item id; found is false
+// when there is none.
+func LiveItemForCompletion(db *sql.DB, id int) (t CompletionTarget, found bool, err error) {
+	err = db.QueryRow(
+		"SELECT id, scope, COALESCE(student_id,''), name FROM task_items WHERE id = ? AND deleted = 0", id,
+	).Scan(&t.ID, &t.Scope, &t.StudentID, &t.Name)
+	if err == sql.ErrNoRows {
+		return t, false, nil
+	}
+	return t, err == nil, err
+}
+
+// CompleteTarget marks the item completed and records a dashboard response.
+// The UPDATE's WHERE holds the target's id, scope and student and requires a
+// live item, so nothing else is written; it reports whether the item was
+// updated (no response is recorded otherwise).
+func CompleteTarget(db *sql.DB, t CompletionTarget, completedBy string) (bool, error) {
 	tx, err := db.Begin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.Exec(
-		"UPDATE task_items SET completed = 1, completed_at = datetime('now','localtime'), completed_by = ? WHERE id = ?",
-		completedBy, id,
-	); err != nil {
-		return err
+	res, err := tx.Exec(
+		`UPDATE task_items SET completed = 1, completed_at = datetime('now','localtime'), completed_by = ?
+		 WHERE id = ? AND deleted = 0 AND scope = ? AND COALESCE(student_id,'') = ?`,
+		completedBy, t.ID, t.Scope, t.StudentID,
+	)
+	if err != nil {
+		return false, err
 	}
-
-	var studentID, itemName string
-	var scope int
-	if err := tx.QueryRow("SELECT student_id, name, scope FROM task_items WHERE id = ?", id).Scan(&studentID, &itemName, &scope); err != nil {
-		return err
+	if n, _ := res.RowsAffected(); n == 0 {
+		return false, nil
 	}
 	var studentName string
-	tx.QueryRow("SELECT COALESCE(first_name,'')||' '||COALESCE(last_name,'') FROM students WHERE id = ?", studentID).Scan(&studentName)
+	tx.QueryRow("SELECT COALESCE(first_name,'')||' '||COALESCE(last_name,'') FROM students WHERE id = ?", t.StudentID).Scan(&studentName)
 
 	if _, err := tx.Exec(
 		"INSERT INTO tracker_responses (student_id, student_name, item_type, item_id, item_name, status, attendance_id) VALUES (?, ?, ?, ?, ?, 'done', 0)",
-		studentID, strings.TrimSpace(studentName), scopeToItemType(scope), id, itemName,
+		t.StudentID, strings.TrimSpace(studentName), scopeToItemType(t.Scope), t.ID, t.Name,
 	); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// UncompleteTarget marks the item not completed and removes the dashboard
+// responses (attendance_id 0) of that item, item type and student; checkout
+// responses stay. Both writes are scoped to the target's id, scope and
+// student, and the UPDATE requires a live item; it reports whether the item
+// was updated (nothing is removed otherwise).
+func UncompleteTarget(db *sql.DB, t CompletionTarget) (bool, error) {
+	tx, err := db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.Exec(
+		`UPDATE task_items SET completed = 0, completed_at = NULL, completed_by = NULL
+		 WHERE id = ? AND deleted = 0 AND scope = ? AND COALESCE(student_id,'') = ?`,
+		t.ID, t.Scope, t.StudentID,
+	)
+	if err != nil {
+		return false, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return false, nil
+	}
+	if _, err := tx.Exec(
+		"DELETE FROM tracker_responses WHERE item_id = ? AND item_type = ? AND student_id = ? AND status = 'done' AND attendance_id = 0",
+		t.ID, scopeToItemType(t.Scope), t.StudentID,
+	); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// CompleteTaskItem marks the live item id completed and records a
+// tracker_response, scoped as CompleteTarget.
+func CompleteTaskItem(db *sql.DB, id int, completedBy string) error {
+	t, found, err := LiveItemForCompletion(db, id)
+	if err != nil || !found {
 		return err
 	}
-
-	return tx.Commit()
+	_, err = CompleteTarget(db, t, completedBy)
+	return err
 }
 
 // CompleteStudentTrackerItem is a backward-compat wrapper.
@@ -238,29 +380,15 @@ func CompleteStudentTrackerItem(db *sql.DB, id int, completedBy string) error {
 	return CompleteTaskItem(db, id, completedBy)
 }
 
-// UncompleteTaskItem marks a completed task as not completed and removes dashboard-created responses.
+// UncompleteTaskItem marks the live item id not completed and removes its
+// dashboard-created responses, scoped as UncompleteTarget.
 func UncompleteTaskItem(db *sql.DB, id int) error {
-	tx, err := db.Begin()
-	if err != nil {
+	t, found, err := LiveItemForCompletion(db, id)
+	if err != nil || !found {
 		return err
 	}
-	defer tx.Rollback()
-
-	if _, err := tx.Exec(
-		"UPDATE task_items SET completed = 0, completed_at = NULL, completed_by = NULL WHERE id = ?",
-		id,
-	); err != nil {
-		return err
-	}
-	// Only remove dashboard-created responses (attendance_id=0), not checkout responses
-	if _, err := tx.Exec(
-		"DELETE FROM tracker_responses WHERE item_id = ? AND status = 'done' AND attendance_id = 0",
-		id,
-	); err != nil {
-		return err
-	}
-
-	return tx.Commit()
+	_, err = UncompleteTarget(db, t)
+	return err
 }
 
 // UncompleteStudentTrackerItem is a backward-compat wrapper.
