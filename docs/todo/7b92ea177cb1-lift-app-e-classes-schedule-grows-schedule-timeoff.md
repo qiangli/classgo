@@ -3,11 +3,12 @@ id: 7b92ea177cb1
 kind: doc
 title: Lift app E, Classes & Schedule (grows schedule-timeoff), into shapeware
 seq: 20
-status: todo
-priority: p2
+status: assigned
+priority: p0
 labels:
     - shapeware
 created: 2026-11-28T06:50:57.910494Z
+assignee: agy-gemini4-hydrogen
 sprint: 743
 sprint_id: 38c32f41-d85b-587b-9d4b-e2b58a29633f
 sprint_title: 'ClassGo: lift the remaining feature apps into shapeware'

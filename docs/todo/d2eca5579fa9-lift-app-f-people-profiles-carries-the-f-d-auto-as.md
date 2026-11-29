@@ -3,11 +3,12 @@ id: d2eca5579fa9
 kind: doc
 title: Lift app F, People & Profiles (carries the F -> D auto-assign link), into shapeware
 seq: 21
-status: todo
-priority: p2
+status: assigned
+priority: p0
 labels:
     - shapeware
 created: 2026-11-28T06:50:58.628331Z
+assignee: agy-gemini4-neon
 sprint: 743
 sprint_id: 38c32f41-d85b-587b-9d4b-e2b58a29633f
 sprint_title: 'ClassGo: lift the remaining feature apps into shapeware'

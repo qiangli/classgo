@@ -3,11 +3,12 @@ id: ccdd04127b7e
 kind: doc
 title: Lift app C, Attendance records, into shapeware
 seq: 19
-status: todo
-priority: p2
+status: assigned
+priority: p0
 labels:
     - shapeware
 created: 2026-11-28T06:50:57.189128Z
+assignee: agy-gemini3.8-flash
 sprint: 743
 sprint_id: 38c32f41-d85b-587b-9d4b-e2b58a29633f
 sprint_title: 'ClassGo: lift the remaining feature apps into shapeware'

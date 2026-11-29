@@ -3,11 +3,12 @@ id: a5dab2886dbd
 kind: doc
 title: Lift app H, the rest of Reports (beyond the weekly summary), into shapeware
 seq: 24
-status: todo
-priority: p3
+status: assigned
+priority: p0
 labels:
     - shapeware
 created: 2026-11-28T06:51:01.048164Z
+assignee: agy-gemini4-hydrogen-s743h
 sprint: 743
 sprint_id: 38c32f41-d85b-587b-9d4b-e2b58a29633f
 sprint_title: 'ClassGo: lift the remaining feature apps into shapeware'
