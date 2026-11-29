@@ -1,0 +1,31 @@
+{
+  "student": {
+    "id": "S003",
+    "first_name": "Carlos",
+    "last_name": "Garcia",
+    "grade": "7",
+    "school": "Lincoln Middle",
+    "parent_id": "P002",
+    "email": "carlos.s003@people.invalid",
+    "phone": "555-0103",
+    "address": "200 Oak Ave",
+    "notes": "Reviewed by admin",
+    "dob": "2013-08-20",
+    "birthplace": "Mexico",
+    "years_in_us": "5",
+    "first_language": "Spanish",
+    "previous_schools": "",
+    "courses_outside": ""
+  },
+  "parent": {
+    "id": "P002",
+    "first_name": "Maria",
+    "last_name": "Garcia",
+    "email": "maria@example.com",
+    "phone": "555-5679",
+    "email2": "",
+    "phone2": "",
+    "address": "200 Oak Ave"
+  },
+  "finalize": true
+}

@@ -1,0 +1,4 @@
+# The lifecycle builds with cached Go dependencies and exercises an isolated
+# e2efake process over loopback. All application state and fixture writes
+# go to scratch. The build marks its local wrapper executable.
+@effects("read,write,exec,net,priv")
