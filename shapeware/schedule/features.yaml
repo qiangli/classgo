@@ -1,0 +1,126 @@
+# The DAG runs the ordered, measured examples in CONTRACT.md.
+- id: lifecycle
+  status: verified
+  critical: false
+  effort: 2
+  intent: Start the sandbox process on a random loopback port and stop it cleanly.
+  acceptance:
+    - >-
+      cg-schedule status --json => {"running":false}
+- id: admin-schedule-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: Redirect anonymous and non-admin callers on /admin/schedule and refuse them with 401 or 403 JSON on /api/v1/schedule/*, while allowing LAN owner and cloud SSO admin.
+  acceptance:
+    - >-
+      cg-schedule gates anonymous admin-page --json => {"/admin/schedule":{"cache":"no-cache, no-store, must-revalidate","location":"/admin/login","status":302,"type":"text/html; charset=utf-8"}}
+    - >-
+      cg-schedule gates teacher admin-api --json => {"/api/v1/schedule/conflicts":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"/api/v1/schedule/today":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"/api/v1/schedule/week":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}}
+    - >-
+      cg-schedule gates admin admin-page --json => {"/admin/schedule":{"cache":"no-cache, no-store, must-revalidate","location":"/admin#schedule","status":302,"type":"text/html; charset=utf-8"}}
+- id: schedule-today
+  status: verified
+  critical: false
+  effort: 2
+  intent: Materialize active recurring sessions for today's local date, ignoring query parameters and staff time-off, and reflecting live schedule edits.
+  acceptance:
+    - >-
+      cg-schedule today owner --json => {"all_dates_today":true,"cache":"no-cache, no-store, must-revalidate","has_sessions":true,"matches_week_today":true,"status":200,"type":"application/json"}
+- id: schedule-week
+  status: verified
+  critical: false
+  effort: 2
+  intent: Materialize the current Monday through Sunday week of active schedules within their effective date bounds.
+  acceptance:
+    - >-
+      cg-schedule week admin /api/v1/schedule/week?date=2099-01-01 --json => {"body":[{"date":"<WEEK+0>T00:00:00Z","date_str":"<WEEK+0>","day_of_week":"Monday","end_time":"17:00","room_id":"R01","schedule_id":"SCH001","start_time":"15:30","student_ids":["S001","S002"],"subject":"math","teacher_id":"T01","type":"class"},{"date":"<WEEK+0>T00:00:00Z","date_str":"<WEEK+0>","day_of_week":"Monday","end_time":"17:00","room_id":"R03","schedule_id":"SCH006","start_time":"15:30","student_ids":["S007","S009"],"subject":"computer science","teacher_id":"T03","type":"class"},{"date":"<WEEK+0>T00:00:00Z","date_str":"<WEEK+0>","day_of_week":"Monday","end_time":"17:00","room_id":"R02","schedule_id":"SCH010","start_time":"15:30","student_ids":["S006","S009"],"subject":"math","teacher_id":"T01","type":"class"},{"date":"<WEEK+1>T00:00:00Z","date_str":"<WEEK+1>","day_of_week":"Tuesday","end_time":"17:30","room_id":"R02","schedule_id":"SCH003","start_time":"16:00","student_ids":["S003","S004"],"subject":"english","teacher_id":"T02","type":"class"},{"date":"<WEEK+1>T00:00:00Z","date_str":"<WEEK+1>","day_of_week":"Tuesday","end_time":"16:00","room_id":"R01","schedule_id":"SCH008","start_time":"15:00","student_ids":["S008","S005"],"subject":"math","teacher_id":"T01","type":"class"},{"date":"<WEEK+1>T00:00:00Z","date_str":"<WEEK+1>","day_of_week":"Tuesday","end_time":"17:30","room_id":"R02","schedule_id":"SCH016","start_time":"16:30","student_ids":["S005"],"subject":"art","teacher_id":"T03","type":"class"},{"date":"<WEEK+1>T00:00:00Z","date_str":"<WEEK+1>","day_of_week":"Tuesday","end_time":"17:30","room_id":"R04","schedule_id":"SCH017","start_time":"16:00","student_ids":["S007"],"subject":"office hours","teacher_id":"T02","type":"office"},{"date":"<WEEK+1>T00:00:00Z","date_str":"<WEEK+1>","day_of_week":"Tuesday","end_time":"11:00","room_id":"R91","schedule_id":"SCH019","start_time":"10:00","student_ids":null,"subject":"pod tutoring","teacher_id":"T02","type":"tutoring"},{"date":"<WEEK+2>T00:00:00Z","date_str":"<WEEK+2>","day_of_week":"Wednesday","end_time":"17:00","room_id":"R01","schedule_id":"SCH002","start_time":"15:30","student_ids":["S001","S002"],"subject":"math","teacher_id":"T01","type":"class"},{"date":"<WEEK+2>T00:00:00Z","date_str":"<WEEK+2>","day_of_week":"Wednesday","end_time":"17:30","room_id":"R04","schedule_id":"SCH007","start_time":"16:00","student_ids":["S005","S010"],"subject":"computer science","teacher_id":"T03","type":"class"},{"date":"<WEEK+3>T00:00:00Z","date_str":"<WEEK+3>","day_of_week":"Thursday","end_time":"17:30","room_id":"R02","schedule_id":"SCH004","start_time":"16:00","student_ids":["S003","S004"],"subject":"english","teacher_id":"T02","type":"class"},{"date":"<WEEK+3>T00:00:00Z","date_str":"<WEEK+3>","day_of_week":"Thursday","end_time":"16:00","room_id":"R04","schedule_id":"SCH009","start_time":"15:00","student_ids":["S008","S010"],"subject":"reading","teacher_id":"T02","type":"class"},{"date":"<WEEK+3>T00:00:00Z","date_str":"<WEEK+3>","day_of_week":"Thursday","end_time":"17:00","room_id":"R04","schedule_id":"SCH018","start_time":"16:00","student_ids":["S008"],"subject":"study hall","teacher_id":"T03","type":"class"},{"date":"<WEEK+4>T00:00:00Z","date_str":"<WEEK+4>","day_of_week":"Friday","end_time":"16:30","room_id":"R03","schedule_id":"SCH005","start_time":"15:00","student_ids":["S001","S003"],"subject":"science","teacher_id":"T01","type":"class"},{"date":"<WEEK+4>T00:00:00Z","date_str":"<WEEK+4>","day_of_week":"Friday","end_time":"16:30","room_id":"R01","schedule_id":"SCH011","start_time":"15:00","student_ids":["S007","S006"],"subject":"english","teacher_id":"T02","type":"class"},{"date":"<WEEK+5>T00:00:00Z","date_str":"<WEEK+5>","day_of_week":"Saturday","end_time":"11:00","room_id":"R01","schedule_id":"SCH012","start_time":"10:00","student_ids":["S001"],"subject":"saturday math","teacher_id":"T01","type":"class"},{"date":"<WEEK+6>T00:00:00Z","date_str":"<WEEK+6>","day_of_week":"Sunday","end_time":"11:00","room_id":"R02","schedule_id":"SCH013","start_time":"10:00","student_ids":["S003"],"subject":"sunday reading","teacher_id":"T02","type":"class"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: schedule-conflicts
+  status: verified
+  critical: false
+  effort: 3
+  intent: Detect room, same-type teacher, and student overlaps across the next 29 calendar days while excluding adjacent boundaries, different-type teacher pairs, out-of-range dates, and deleted rows.
+  acceptance:
+    - >-
+      cg-schedule conflicts owner --json => {"all_counts_4_or_5":true,"all_dates_in_29d_window":true,"cache":"no-cache, no-store, must-revalidate","conflicts":[{"detail":"Room R02 double-booked on <DATE>: 16:00-17:30 (english) vs 16:30-17:30 (art)","session1":{"date":"<DATE_TS>","date_str":"<DATE>","day_of_week":"Tuesday","end_time":"17:30","room_id":"R02","schedule_id":"SCH003","start_time":"16:00","student_ids":["S003","S004"],"subject":"english","teacher_id":"T02","type":"class"},"session2":{"date":"<DATE_TS>","date_str":"<DATE>","day_of_week":"Tuesday","end_time":"17:30","room_id":"R02","schedule_id":"SCH016","start_time":"16:30","student_ids":["S005"],"subject":"art","teacher_id":"T03","type":"class"},"type":"room"},{"detail":"Student S009 double-booked on <DATE>: 15:30-17:00 (computer science) vs 15:30-17:00 (math)","session1":{"date":"<DATE_TS>","date_str":"<DATE>","day_of_week":"Monday","end_time":"17:00","room_id":"R03","schedule_id":"SCH006","start_time":"15:30","student_ids":["S007","S009"],"subject":"computer science","teacher_id":"T03","type":"class"},"session2":{"date":"<DATE_TS>","date_str":"<DATE>","day_of_week":"Monday","end_time":"17:00","room_id":"R02","schedule_id":"SCH010","start_time":"15:30","student_ids":["S006","S009"],"subject":"math","teacher_id":"T01","type":"class"},"type":"student"},{"detail":"Teacher T01 double-booked on <DATE>: 15:30-17:00 (math) vs 15:30-17:00 (math)","session1":{"date":"<DATE_TS>","date_str":"<DATE>","day_of_week":"Monday","end_time":"17:00","room_id":"R01","schedule_id":"SCH001","start_time":"15:30","student_ids":["S001","S002"],"subject":"math","teacher_id":"T01","type":"class"},"session2":{"date":"<DATE_TS>","date_str":"<DATE>","day_of_week":"Monday","end_time":"17:00","room_id":"R02","schedule_id":"SCH010","start_time":"15:30","student_ids":["S006","S009"],"subject":"math","teacher_id":"T01","type":"class"},"type":"teacher"}],"status":200,"type":"application/json"}
+- id: dashboard-my-classes-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: Redirect unauthenticated callers to /login, refuse students, parents, and admins with 403 Teachers only, and return only the logged-in teacher's active classes.
+  acceptance:
+    - >-
+      cg-schedule gates anonymous dashboard-read --json => {"/api/dashboard/classes":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":"text/html; charset=utf-8"},"/api/dashboard/my-classes":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":"text/html; charset=utf-8"},"/api/dashboard/rooms":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":"text/html; charset=utf-8"}}
+    - >-
+      cg-schedule gates student-lan dashboard-read --json => {"/api/dashboard/classes":{"cache":"no-cache, no-store, must-revalidate","count":19,"location":null,"status":200,"type":"application/json"},"/api/dashboard/my-classes":{"body":{"error":"Teachers only"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"/api/dashboard/rooms":{"cache":"no-cache, no-store, must-revalidate","count":5,"location":null,"status":200,"type":"application/json"}}
+- id: dashboard-classes-scope
+  status: verified
+  critical: true
+  effort: 2
+  intent: Scope /api/dashboard/classes by caller role and enforce parent child ownership on ?student_id=.
+  acceptance:
+    - >-
+      cg-schedule request parent GET /api/dashboard/classes?student_id=S003 --json => {"body":{"error":"Not your child"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}
+    - >-
+      cg-schedule class-item parent SCH001 student_id=S001 --json => {"item":{"capacity":8,"day_of_week":"Monday","effective_from":"2026-01-06","effective_until":"","end_time":"17:00","enrolled_count":2,"id":"SCH001","is_enrolled":true,"room_id":"R01","room_name":"Main Room","start_time":"15:30","student_ids":["S001","S002"],"students":[{"id":"S001","name":"Alice Wang"},{"id":"S002","name":"Bob Wang"}],"subject":"math","teacher_id":"T01","teacher_name":"Sarah Smith"},"status":200}
+- id: dashboard-rooms
+  status: verified
+  critical: false
+  effort: 1
+  intent: List active non-deleted rooms sorted by name for any authenticated caller.
+  acceptance:
+    - >-
+      cg-schedule request student-lan GET /api/dashboard/rooms --json => {"body":[{"capacity":6,"id":"R03","name":"Computer Lab"},{"capacity":10,"id":"R04","name":"Conference Room"},{"capacity":8,"id":"R01","name":"Main Room"},{"capacity":1,"id":"R91","name":"Overflow Pod"},{"capacity":3,"id":"R02","name":"Small Room"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: enroll-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: Restrict student enrollment and unenrollment to self (student), active own child (parent), or teacher, refusing admins and cross-student requests with 403.
+  acceptance:
+    - >-
+      cg-schedule request owner POST /api/dashboard/enroll '{"schedule_id":"SCH019","student_id":"S001"}' --json => {"body":{"error":"Unauthorized"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}
+    - >-
+      cg-schedule request student POST /api/dashboard/enroll '{"schedule_id":"SCH019","student_id":"S003"}' --json => {"body":{"error":"Cannot act on behalf of another student"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}
+    - >-
+      cg-schedule request parent POST /api/dashboard/enroll '{"schedule_id":"SCH019","student_id":"S003"}' --json => {"body":{"error":"Not your child"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}
+- id: enroll-rules
+  status: verified
+  critical: false
+  effort: 2
+  intent: Enforce method, required fields, active schedule status, duplicate check, room capacity, not-enrolled check, and persistence on enroll and unenroll.
+  acceptance:
+    - >-
+      cg-schedule post student /api/dashboard/enroll examples/enroll.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-schedule request student2 POST /api/dashboard/enroll '{"schedule_id":"SCH019","student_id":"S003"}' --json => {"body":{"error":"Class is full"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":409,"type":"application/json"}
+    - >-
+      cg-schedule post parent /api/dashboard/unenroll examples/unenroll.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: teacher-schedule-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: Restrict schedule save and delete to authenticated teachers and refuse edits or deletes by non-owners with 403.
+  acceptance:
+    - >-
+      cg-schedule request owner POST /api/dashboard/schedule '{"day_of_week":"Wednesday","start_time":"11:00","end_time":"12:00"}' --json => {"body":{"error":"Teachers only"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}
+    - >-
+      cg-schedule post teacher2 /api/dashboard/schedule examples/schedule-update.json --json => {"body":{"error":"Not your schedule"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}
+- id: teacher-schedule-crud
+  status: verified
+  critical: false
+  effort: 3
+  intent: Create with auto-generated SCHxxx ID, update in place, soft-delete with audit metadata, and update /api/v1/schedule/week and /api/v1/schedule/conflicts.
+  acceptance:
+    - >-
+      cg-schedule post teacher /api/dashboard/schedule examples/schedule-create.json --json => {"body":{"id":"SCH021","ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-schedule post teacher /api/dashboard/schedule/delete examples/schedule-delete.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: conflicts-deterministic-order
+  status: tbd
+  critical: false
+  effort: 1
+  resolves: KI-2
+  intent: Return /api/v1/schedule/conflicts in deterministic date, type, and schedule order across identical requests.
+  acceptance:
+    - >-
+      cg-schedule request owner GET /api/v1/schedule/conflicts --json => {"deterministic_order":true,"status":200}
