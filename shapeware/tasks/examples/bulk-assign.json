@@ -1,0 +1,9 @@
+{
+  "schedule_id": "SCH001",
+  "name": "Quiz Corrections",
+  "notes": "Show all steps",
+  "priority": "high",
+  "recurrence": "none",
+  "category": "Math",
+  "requires_signoff": false
+}

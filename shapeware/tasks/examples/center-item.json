@@ -1,0 +1,12 @@
+{
+  "name": "Science Fair Check",
+  "notes": "Bring project board",
+  "start_date": "2026-04-13",
+  "end_date": "2026-04-17",
+  "priority": "high",
+  "recurrence": "weekly",
+  "category": "Science",
+  "criteria": "{\"grade_min\":6,\"grade_max\":8}",
+  "requires_signoff": true,
+  "active": true
+}

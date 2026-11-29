@@ -1,0 +1,1658 @@
+{
+  "conform_version": "0.1.1",
+  "contract_sha256": "504102e2d9405d4f998db071c8f822f08e3d30750ef7a827ea6c48c16e0437f7",
+  "candidate": {
+    "name": "cg-tasks",
+    "digest": "sha256:ea94cd4f9cf4826d9f494743f055626fe909ebd8f49327da70d31fdc29255abc"
+  },
+  "reference": {
+    "name": "cg-tasks",
+    "digest": "sha256:ea94cd4f9cf4826d9f494743f055626fe909ebd8f49327da70d31fdc29255abc"
+  },
+  "environment": {
+    "os": "darwin",
+    "arch": "arm64",
+    "go_version": "go1.27.4",
+    "shell": "sh"
+  },
+  "baseline": {
+    "runs": 3,
+    "noisy": [],
+    "reference_runs": [
+      {
+        "T-001": "PASS",
+        "T-002": "PASS",
+        "T-003": "PASS",
+        "T-004": "PASS",
+        "T-005": "PASS",
+        "T-006": "PASS",
+        "T-007": "PASS",
+        "T-008": "PASS",
+        "T-009": "PASS",
+        "T-010": "PASS",
+        "T-011": "PASS",
+        "T-012": "PASS",
+        "T-013": "PASS",
+        "T-014": "PASS",
+        "T-015": "PASS",
+        "T-016": "PASS",
+        "T-017": "PASS",
+        "T-018": "PASS",
+        "T-019": "PASS",
+        "T-020": "PASS",
+        "T-021": "PASS",
+        "T-022": "PASS",
+        "T-023": "PASS",
+        "T-024": "PASS",
+        "T-025": "PASS",
+        "T-026": "PASS",
+        "T-027": "PASS",
+        "T-028": "PASS",
+        "T-029": "PASS",
+        "T-030": "PASS",
+        "T-031": "PASS",
+        "T-032": "PASS",
+        "T-033": "PASS",
+        "T-034": "PASS",
+        "T-035": "PASS",
+        "T-036": "PASS",
+        "T-037": "PASS",
+        "T-038": "PASS",
+        "T-039": "PASS",
+        "T-040": "PASS",
+        "T-041": "PASS",
+        "T-042": "PASS",
+        "T-043": "PASS",
+        "T-044": "PASS",
+        "T-045": "PASS",
+        "T-046": "PASS",
+        "T-047": "PASS",
+        "T-048": "PASS",
+        "T-049": "PASS",
+        "T-050": "PASS",
+        "T-051": "PASS",
+        "T-052": "PASS",
+        "T-053": "PASS",
+        "T-054": "PASS",
+        "T-055": "PASS",
+        "T-056": "PASS",
+        "T-057": "PASS",
+        "T-058": "PASS",
+        "T-059": "PASS",
+        "T-060": "PASS",
+        "T-061": "PASS",
+        "T-062": "PASS",
+        "T-063": "PASS",
+        "T-064": "PASS",
+        "T-065": "PASS",
+        "T-066": "PASS",
+        "T-067": "PASS",
+        "T-068": "PASS",
+        "T-069": "PASS",
+        "T-070": "PASS",
+        "T-071": "PASS",
+        "T-072": "PASS",
+        "T-073": "PASS",
+        "T-074": "PASS",
+        "T-075": "PASS",
+        "T-076": "PASS",
+        "T-077": "PASS",
+        "T-078": "PASS",
+        "T-079": "PASS",
+        "T-080": "PASS",
+        "T-081": "PASS",
+        "T-082": "PASS",
+        "T-083": "PASS",
+        "T-084": "PASS",
+        "T-085": "PASS",
+        "T-086": "PASS",
+        "T-087": "PASS",
+        "T-088": "PASS",
+        "T-089": "PASS",
+        "T-090": "PASS",
+        "T-091": "PASS",
+        "T-092": "PASS",
+        "T-093": "PASS",
+        "T-094": "PASS",
+        "T-095": "PASS",
+        "T-096": "PASS",
+        "T-097": "PASS",
+        "T-098": "PASS",
+        "T-099": "PASS",
+        "T-100": "PASS",
+        "T-101": "PASS",
+        "T-102": "PASS",
+        "T-103": "PASS",
+        "T-104": "PASS",
+        "T-105": "PASS",
+        "T-106": "PASS",
+        "T-107": "PASS",
+        "T-108": "PASS",
+        "T-109": "PASS",
+        "T-110": "PASS",
+        "T-111": "PASS",
+        "T-112": "PASS",
+        "T-113": "PASS",
+        "T-114": "PASS",
+        "T-115": "PASS",
+        "T-116": "PASS",
+        "T-117": "PASS",
+        "T-118": "PASS",
+        "T-119": "PASS",
+        "T-120": "PASS",
+        "T-121": "PASS",
+        "T-122": "PASS",
+        "T-123": "PASS",
+        "T-124": "PASS",
+        "T-125": "PASS",
+        "T-126": "PASS",
+        "T-127": "PASS",
+        "T-128": "PASS",
+        "T-129": "PASS",
+        "T-130": "PASS",
+        "T-131": "PASS",
+        "T-132": "PASS",
+        "T-133": "PASS",
+        "T-134": "PASS",
+        "T-135": "PASS",
+        "T-136": "PASS",
+        "T-137": "PASS",
+        "T-138": "PASS",
+        "T-139": "PASS",
+        "T-140": "PASS",
+        "T-141": "PASS",
+        "T-142": "PASS",
+        "T-143": "PASS",
+        "T-144": "PASS",
+        "T-145": "PASS",
+        "T-146": "PASS",
+        "T-147": "PASS",
+        "T-148": "PASS",
+        "T-149": "PASS",
+        "T-150": "PASS",
+        "T-151": "PASS",
+        "T-152": "PASS",
+        "T-153": "PASS",
+        "T-154": "PASS",
+        "T-155": "PASS",
+        "T-156": "PASS",
+        "T-157": "PASS",
+        "T-158": "PASS",
+        "T-159": "PASS",
+        "T-160": "PASS",
+        "T-161": "PASS",
+        "T-162": "PASS"
+      },
+      {
+        "T-001": "PASS",
+        "T-002": "PASS",
+        "T-003": "PASS",
+        "T-004": "PASS",
+        "T-005": "PASS",
+        "T-006": "PASS",
+        "T-007": "PASS",
+        "T-008": "PASS",
+        "T-009": "PASS",
+        "T-010": "PASS",
+        "T-011": "PASS",
+        "T-012": "PASS",
+        "T-013": "PASS",
+        "T-014": "PASS",
+        "T-015": "PASS",
+        "T-016": "PASS",
+        "T-017": "PASS",
+        "T-018": "PASS",
+        "T-019": "PASS",
+        "T-020": "PASS",
+        "T-021": "PASS",
+        "T-022": "PASS",
+        "T-023": "PASS",
+        "T-024": "PASS",
+        "T-025": "PASS",
+        "T-026": "PASS",
+        "T-027": "PASS",
+        "T-028": "PASS",
+        "T-029": "PASS",
+        "T-030": "PASS",
+        "T-031": "PASS",
+        "T-032": "PASS",
+        "T-033": "PASS",
+        "T-034": "PASS",
+        "T-035": "PASS",
+        "T-036": "PASS",
+        "T-037": "PASS",
+        "T-038": "PASS",
+        "T-039": "PASS",
+        "T-040": "PASS",
+        "T-041": "PASS",
+        "T-042": "PASS",
+        "T-043": "PASS",
+        "T-044": "PASS",
+        "T-045": "PASS",
+        "T-046": "PASS",
+        "T-047": "PASS",
+        "T-048": "PASS",
+        "T-049": "PASS",
+        "T-050": "PASS",
+        "T-051": "PASS",
+        "T-052": "PASS",
+        "T-053": "PASS",
+        "T-054": "PASS",
+        "T-055": "PASS",
+        "T-056": "PASS",
+        "T-057": "PASS",
+        "T-058": "PASS",
+        "T-059": "PASS",
+        "T-060": "PASS",
+        "T-061": "PASS",
+        "T-062": "PASS",
+        "T-063": "PASS",
+        "T-064": "PASS",
+        "T-065": "PASS",
+        "T-066": "PASS",
+        "T-067": "PASS",
+        "T-068": "PASS",
+        "T-069": "PASS",
+        "T-070": "PASS",
+        "T-071": "PASS",
+        "T-072": "PASS",
+        "T-073": "PASS",
+        "T-074": "PASS",
+        "T-075": "PASS",
+        "T-076": "PASS",
+        "T-077": "PASS",
+        "T-078": "PASS",
+        "T-079": "PASS",
+        "T-080": "PASS",
+        "T-081": "PASS",
+        "T-082": "PASS",
+        "T-083": "PASS",
+        "T-084": "PASS",
+        "T-085": "PASS",
+        "T-086": "PASS",
+        "T-087": "PASS",
+        "T-088": "PASS",
+        "T-089": "PASS",
+        "T-090": "PASS",
+        "T-091": "PASS",
+        "T-092": "PASS",
+        "T-093": "PASS",
+        "T-094": "PASS",
+        "T-095": "PASS",
+        "T-096": "PASS",
+        "T-097": "PASS",
+        "T-098": "PASS",
+        "T-099": "PASS",
+        "T-100": "PASS",
+        "T-101": "PASS",
+        "T-102": "PASS",
+        "T-103": "PASS",
+        "T-104": "PASS",
+        "T-105": "PASS",
+        "T-106": "PASS",
+        "T-107": "PASS",
+        "T-108": "PASS",
+        "T-109": "PASS",
+        "T-110": "PASS",
+        "T-111": "PASS",
+        "T-112": "PASS",
+        "T-113": "PASS",
+        "T-114": "PASS",
+        "T-115": "PASS",
+        "T-116": "PASS",
+        "T-117": "PASS",
+        "T-118": "PASS",
+        "T-119": "PASS",
+        "T-120": "PASS",
+        "T-121": "PASS",
+        "T-122": "PASS",
+        "T-123": "PASS",
+        "T-124": "PASS",
+        "T-125": "PASS",
+        "T-126": "PASS",
+        "T-127": "PASS",
+        "T-128": "PASS",
+        "T-129": "PASS",
+        "T-130": "PASS",
+        "T-131": "PASS",
+        "T-132": "PASS",
+        "T-133": "PASS",
+        "T-134": "PASS",
+        "T-135": "PASS",
+        "T-136": "PASS",
+        "T-137": "PASS",
+        "T-138": "PASS",
+        "T-139": "PASS",
+        "T-140": "PASS",
+        "T-141": "PASS",
+        "T-142": "PASS",
+        "T-143": "PASS",
+        "T-144": "PASS",
+        "T-145": "PASS",
+        "T-146": "PASS",
+        "T-147": "PASS",
+        "T-148": "PASS",
+        "T-149": "PASS",
+        "T-150": "PASS",
+        "T-151": "PASS",
+        "T-152": "PASS",
+        "T-153": "PASS",
+        "T-154": "PASS",
+        "T-155": "PASS",
+        "T-156": "PASS",
+        "T-157": "PASS",
+        "T-158": "PASS",
+        "T-159": "PASS",
+        "T-160": "PASS",
+        "T-161": "PASS",
+        "T-162": "PASS"
+      },
+      {
+        "T-001": "PASS",
+        "T-002": "PASS",
+        "T-003": "PASS",
+        "T-004": "PASS",
+        "T-005": "PASS",
+        "T-006": "PASS",
+        "T-007": "PASS",
+        "T-008": "PASS",
+        "T-009": "PASS",
+        "T-010": "PASS",
+        "T-011": "PASS",
+        "T-012": "PASS",
+        "T-013": "PASS",
+        "T-014": "PASS",
+        "T-015": "PASS",
+        "T-016": "PASS",
+        "T-017": "PASS",
+        "T-018": "PASS",
+        "T-019": "PASS",
+        "T-020": "PASS",
+        "T-021": "PASS",
+        "T-022": "PASS",
+        "T-023": "PASS",
+        "T-024": "PASS",
+        "T-025": "PASS",
+        "T-026": "PASS",
+        "T-027": "PASS",
+        "T-028": "PASS",
+        "T-029": "PASS",
+        "T-030": "PASS",
+        "T-031": "PASS",
+        "T-032": "PASS",
+        "T-033": "PASS",
+        "T-034": "PASS",
+        "T-035": "PASS",
+        "T-036": "PASS",
+        "T-037": "PASS",
+        "T-038": "PASS",
+        "T-039": "PASS",
+        "T-040": "PASS",
+        "T-041": "PASS",
+        "T-042": "PASS",
+        "T-043": "PASS",
+        "T-044": "PASS",
+        "T-045": "PASS",
+        "T-046": "PASS",
+        "T-047": "PASS",
+        "T-048": "PASS",
+        "T-049": "PASS",
+        "T-050": "PASS",
+        "T-051": "PASS",
+        "T-052": "PASS",
+        "T-053": "PASS",
+        "T-054": "PASS",
+        "T-055": "PASS",
+        "T-056": "PASS",
+        "T-057": "PASS",
+        "T-058": "PASS",
+        "T-059": "PASS",
+        "T-060": "PASS",
+        "T-061": "PASS",
+        "T-062": "PASS",
+        "T-063": "PASS",
+        "T-064": "PASS",
+        "T-065": "PASS",
+        "T-066": "PASS",
+        "T-067": "PASS",
+        "T-068": "PASS",
+        "T-069": "PASS",
+        "T-070": "PASS",
+        "T-071": "PASS",
+        "T-072": "PASS",
+        "T-073": "PASS",
+        "T-074": "PASS",
+        "T-075": "PASS",
+        "T-076": "PASS",
+        "T-077": "PASS",
+        "T-078": "PASS",
+        "T-079": "PASS",
+        "T-080": "PASS",
+        "T-081": "PASS",
+        "T-082": "PASS",
+        "T-083": "PASS",
+        "T-084": "PASS",
+        "T-085": "PASS",
+        "T-086": "PASS",
+        "T-087": "PASS",
+        "T-088": "PASS",
+        "T-089": "PASS",
+        "T-090": "PASS",
+        "T-091": "PASS",
+        "T-092": "PASS",
+        "T-093": "PASS",
+        "T-094": "PASS",
+        "T-095": "PASS",
+        "T-096": "PASS",
+        "T-097": "PASS",
+        "T-098": "PASS",
+        "T-099": "PASS",
+        "T-100": "PASS",
+        "T-101": "PASS",
+        "T-102": "PASS",
+        "T-103": "PASS",
+        "T-104": "PASS",
+        "T-105": "PASS",
+        "T-106": "PASS",
+        "T-107": "PASS",
+        "T-108": "PASS",
+        "T-109": "PASS",
+        "T-110": "PASS",
+        "T-111": "PASS",
+        "T-112": "PASS",
+        "T-113": "PASS",
+        "T-114": "PASS",
+        "T-115": "PASS",
+        "T-116": "PASS",
+        "T-117": "PASS",
+        "T-118": "PASS",
+        "T-119": "PASS",
+        "T-120": "PASS",
+        "T-121": "PASS",
+        "T-122": "PASS",
+        "T-123": "PASS",
+        "T-124": "PASS",
+        "T-125": "PASS",
+        "T-126": "PASS",
+        "T-127": "PASS",
+        "T-128": "PASS",
+        "T-129": "PASS",
+        "T-130": "PASS",
+        "T-131": "PASS",
+        "T-132": "PASS",
+        "T-133": "PASS",
+        "T-134": "PASS",
+        "T-135": "PASS",
+        "T-136": "PASS",
+        "T-137": "PASS",
+        "T-138": "PASS",
+        "T-139": "PASS",
+        "T-140": "PASS",
+        "T-141": "PASS",
+        "T-142": "PASS",
+        "T-143": "PASS",
+        "T-144": "PASS",
+        "T-145": "PASS",
+        "T-146": "PASS",
+        "T-147": "PASS",
+        "T-148": "PASS",
+        "T-149": "PASS",
+        "T-150": "PASS",
+        "T-151": "PASS",
+        "T-152": "PASS",
+        "T-153": "PASS",
+        "T-154": "PASS",
+        "T-155": "PASS",
+        "T-156": "PASS",
+        "T-157": "PASS",
+        "T-158": "PASS",
+        "T-159": "PASS",
+        "T-160": "PASS",
+        "T-161": "PASS",
+        "T-162": "PASS"
+      }
+    ]
+  },
+  "layers": {
+    "cli": "PASS"
+  },
+  "verdict": "PASS",
+  "results": [
+    {
+      "layer": "cli",
+      "name": "T-001",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-002",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-003",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-004",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-005",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-006",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-007",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-008",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-009",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-010",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-011",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-012",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-013",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-014",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-015",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-016",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-017",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-018",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-019",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-020",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-021",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-022",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-023",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-024",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-025",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-026",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-027",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-028",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-029",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-030",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-031",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-032",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-033",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-034",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-035",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-036",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-037",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-038",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-039",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-040",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-041",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-042",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-043",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-044",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-045",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-046",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-047",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-048",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-049",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-050",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-051",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-052",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-053",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-054",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-055",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-056",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-057",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-058",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-059",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-060",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-061",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-062",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-063",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-064",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-065",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-066",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-067",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-068",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-069",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-070",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-071",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-072",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-073",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-074",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-075",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-076",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-077",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-078",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-079",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-080",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-081",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-082",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-083",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-084",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-085",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-086",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-087",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-088",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-089",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-090",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-091",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-092",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-093",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-094",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-095",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-096",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-097",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-098",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-099",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-100",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-101",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-102",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-103",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-104",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-105",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-106",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-107",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-108",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-109",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-110",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-111",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-112",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-113",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-114",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-115",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-116",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-117",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-118",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-119",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-120",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-121",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-122",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-123",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-124",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-125",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-126",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-127",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-128",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-129",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-130",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-131",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-132",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-133",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-134",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-135",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-136",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-137",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-138",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-139",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-140",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-141",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-142",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-143",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-144",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-145",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-146",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-147",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-148",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-149",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-150",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-151",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-152",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-153",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-154",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-155",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-156",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-157",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-158",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-159",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-160",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-161",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    },
+    {
+      "layer": "cli",
+      "name": "T-162",
+      "status": "PASS",
+      "detail": "ok",
+      "freshness": "fresh"
+    }
+  ],
+  "timestamp": "2026-11-29T02:37:35Z",
+  "seal": "b235a1e8d443c4f0a5faa535db5e4c0ddc0ca2b9420eff39ba0a8cb7a18393eb"
+}
