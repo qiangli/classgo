@@ -1,0 +1,7 @@
+{
+  "id": 1,
+  "frequency": "biweekly",
+  "day_of_week": "monday",
+  "channel": "text",
+  "active": false
+}

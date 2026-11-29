@@ -1,0 +1,6 @@
+{
+  "report_type": "teacher-timesheet",
+  "frequency": "weekly",
+  "day_of_week": "friday",
+  "channel": "email"
+}

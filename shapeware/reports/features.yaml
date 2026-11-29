@@ -1,0 +1,136 @@
+# Features for ClassGo Reports (app H).
+- id: lifecycle
+  status: verified
+  critical: false
+  effort: 2
+  intent: Run the sandbox process on a random loopback port and stop it with its SQLite state retained.
+  acceptance:
+    - >-
+      cg-reports status --json => {"running":false}
+- id: reports-auth-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: Redirect anonymous LAN, forwarded anonymous and invalid-session callers to /login on all four Reports routes; reject unknown or cloud-superadmin SSO emails with 403.
+  acceptance:
+    - >-
+      cg-reports gates anonymous --json => {"/api/v1/reports/catalog":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":"text/html; charset=utf-8"},"/api/v1/reports/data?type=student-weekly-summary":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":"text/html; charset=utf-8"},"/api/v1/reports/subscriptions":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":"text/html; charset=utf-8"},"/reports":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":"text/html; charset=utf-8"}}
+- id: reports-page
+  status: verified
+  critical: true
+  effort: 2
+  intent: Serve /reports with NoCache, role-scoped report selector options, weekly summary module reference and LAN or cloud BasePrefix.
+  acceptance:
+    - >-
+      cg-reports page admin --json => {"base_href":"/fixture/reports/","cache":"no-cache, no-store, must-revalidate","has_subscriptions":true,"has_weekly_script":true,"location":null,"options":[{"label":"-- Select a report --","value":""},{"label":"Daily Attendance Record","value":"admin-daily-attendance"},{"label":"Weekly Center Performance","value":"admin-weekly-performance"},{"label":"Teacher Workload & Utilization","value":"admin-teacher-workload"},{"label":"Monthly Center Dashboard","value":"admin-monthly-dashboard"},{"label":"Student Engagement Scorecard","value":"admin-engagement-scorecard"},{"label":"Audit & Compliance Log","value":"admin-audit-compliance"},{"label":"Staff Timesheet","value":"admin-staff-timesheet"}],"status":200,"title":"Reports Spec - Reports","type":"text/html; charset=utf-8"}
+- id: reports-catalog
+  status: verified
+  critical: true
+  effort: 2
+  intent: Return the exact ordered role-scoped catalog of reports for admin, teacher, parent and student on LAN and cloud.
+  acceptance:
+    - >-
+      cg-reports catalog student --json => {"body":[{"description":"Days attended, hours, completion, streak","name":"My Weekly Summary","roles":["student"],"schedulable":false,"type":"student-weekly-summary"},{"description":"Monthly trends, category breakdown, engagement level","name":"My Monthly Progress","roles":["student"],"schedulable":false,"type":"student-monthly-progress"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: reports-role-authorization
+  status: verified
+  critical: true
+  effort: 2
+  intent: Require type parameter (400 if missing) and enforce strict per-role report access (403 for other roles or unknown types).
+  acceptance:
+    - >-
+      cg-reports request owner GET /api/v1/reports/data --json => {"body":{"error":"Missing type parameter"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+    - >-
+      cg-reports request student GET /api/v1/reports/data?type=teacher-weekly-hours --json => {"body":{"error":"Not authorized for this report"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}
+- id: reports-admin-builders
+  status: verified
+  critical: true
+  effort: 5
+  intent: Generate all seven admin reports (daily attendance, weekly performance, teacher workload, monthly dashboard, engagement scorecard, audit compliance, staff timesheet).
+  acceptance:
+    - >-
+      cg-reports report owner 'type=admin-daily-attendance&from=2026-02-11&to=2026-02-11' --json => {"body":{"avg_duration_mins":90,"date":"2026-02-11","device_breakdown":{"kiosk":2,"mobile":2},"fraud_flags":3,"open_session_list":[{"check_in":"2:05 PM","check_out":"","device_type":"kiosk","duration":"","duration_min":0,"student_id":"S002","student_name":"Bob Wang"}],"open_sessions":1,"prev_week_compare":{"delta_checkins":2,"delta_unique":2,"prev_checkins":1,"prev_unique":1},"records":[{"check_in":"2:05 PM","check_out":"","device_type":"kiosk","duration":"","duration_min":0,"student_id":"S002","student_name":"Bob Wang"},{"check_in":"2:00 PM","check_out":"4:00 PM","device_type":"mobile","duration":"2h 0m","duration_min":120,"student_id":"S001","student_name":"Alice Wang"},{"check_in":"10:00 AM","check_out":"11:00 AM","device_type":"mobile","duration":"1h 0m","duration_min":60,"student_id":"S003","student_name":"Carlos Garcia"},{"check_in":"8:45 AM","check_out":"4:15 PM","device_type":"kiosk","duration":"7h 30m","duration_min":450,"student_id":"T01","student_name":"Sarah Smith"}],"total_checkins":3,"total_checkouts":2,"unique_students":3},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: reports-teacher-builders
+  status: verified
+  critical: true
+  effort: 3
+  intent: Generate all four teacher reports (weekly hours, biweekly summary, monthly summary, personal timesheet) strictly scoped to the logged-in teacher.
+  acceptance:
+    - >-
+      cg-reports report teacher2 'type=teacher-timesheet&from=2026-02-09&to=2026-02-15' --json => {"body":{"days":[{"date":"2026-02-09","day_of_week":"Monday","hours_by_type":null,"net_hours":0,"scheduled_hours":0},{"date":"2026-02-10","day_of_week":"Tuesday","hours_by_type":[{"hours":1.5,"type":"tutoring"}],"net_hours":1.5,"scheduled_hours":1.5},{"date":"2026-02-11","day_of_week":"Wednesday","hours_by_type":null,"net_hours":0,"scheduled_hours":0},{"date":"2026-02-12","day_of_week":"Thursday","hours_by_type":[{"hours":2.5,"type":"class"}],"net_hours":2.5,"scheduled_hours":2.5},{"date":"2026-02-13","day_of_week":"Friday","hours_by_type":[{"hours":1.5,"type":"class"}],"net_hours":1.5,"scheduled_hours":1.5},{"date":"2026-02-14","day_of_week":"Saturday","hours_by_type":null,"net_hours":0,"scheduled_hours":0},{"date":"2026-02-15","day_of_week":"Sunday","hours_by_type":null,"net_hours":0,"scheduled_hours":0}],"net_hours":5.5,"period":"2026-02-09 to 2026-02-15","teacher_id":"T02","teacher_name":"James Johnson","total_by_type":[{"hours":4,"type":"class"},{"hours":1.5,"type":"tutoring"}],"total_scheduled":5.5,"total_time_off":0,"weekly_summary":[{"end_date":"2026-02-15","hours_by_type":[{"hours":4,"type":"class"},{"hours":1.5,"type":"tutoring"}],"net_hours":5.5,"scheduled_hours":5.5,"start_date":"2026-02-09","time_off_hours":0,"week_number":7}]},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: reports-parent-builder
+  status: verified
+  critical: true
+  effort: 3
+  intent: Generate the parent child-activity report strictly scoped to the parent's active non-deleted children.
+  acceptance:
+    - >-
+      cg-reports report parent2 'type=parent-child-activity&from=2026-02-09&to=2026-02-15' --json => {"body":{"children":[{"completion_pct":100,"daily_detail":[{"check_in":"10:00 AM","check_out":"11:30 AM","date":"2026-02-10","duration":"1h 30m"}],"days_attended":1,"engagement_level":"Excellent","incomplete_items":null,"student_id":"S003","student_name":"Carlos Garcia","total_hours":1.5,"upcoming_tasks":[{"due_date":"2026-02-19","name":"Reading Chapter 4","priority":"medium"}]}],"date_range":{"From":"2026-02-09","To":"2026-02-15"},"parent_id":"P002","parent_name":"Maria Garcia"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: reports-student-builders
+  status: verified
+  critical: true
+  effort: 3
+  intent: Generate student weekly summary (with capitalized From/To) and monthly progress strictly scoped to the logged-in student, ignoring entity override or CSV query parameters.
+  acceptance:
+    - >-
+      cg-reports report student 'type=student-weekly-summary&from=2026-02-09&to=2026-02-15' --json => {"body":{"completion_pct":100,"date_range":{"From":"2026-02-09","To":"2026-02-15"},"days_attended":4,"late_count":1,"streak":2,"student_id":"S001","student_name":"Alice Wang","tasks_completed":2,"tasks_total":2,"total_hours":7.5},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: reports-default-dates
+  status: verified
+  critical: false
+  effort: 2
+  intent: Compute default from and to date bounds in UTC when omitted on /api/v1/reports/data.
+  acceptance:
+    - >-
+      cg-reports default-ranges --json => {"admin-daily-attendance":"matches-utc-default","admin-monthly-dashboard":"matches-utc-default","admin-weekly-performance":"matches-utc-default","parent-child-activity":"matches-utc-default","teacher-biweekly-summary":"matches-utc-default"}
+- id: subscriptions-crud
+  status: verified
+  critical: true
+  effort: 3
+  intent: Create, list, update, delete and persist user-scoped report subscriptions in SQLite, blocking cross-user DELETE.
+  acceptance:
+    - >-
+      cg-reports request teacher POST /api/v1/reports/subscriptions examples/sub-teacher-weekly.json --json => {"body":{"id":1},"cache":"no-cache, no-store, must-revalidate","location":null,"status":201,"type":"application/json"}
+- id: report-unknown-type
+  status: tbd
+  critical: false
+  effort: 1
+  resolves: KI-3
+  intent: Return 400 Unknown report type when /api/v1/reports/data is called with a report type absent from AllReports.
+  acceptance:
+    - >-
+      cg-reports request owner GET /api/v1/reports/data?type=nonexistent-report --json => {"body":{"error":"Unknown report type"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+- id: report-biweekly-default-range
+  status: tbd
+  critical: false
+  effort: 1
+  resolves: KI-4
+  intent: Default omitted from and to on teacher-biweekly-summary to BiweeklyRange (14 days) instead of WeekRange (7 days).
+  acceptance:
+    - >-
+      cg-reports default-ranges --json => {"admin-daily-attendance":"matches-utc-default","admin-monthly-dashboard":"matches-utc-default","admin-weekly-performance":"matches-utc-default","parent-child-activity":"matches-utc-default","teacher-biweekly-summary":"matches-utc-biweekly"}
+- id: subscriptions-validation
+  status: tbd
+  critical: false
+  effort: 2
+  resolves: KI-5
+  intent: Return 400 for invalid subscription frequency or channel, 404 when updating or deleting an unowned or missing ID, and 405 for unsupported HTTP methods.
+  acceptance:
+    - >-
+      cg-reports request teacher POST /api/v1/reports/subscriptions '{"report_type":"teacher-timesheet","frequency":"daily"}' --json => {"body":{"error":"Invalid frequency"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+- id: subscriptions-empty-list
+  status: tbd
+  critical: false
+  effort: 1
+  resolves: KI-6
+  intent: Return an empty JSON array [] rather than null when a caller has zero subscriptions.
+  acceptance:
+    - >-
+      cg-reports request teacher GET /api/v1/reports/subscriptions --json => {"body":[],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: audit-date-filter
+  status: tbd
+  critical: false
+  effort: 2
+  resolves: KI-7
+  intent: Filter GetFlaggedAudits by the requested from and to date bounds so audit-compliance and fraud counters reflect only the selected period.
+  acceptance:
+    - >-
+      cg-reports report owner 'type=admin-audit-compliance&from=2026-02-09&to=2026-02-15' --json => {"body":{"date_range":{"From":"2026-02-09","To":"2026-02-15"},"flagged_events":[{"client_ip":"10.0.0.50","created_at":"<TIMESTAMP>","device_type":"mobile","flag_reason":"Same device checked in 3+ different students today","student_id":"S002","student_name":"Bob Wang"},{"client_ip":"10.0.0.50","created_at":"<TIMESTAMP>","device_type":"mobile","flag_reason":"Same device checked in multiple students within 5 minutes","student_id":"S002","student_name":"Bob Wang"}],"repeat_offenders":[{"flag_count":2,"student_id":"S002","student_name":"Bob Wang"}],"total_flags":2},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
