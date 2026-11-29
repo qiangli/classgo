@@ -1,0 +1,226 @@
+# Ordered, measured capabilities of ClassGo app D, Tasks (tracker).
+- id: lifecycle
+  status: verified
+  critical: false
+  effort: 2
+  intent: "Start, check, stop and restart the sandbox server with SQLite task state retained across restarts."
+  acceptance:
+    - >-
+      cg-tasks status --json => {"running":false}
+    - >-
+      cg-tasks request s001 GET '/api/tracker/student-items?student_id=S001' --json => {"body":[{"active":true,"category":"","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"T01","deleted":false,"end_date":"","id":9,"name":"Fraction Drill Final","notes":"","owner_type":"teacher","priority":"high","recurrence":"none","schedule_id":"","scope":3,"start_date":"","student_id":"S001","type":"todo","updated_at":"<TIMESTAMP>"},{"active":true,"category":"Math","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"T01","deleted":false,"end_date":"","id":12,"name":"Quiz Corrections","notes":"Show all steps","owner_type":"teacher","priority":"high","recurrence":"none","schedule_id":"","scope":3,"start_date":"","student_id":"S001","type":"task","updated_at":"<TIMESTAMP>"},{"active":true,"category":"Math","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"T01","deleted":false,"end_date":"2026-04-17","id":4,"name":"Algebra Chapter 5","notes":"Odd problems","owner_type":"teacher","priority":"high","recurrence":"none","schedule_id":"","scope":3,"start_date":"2026-04-13","student_id":"S001","type":"todo","updated_at":"<TIMESTAMP>"},{"active":true,"category":"","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"T01","deleted":false,"end_date":"","id":14,"name":"Signoff Default","notes":"","owner_type":"teacher","priority":"medium","recurrence":"none","schedule_id":"","scope":3,"start_date":"","student_id":"S001","type":"todo","updated_at":"<TIMESTAMP>"},{"active":true,"category":"Science","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"T01","deleted":false,"end_date":"","id":15,"name":"Lab Report Template","notes":"Reusable template","owner_type":"teacher","priority":"low","recurrence":"none","schedule_id":"","scope":3,"start_date":"","student_id":"S001","type":"todo","updated_at":"<TIMESTAMP>"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: personal-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: "Require authentication (401 JSON) on personal tracker item and completion endpoints across LAN and cloud."
+  acceptance:
+    - >-
+      cg-tasks gates anonymous personal --json => {"GET /api/tracker/student-items?student_id=S001":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"POST /api/tracker/complete":{"body":{"error":"Not authenticated"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"POST /api/tracker/student-items":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"POST /api/tracker/student-items/delete":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+- id: dashboard-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: "Redirect anonymous and expired-session callers to /login on all five dashboard task endpoints."
+  acceptance:
+    - >-
+      cg-tasks gates anonymous dashboard --json => {"GET /api/dashboard/all-tasks":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":"text/html; charset=utf-8"},"GET /api/dashboard/progress":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":"text/html; charset=utf-8"},"GET /api/dashboard/teacher-items":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":"text/html; charset=utf-8"},"POST /api/dashboard/assign-library-item":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":""},"POST /api/dashboard/bulk-assign":{"cache":"no-cache, no-store, must-revalidate","location":"/login","status":302,"type":""}}
+- id: admin-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: "Enforce RequireAdminAPI (401 anonymous/expired, 403 non-admin, 403 non-roster cloud superadmin) on admin tracker routes."
+  acceptance:
+    - >-
+      cg-tasks gates anonymous admin --json => {"GET /api/v1/admin/progress-summary":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"GET /api/v1/admin/user-tasks?user_id=S001":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"GET /api/v1/tracker/field-values?field=grade":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"GET /api/v1/tracker/items":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"GET /api/v1/tracker/responses?student_id=S001":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"POST /api/v1/tracker/items":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"POST /api/v1/tracker/override":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+- id: superadmin-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: "Enforce LAN-only superadmin access on /api/v1/tracker/items/delete (404 on every cloud-tunnel request, 401/403 on unauthorized LAN callers)."
+  acceptance:
+    - >-
+      cg-tasks gates anonymous superadmin --json => {"POST /api/v1/tracker/items/delete":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+    - >-
+      cg-tasks gates forwarded superadmin --json => {"POST /api/v1/tracker/items/delete":{"body":"404 page not found","cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"text/plain; charset=utf-8"}}
+- id: field-values
+  status: verified
+  critical: true
+  effort: 2
+  intent: "Return distinct active student field values for the four allowed columns and reject all other field names."
+  acceptance:
+    - >-
+      cg-tasks request admin GET '/api/v1/tracker/field-values?field=grade' --json => {"body":["4","5","6","7","8","9"],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-tasks request owner GET '/api/v1/tracker/field-values?field=birthplace' --json => {"body":["China","India","Korea","Mexico","USA"],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: tracker-responses
+  status: verified
+  critical: true
+  effort: 2
+  intent: "List student tracker responses for a required student_id and optional date (defaulting to today)."
+  acceptance:
+    - >-
+      cg-tasks request admin GET /api/v1/tracker/responses --json => {"body":{"error":"student_id is required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+    - >-
+      cg-tasks request admin GET '/api/v1/tracker/responses?student_id=S001&date=2026-04-15' --json => {"body":[{"attendance_id":103,"id":3,"item_id":1,"item_name":"Daily Reading Log","item_type":"global","notes":"forgot log","responded_at":"<TIMESTAMP>","response_date":"2026-04-15T00:00:00Z","status":"not_done","student_id":"S001","student_name":"Alice Wang"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: dashboard-all-tasks
+  status: verified
+  critical: true
+  effort: 3
+  intent: "Return center, enrolled class and personal task items for the caller's resolved or requested student."
+  acceptance:
+    - >-
+      cg-tasks request s001 GET /api/dashboard/all-tasks --json => {"body":{"due_items":[{"category":"Reading","end_date":"2026-04-17","item_id":1,"item_type":"global","name":"Daily Reading Log","priority":"high","recurrence":"daily","requires_signoff":true,"scope":1,"type":"todo"},{"category":"College Prep","end_date":"","item_id":2,"item_type":"global","name":"Upper Grade Portfolio","priority":"medium","recurrence":"monthly","requires_signoff":false,"scope":1,"type":"task"},{"category":"Math","end_date":"","item_id":3,"item_type":"class","name":"Math Warmup","priority":"medium","recurrence":"weekly","requires_signoff":true,"scope":2,"type":"todo"},{"category":"Math","end_date":"2026-04-17","item_id":4,"item_type":"personal","name":"Algebra Chapter 5","priority":"high","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"}],"global_items":[{"active":true,"category":"Reading","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"admin","deleted":false,"end_date":"2026-04-17","id":1,"name":"Daily Reading Log","notes":"Bring signed log","owner_type":"admin","priority":"high","recurrence":"daily","schedule_id":"","scope":1,"start_date":"2026-04-13","student_id":"","type":"todo","updated_at":"<TIMESTAMP>"},{"active":true,"category":"College Prep","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"admin","criteria":"{\"grade_min\":8}","deleted":false,"end_date":"","id":2,"name":"Upper Grade Portfolio","notes":"Grades 8 and up","owner_type":"admin","priority":"medium","recurrence":"monthly","schedule_id":"","scope":1,"start_date":"","student_id":"","type":"task","updated_at":"<TIMESTAMP>"}],"student_items":[{"active":true,"category":"Math","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"T01","deleted":false,"end_date":"2026-04-17","id":4,"name":"Algebra Chapter 5","notes":"Odd problems","owner_type":"teacher","priority":"high","recurrence":"none","schedule_id":"","scope":3,"start_date":"2026-04-13","student_id":"S001","type":"todo","updated_at":"<TIMESTAMP>"}]},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-tasks request cloud-s001 GET /api/dashboard/all-tasks --json => {"body":{"due_items":[{"category":"Reading","end_date":"2026-04-17","item_id":1,"item_type":"global","name":"Daily Reading Log","priority":"high","recurrence":"daily","requires_signoff":true,"scope":1,"type":"todo"},{"category":"College Prep","end_date":"","item_id":2,"item_type":"global","name":"Upper Grade Portfolio","priority":"medium","recurrence":"monthly","requires_signoff":false,"scope":1,"type":"task"},{"category":"Math","end_date":"","item_id":3,"item_type":"class","name":"Math Warmup","priority":"medium","recurrence":"weekly","requires_signoff":true,"scope":2,"type":"todo"},{"category":"Math","end_date":"2026-04-17","item_id":4,"item_type":"personal","name":"Algebra Chapter 5","priority":"high","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"}],"global_items":[{"active":true,"category":"Reading","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"admin","deleted":false,"end_date":"2026-04-17","id":1,"name":"Daily Reading Log","notes":"Bring signed log","owner_type":"admin","priority":"high","recurrence":"daily","schedule_id":"","scope":1,"start_date":"2026-04-13","student_id":"","type":"todo","updated_at":"<TIMESTAMP>"},{"active":true,"category":"College Prep","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"admin","criteria":"{\"grade_min\":8}","deleted":false,"end_date":"","id":2,"name":"Upper Grade Portfolio","notes":"Grades 8 and up","owner_type":"admin","priority":"medium","recurrence":"monthly","schedule_id":"","scope":1,"start_date":"","student_id":"","type":"task","updated_at":"<TIMESTAMP>"}],"student_items":[{"active":true,"category":"Math","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"T01","deleted":false,"end_date":"2026-04-17","id":4,"name":"Algebra Chapter 5","notes":"Odd problems","owner_type":"teacher","priority":"high","recurrence":"none","schedule_id":"","scope":3,"start_date":"2026-04-13","student_id":"S001","type":"todo","updated_at":"<TIMESTAMP>"}]},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: dashboard-progress
+  status: verified
+  critical: true
+  effort: 3
+  intent: "Compute expected-based completion statistics over a YYYY-MM-DD window for accessible students."
+  acceptance:
+    - >-
+      cg-tasks request s001 GET '/api/dashboard/progress?start_date=2026-04-13&end_date=2026-04-17' --json => {"body":[{"completion_pct":50,"done_count":3,"not_done_count":3,"student_id":"S001","student_name":"Alice Wang","total_items":6}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-tasks request p001 GET '/api/dashboard/progress?start_date=2026-04-13&end_date=2026-04-17' --json => {"body":[{"completion_pct":50,"done_count":3,"not_done_count":3,"student_id":"S001","student_name":"Alice Wang","total_items":6},{"completion_pct":16.666666666666664,"done_count":1,"not_done_count":5,"student_id":"S002","student_name":"Bob Wang","total_items":6}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: admin-progress-summary
+  status: verified
+  critical: true
+  effort: 3
+  intent: "Serve cached completion summaries across students sorted by name, with refresh=true cache reset."
+  acceptance:
+    - >-
+      cg-tasks request admin GET '/api/v1/admin/progress-summary?start_date=2026-04-13&end_date=2026-04-17' --json => {"body":[{"completion_pct":50,"done_count":3,"not_done_count":3,"student_id":"S001","student_name":"Alice Wang","total_items":6},{"completion_pct":16.666666666666664,"done_count":1,"not_done_count":5,"student_id":"S002","student_name":"Bob Wang","total_items":6},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S003","student_name":"Carlos Garcia","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S004","student_name":"Diana Chen","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S005","student_name":"Emma Taylor","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S006","student_name":"Frank Miller","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S007","student_name":"Grace Lee","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S008","student_name":"Henry Kim","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S009","student_name":"Ivy Patel","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S010","student_name":"Jack Brown","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S011","student_name":"Karen Davis","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S012","student_name":"Leo Martinez","total_items":5}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-tasks request admin GET '/api/v1/admin/progress-summary?start_date=2026-04-13&end_date=2026-04-17&refresh=true' --json => {"body":[{"completion_pct":30,"done_count":3,"not_done_count":7,"student_id":"S001","student_name":"Alice Wang","total_items":10},{"completion_pct":11.11111111111111,"done_count":1,"not_done_count":8,"student_id":"S002","student_name":"Bob Wang","total_items":9},{"completion_pct":0,"done_count":0,"not_done_count":6,"student_id":"S003","student_name":"Carlos Garcia","total_items":6},{"completion_pct":0,"done_count":0,"not_done_count":6,"student_id":"S004","student_name":"Diana Chen","total_items":6},{"completion_pct":0,"done_count":0,"not_done_count":6,"student_id":"S005","student_name":"Emma Taylor","total_items":6},{"completion_pct":0,"done_count":0,"not_done_count":6,"student_id":"S006","student_name":"Frank Miller","total_items":6},{"completion_pct":0,"done_count":0,"not_done_count":6,"student_id":"S007","student_name":"Grace Lee","total_items":6},{"completion_pct":0,"done_count":0,"not_done_count":6,"student_id":"S008","student_name":"Henry Kim","total_items":6},{"completion_pct":0,"done_count":0,"not_done_count":6,"student_id":"S009","student_name":"Ivy Patel","total_items":6},{"completion_pct":0,"done_count":0,"not_done_count":6,"student_id":"S010","student_name":"Jack Brown","total_items":6},{"completion_pct":0,"done_count":0,"not_done_count":6,"student_id":"S011","student_name":"Karen Davis","total_items":6},{"completion_pct":0,"done_count":0,"not_done_count":6,"student_id":"S012","student_name":"Leo Martinez","total_items":6}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: admin-user-tasks
+  status: verified
+  critical: true
+  effort: 3
+  intent: "Fan out task items and date-bounded latest responses by student, parent or teacher."
+  acceptance:
+    - >-
+      cg-tasks request admin GET /api/v1/admin/user-tasks --json => {"body":{"error":"user_id is required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+    - >-
+      cg-tasks request admin GET '/api/v1/admin/user-tasks?user_id=S001&start_date=2026-04-13&end_date=2026-04-16' --json => {"body":{"global_items":[{"active":true,"category":"Reading","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"admin","deleted":false,"end_date":"2026-04-17","id":1,"name":"Daily Reading Log","notes":"Bring signed log","owner_type":"admin","priority":"high","recurrence":"daily","schedule_id":"","scope":1,"start_date":"2026-04-13","student_id":"","type":"todo","updated_at":"<TIMESTAMP>"},{"active":true,"category":"College Prep","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"admin","criteria":"{\"grade_min\":8}","deleted":false,"end_date":"","id":2,"name":"Upper Grade Portfolio","notes":"Grades 8 and up","owner_type":"admin","priority":"medium","recurrence":"monthly","schedule_id":"","scope":1,"start_date":"","student_id":"","type":"task","updated_at":"<TIMESTAMP>"}],"students":[{"due_items":[{"category":"Reading","end_date":"2026-04-17","item_id":1,"item_type":"global","name":"Daily Reading Log","priority":"high","recurrence":"daily","requires_signoff":true,"scope":1,"type":"todo"},{"category":"College Prep","end_date":"","item_id":2,"item_type":"global","name":"Upper Grade Portfolio","priority":"medium","recurrence":"monthly","requires_signoff":false,"scope":1,"type":"task"},{"category":"Math","end_date":"","item_id":3,"item_type":"class","name":"Math Warmup","priority":"medium","recurrence":"weekly","requires_signoff":true,"scope":2,"type":"todo"},{"category":"Math","end_date":"2026-04-17","item_id":4,"item_type":"personal","name":"Algebra Chapter 5","priority":"high","recurrence":"none","requires_signoff":true,"scope":3,"type":"todo"}],"latest_responses":{"1":{"attendance_id":104,"id":4,"item_id":1,"item_name":"Daily Reading Log","item_type":"global","notes":"30 pages","responded_at":"<TIMESTAMP>","response_date":"2026-04-16T00:00:00Z","status":"done","student_id":"S001","student_name":"Alice Wang"}},"personal_items":[{"active":true,"category":"Math","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"T01","deleted":false,"end_date":"2026-04-17","id":4,"name":"Algebra Chapter 5","notes":"Odd problems","owner_type":"teacher","priority":"high","recurrence":"none","schedule_id":"","scope":3,"start_date":"2026-04-13","student_id":"S001","type":"todo","updated_at":"<TIMESTAMP>"}],"student_id":"S001","student_name":"Alice Wang"}],"user_id":"S001","user_type":"student"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: center-items
+  status: verified
+  critical: true
+  effort: 3
+  intent: "List, create and update center-scoped tracker items with priority ordering and include_deleted=1 filtering."
+  acceptance:
+    - >-
+      cg-tasks request admin DELETE /api/v1/tracker/items --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+    - >-
+      cg-tasks request admin GET /api/v1/tracker/items --json => {"body":[{"active":true,"category":"Reading","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"admin","deleted":false,"end_date":"2026-04-17","id":1,"name":"Daily Reading Log","notes":"Bring signed log","owner_type":"admin","priority":"high","recurrence":"daily","schedule_id":"","scope":1,"start_date":"2026-04-13","student_id":"","type":"todo","updated_at":"<TIMESTAMP>"},{"active":true,"category":"College Prep","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"admin","criteria":"{\"grade_min\":8}","deleted":false,"end_date":"","id":2,"name":"Upper Grade Portfolio","notes":"Grades 8 and up","owner_type":"admin","priority":"medium","recurrence":"monthly","schedule_id":"","scope":1,"start_date":"","student_id":"","type":"task","updated_at":"<TIMESTAMP>"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: superadmin-delete
+  status: verified
+  critical: true
+  effort: 2
+  intent: "Soft-delete center-scoped tracker items as the LAN superadmin without touching personal items."
+  acceptance:
+    - >-
+      cg-tasks request owner GET /api/v1/tracker/items/delete --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+    - >-
+      cg-tasks request owner POST /api/v1/tracker/items/delete '{"id":4}' --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: personal-items
+  status: verified
+  critical: true
+  effort: 5
+  intent: "Read, create and update personal student tracker items enforcing canAccessStudent, positive/zero IDs, owner-only edits and center-scope isolation."
+  acceptance:
+    - >-
+      cg-tasks request s001 PUT /api/tracker/student-items --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+    - >-
+      cg-tasks request s001 GET '/api/tracker/student-items?student_id=S001' --json => {"body":[{"active":true,"category":"Math","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"T01","deleted":false,"end_date":"2026-04-17","id":4,"name":"Algebra Chapter 5","notes":"Odd problems","owner_type":"teacher","priority":"high","recurrence":"none","schedule_id":"","scope":3,"start_date":"2026-04-13","student_id":"S001","type":"todo","updated_at":"<TIMESTAMP>"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: teacher-items
+  status: verified
+  critical: true
+  effort: 2
+  intent: "List live personal items and unassigned templates created by the logged-in user with resolved student names."
+  acceptance:
+    - >-
+      cg-tasks request t01 GET /api/dashboard/teacher-items --json => {"body":[{"active":true,"category":"Math","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"T01","deleted":false,"end_date":"","id":3,"name":"Math Warmup","notes":"Monday set","owner_type":"teacher","priority":"medium","recurrence":"weekly","schedule_id":"SCH001","scope":2,"start_date":"","student_id":"","student_name":"","type":"todo","updated_at":"<TIMESTAMP>"},{"active":true,"category":"Science","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"T01","deleted":false,"end_date":"","id":6,"name":"Lab Report Template","notes":"Reusable template","owner_type":"teacher","priority":"low","recurrence":"none","schedule_id":"","scope":3,"start_date":"","student_id":"","student_name":"","type":"todo","updated_at":"<TIMESTAMP>"},{"active":true,"category":"","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"T01","deleted":false,"end_date":"","id":9,"name":"Fraction Drill Final","notes":"","owner_type":"teacher","priority":"high","recurrence":"none","schedule_id":"","scope":3,"start_date":"","student_id":"S001","student_name":"Alice Wang","type":"todo","updated_at":"<TIMESTAMP>"},{"active":true,"category":"Math","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"T01","deleted":false,"end_date":"2026-04-17","id":4,"name":"Algebra Chapter 5","notes":"Odd problems","owner_type":"teacher","priority":"high","recurrence":"none","schedule_id":"","scope":3,"start_date":"2026-04-13","student_id":"S001","student_name":"Alice Wang","type":"todo","updated_at":"<TIMESTAMP>"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-tasks request p001 GET /api/dashboard/teacher-items --json => {"body":[{"active":true,"category":"","completed":false,"completed_at":"","completed_by":"","created_at":"<TIMESTAMP>","created_by":"P001","deleted":false,"end_date":"","id":11,"name":"Practice Piano","notes":"","owner_type":"parent","priority":"medium","recurrence":"none","schedule_id":"","scope":3,"start_date":"","student_id":"S001","student_name":"Alice Wang","type":"task","updated_at":"<TIMESTAMP>"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: personal-delete
+  status: verified
+  critical: true
+  effort: 2
+  intent: "Soft-delete personal-scoped tracker items for the item owner or an admin while refusing non-owners and center items."
+  acceptance:
+    - >-
+      cg-tasks request anonymous GET /api/tracker/student-items/delete --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+    - >-
+      cg-tasks request admin POST /api/tracker/student-items/delete '{"id":1}' --json => {"body":{"error":"Item not found"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"application/json"}
+- id: bulk-assign
+  status: verified
+  critical: true
+  effort: 3
+  intent: "Allow teachers and admins to bulk-create personal task items for a student list or class schedule while refusing students and parents."
+  acceptance:
+    - >-
+      cg-tasks request t01 GET /api/dashboard/bulk-assign --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+    - >-
+      cg-tasks request t01 POST /api/dashboard/bulk-assign @examples/bulk-assign.json --json => {"body":{"count":2,"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: assign-library-item
+  status: verified
+  critical: true
+  effort: 3
+  intent: "Copy a personal library item owned by the caller to target students and retire the source only when unassigned."
+  acceptance:
+    - >-
+      cg-tasks request t01 GET /api/dashboard/assign-library-item --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+    - >-
+      cg-tasks request admin POST /api/dashboard/assign-library-item '{"item_id":1,"student_ids":["S001"]}' --json => {"body":{"error":"Item not found"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"application/json"}
+- id: task-complete
+  status: verified
+  critical: true
+  effort: 3
+  intent: "Mark live student-assigned tasks completed or uncompleted under canAccessStudent and selectively manage dashboard tracker responses."
+  acceptance:
+    - >-
+      cg-tasks request anonymous GET /api/tracker/complete --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+    - >-
+      cg-tasks request s001 POST /api/tracker/complete '{"id":6,"complete":true}' --json => {"body":{"error":"Item not found"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"application/json"}
+- id: task-override
+  status: verified
+  critical: true
+  effort: 3
+  intent: "Allow admins to override student task status to done or not_done with an audit note, upserting today's response in place."
+  acceptance:
+    - >-
+      cg-tasks request admin GET /api/v1/tracker/override --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+    - >-
+      cg-tasks request owner POST /api/v1/tracker/override @examples/override-done.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: center-items-id-validation
+  status: tbd
+  critical: false
+  effort: 2
+  resolves: KI-6
+  intent: "Refuse negative IDs with 400 Invalid id and unknown positive IDs with 404 Item not found on POST /api/v1/tracker/items."
+  acceptance:
+    - >-
+      cg-tasks request admin POST /api/v1/tracker/items '{"id":-1,"name":"Neg"}' --json => {"body":{"error":"Invalid id"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+    - >-
+      cg-tasks request admin POST /api/v1/tracker/items '{"id":999,"name":"Ghost","active":true}' --json => {"body":{"error":"Item not found"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"application/json"}
+- id: override-target-validation
+  status: tbd
+  critical: false
+  effort: 2
+  resolves: KI-7
+  intent: "Answer 404 Item not found for missing tasks and 400 Item is not assigned to a student for unassigned items on POST /api/v1/tracker/override."
+  acceptance:
+    - >-
+      cg-tasks request admin POST /api/v1/tracker/override '{"task_id":999,"status":"done"}' --json => {"body":{"error":"Item not found"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"application/json"}
+    - >-
+      cg-tasks request admin POST /api/v1/tracker/override '{"task_id":1,"status":"done"}' --json => {"body":{"error":"Item is not assigned to a student"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+- id: progress-summary-active-only
+  status: tbd
+  critical: false
+  effort: 1
+  resolves: KI-8
+  intent: "Filter GET /api/v1/admin/progress-summary to active non-deleted students (excluding inactive S011 and S012)."
+  acceptance:
+    - >-
+      cg-tasks request admin GET '/api/v1/admin/progress-summary?start_date=2026-04-13&end_date=2026-04-17' --json => {"body":[{"completion_pct":50,"done_count":3,"not_done_count":3,"student_id":"S001","student_name":"Alice Wang","total_items":6},{"completion_pct":16.666666666666664,"done_count":1,"not_done_count":5,"student_id":"S002","student_name":"Bob Wang","total_items":6},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S003","student_name":"Carlos Garcia","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S004","student_name":"Diana Chen","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S005","student_name":"Emma Taylor","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S006","student_name":"Frank Miller","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S007","student_name":"Grace Lee","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S008","student_name":"Henry Kim","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S009","student_name":"Ivy Patel","total_items":5},{"completion_pct":0,"done_count":0,"not_done_count":5,"student_id":"S010","student_name":"Jack Brown","total_items":5}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}

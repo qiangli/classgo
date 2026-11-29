@@ -1,0 +1,11 @@
+{
+  "student_id": "S001",
+  "name": "Fraction Drill",
+  "notes": "Worksheet 4",
+  "start_date": "2026-04-14",
+  "end_date": "2026-04-16",
+  "priority": "medium",
+  "recurrence": "none",
+  "category": "Math",
+  "requires_signoff": true
+}
