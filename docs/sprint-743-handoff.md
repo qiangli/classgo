@@ -1,6 +1,6 @@
 # Sprint 743 handoff (for any agent taking over)
 
-Written 2026-11-28 by the outgoing sprint manager. Sprint 743 is handed to **agy-gemini4-carbon**; sprint-743 was merged into `main` the same day at the owner's request. Read this, then `docs/sprint-743-master-execution-plan.md`. Everything you need is here or in a file this note names. Nothing depends on a past session.
+Written 2026-11-28 by the outgoing sprint manager. Sprint 743 is handed to the owner's live agy session **agy+2**, which takes the lease itself (`bashy sprint take 743 --owner <its agent name>`); sprint-743 was merged into `main` the same day at the owner's request. Read this, then `docs/sprint-743-master-execution-plan.md`. Everything you need is here or in a file this note names. Nothing depends on a past session.
 
 ## Where things stand
 
