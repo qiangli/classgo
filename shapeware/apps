@@ -6,4 +6,4 @@ D-tasks                 tasks                      sprint 743
 E-classes-schedule      schedule-timeoff,schedule  sprint 741 (time off), 743 (rest)
 F-people-profiles       people                     sprint 743
 G-data-management       data-backup-restore,data   sprint 741 (backup/restore), 743 (exports, import, restore gate, purge, watcher)
-H-reports               reports-weekly-summary     partial: weekly summary only; rest in sprint 743
+H-reports               reports-weekly-summary,reports  sprint 741 (weekly summary), 743 (rest)
