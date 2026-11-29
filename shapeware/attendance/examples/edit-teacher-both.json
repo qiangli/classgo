@@ -1,0 +1,7 @@
+{
+  "id": 1,
+  "user_type": "teacher",
+  "check_in_time": "2024-02-01 08:30:00",
+  "check_out_time": "2024-02-01 12:15:00",
+  "reason": "Corrected staff arrival and departure times"
+}

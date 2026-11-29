@@ -1,0 +1,162 @@
+- id: lifecycle
+  status: verified
+  critical: false
+  effort: 2
+  intent: Start the synthetic server on a random port, query its status, and stop it retaining state.
+  acceptance:
+    - >-
+      cg-attendance status --json => {"running":false}
+- id: attendees-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: Admin API gate protects /api/attendees from anonymous and non-admin callers on LAN and cloud.
+  acceptance:
+    - >-
+      cg-attendance gates anonymous --json => {"GET /api/attendees":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"GET /api/attendees/metrics":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"POST /api/v1/attendance/edit":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+    - >-
+      cg-attendance gates student --json => {"GET /api/attendees":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"GET /api/attendees/metrics":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"POST /api/v1/attendance/edit":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}}
+    - >-
+      cg-attendance attendees admin 'from=2024-02-01&to=2024-02-03' --json => {"body":[{"check_in_raw":"2024-02-03T14:00:00Z","check_in_time":"2:00 PM","check_out_raw":"2024-02-03T15:00:00Z","check_out_time":"3:00 PM","date":"2024-02-03","device_type":"mobile","duration":"1h 0m","duration_minutes":60,"id":4,"student_id":"S001","student_name":"Alice Wang"},{"check_in_raw":"2024-02-02T09:15:00Z","check_in_time":"9:15 AM","check_out_raw":"","check_out_time":"","date":"2024-02-02","device_type":"kiosk","duration":"","duration_minutes":0,"id":3,"student_id":"S003","student_name":"Carlos Garcia"},{"check_in_raw":"2024-02-02T09:00:00Z","check_in_time":"9:00 AM","check_out_raw":"","check_out_time":"","date":"2024-02-02","device_type":"kiosk","duration":"","duration_minutes":0,"id":2,"student_id":"T02","student_name":"James Johnson","user_type":"teacher"},{"check_in_raw":"2024-02-01T10:00:00Z","check_in_time":"10:00 AM","check_out_raw":"2024-02-01T11:30:00Z","check_out_time":"11:30 AM","date":"2024-02-01","device_type":"mobile","duration":"1h 30m","duration_minutes":90,"id":2,"student_id":"S002","student_name":"Bob Wang"},{"check_in_raw":"2024-02-01T09:00:00Z","check_in_time":"9:00 AM","check_out_raw":"2024-02-01T09:30:00Z","check_out_time":"9:30 AM","date":"2024-02-01","device_type":"kiosk","duration":"30m","duration_minutes":30,"id":1,"student_id":"S001","student_name":"Alice Wang"},{"check_in_raw":"2024-02-01T08:45:00Z","check_in_time":"8:45 AM","check_out_raw":"2024-02-01T12:00:00Z","check_out_time":"12:00 PM","date":"2024-02-01","device_type":"kiosk","duration":"3h 15m","duration_minutes":195,"id":1,"student_id":"T01","student_name":"Sarah Smith","user_type":"teacher"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: attendees-today
+  status: verified
+  critical: false
+  effort: 2
+  intent: Unfiltered attendees returns today's check-ins from student and teacher attendance, empty when none exist today.
+  acceptance:
+    - >-
+      cg-attendance attendees owner '' --json => {"body":[],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: attendees-range
+  status: verified
+  critical: false
+  effort: 3
+  intent: Filter attendees by inclusive date range returns student and teacher rows newest first.
+  acceptance:
+    - >-
+      cg-attendance attendees owner 'from=2024-02-01&to=2024-02-03' --json => {"body":[{"check_in_raw":"2024-02-03T14:00:00Z","check_in_time":"2:00 PM","check_out_raw":"2024-02-03T15:00:00Z","check_out_time":"3:00 PM","date":"2024-02-03","device_type":"mobile","duration":"1h 0m","duration_minutes":60,"id":4,"student_id":"S001","student_name":"Alice Wang"},{"check_in_raw":"2024-02-02T09:15:00Z","check_in_time":"9:15 AM","check_out_raw":"","check_out_time":"","date":"2024-02-02","device_type":"kiosk","duration":"","duration_minutes":0,"id":3,"student_id":"S003","student_name":"Carlos Garcia"},{"check_in_raw":"2024-02-02T09:00:00Z","check_in_time":"9:00 AM","check_out_raw":"","check_out_time":"","date":"2024-02-02","device_type":"kiosk","duration":"","duration_minutes":0,"id":2,"student_id":"T02","student_name":"James Johnson","user_type":"teacher"},{"check_in_raw":"2024-02-01T10:00:00Z","check_in_time":"10:00 AM","check_out_raw":"2024-02-01T11:30:00Z","check_out_time":"11:30 AM","date":"2024-02-01","device_type":"mobile","duration":"1h 30m","duration_minutes":90,"id":2,"student_id":"S002","student_name":"Bob Wang"},{"check_in_raw":"2024-02-01T09:00:00Z","check_in_time":"9:00 AM","check_out_raw":"2024-02-01T09:30:00Z","check_out_time":"9:30 AM","date":"2024-02-01","device_type":"kiosk","duration":"30m","duration_minutes":30,"id":1,"student_id":"S001","student_name":"Alice Wang"},{"check_in_raw":"2024-02-01T08:45:00Z","check_in_time":"8:45 AM","check_out_raw":"2024-02-01T12:00:00Z","check_out_time":"12:00 PM","date":"2024-02-01","device_type":"kiosk","duration":"3h 15m","duration_minutes":195,"id":1,"student_id":"T01","student_name":"Sarah Smith","user_type":"teacher"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-attendance attendees owner 'from=2024-02-01&to=2024-02-01' --json => {"body":[{"check_in_raw":"2024-02-01T10:00:00Z","check_in_time":"10:00 AM","check_out_raw":"2024-02-01T11:30:00Z","check_out_time":"11:30 AM","date":"2024-02-01","device_type":"mobile","duration":"1h 30m","duration_minutes":90,"id":2,"student_id":"S002","student_name":"Bob Wang"},{"check_in_raw":"2024-02-01T09:00:00Z","check_in_time":"9:00 AM","check_out_raw":"2024-02-01T09:30:00Z","check_out_time":"9:30 AM","date":"2024-02-01","device_type":"kiosk","duration":"30m","duration_minutes":30,"id":1,"student_id":"S001","student_name":"Alice Wang"},{"check_in_raw":"2024-02-01T08:45:00Z","check_in_time":"8:45 AM","check_out_raw":"2024-02-01T12:00:00Z","check_out_time":"12:00 PM","date":"2024-02-01","device_type":"kiosk","duration":"3h 15m","duration_minutes":195,"id":1,"student_id":"T01","student_name":"Sarah Smith","user_type":"teacher"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: attendees-meta-linkage
+  status: verified
+  critical: false
+  effort: 3
+  intent: Filter attendees by student_id or parent_id requires attendance_meta and excludes teacher rows.
+  acceptance:
+    - >-
+      cg-attendance attendees owner 'from=2024-02-01&to=2024-02-03&student_id=S001' --json => {"body":[{"check_in_raw":"2024-02-03T14:00:00Z","check_in_time":"2:00 PM","check_out_raw":"2024-02-03T15:00:00Z","check_out_time":"3:00 PM","date":"2024-02-03","device_type":"mobile","duration":"1h 0m","duration_minutes":60,"id":4,"student_id":"S001","student_name":"Alice Wang"},{"check_in_raw":"2024-02-01T09:00:00Z","check_in_time":"9:00 AM","check_out_raw":"2024-02-01T09:30:00Z","check_out_time":"9:30 AM","date":"2024-02-01","device_type":"kiosk","duration":"30m","duration_minutes":30,"id":1,"student_id":"S001","student_name":"Alice Wang"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-attendance attendees owner 'from=2024-02-01&to=2024-02-03&student_id=S002' --json => {"body":[],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-attendance attendees owner 'from=2024-02-01&to=2024-02-03&parent_id=P001' --json => {"body":[{"check_in_raw":"2024-02-03T14:00:00Z","check_in_time":"2:00 PM","check_out_raw":"2024-02-03T15:00:00Z","check_out_time":"3:00 PM","date":"2024-02-03","device_type":"mobile","duration":"1h 0m","duration_minutes":60,"id":4,"student_id":"S001","student_name":"Alice Wang"},{"check_in_raw":"2024-02-01T09:00:00Z","check_in_time":"9:00 AM","check_out_raw":"2024-02-01T09:30:00Z","check_out_time":"9:30 AM","date":"2024-02-01","device_type":"kiosk","duration":"30m","duration_minutes":30,"id":1,"student_id":"S001","student_name":"Alice Wang"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: attendees-teacher-filter
+  status: verified
+  critical: false
+  effort: 3
+  intent: Filter attendees by teacher_id returns students in classes taught by the teacher plus the teacher's own attendance.
+  acceptance:
+    - >-
+      cg-attendance attendees owner 'from=2024-02-01&to=2024-02-03&teacher_id=T01' --json => {"body":[{"check_in_raw":"2024-02-03T14:00:00Z","check_in_time":"2:00 PM","check_out_raw":"2024-02-03T15:00:00Z","check_out_time":"3:00 PM","date":"2024-02-03","device_type":"mobile","duration":"1h 0m","duration_minutes":60,"id":4,"student_id":"S001","student_name":"Alice Wang"},{"check_in_raw":"2024-02-01T09:00:00Z","check_in_time":"9:00 AM","check_out_raw":"2024-02-01T09:30:00Z","check_out_time":"9:30 AM","date":"2024-02-01","device_type":"kiosk","duration":"30m","duration_minutes":30,"id":1,"student_id":"S001","student_name":"Alice Wang"},{"check_in_raw":"2024-02-01T08:45:00Z","check_in_time":"8:45 AM","check_out_raw":"2024-02-01T12:00:00Z","check_out_time":"12:00 PM","date":"2024-02-01","device_type":"kiosk","duration":"3h 15m","duration_minutes":195,"id":1,"student_id":"T01","student_name":"Sarah Smith","user_type":"teacher"}],"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: metrics-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: Admin API gate protects /api/attendees/metrics from anonymous and non-admin callers on LAN and cloud.
+  acceptance:
+    - >-
+      cg-attendance gates anonymous --json => {"GET /api/attendees":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"GET /api/attendees/metrics":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"POST /api/v1/attendance/edit":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+    - >-
+      cg-attendance gates student --json => {"GET /api/attendees":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"GET /api/attendees/metrics":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"POST /api/v1/attendance/edit":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}}
+    - >-
+      cg-attendance metrics admin 'from=2024-02-01&to=2024-02-03' --json => {"body":{"avg_duration_mins":60,"by_day":[{"avg_mins":60,"checkins":2,"checkouts":2,"date":"2024-02-01"},{"avg_mins":0,"checkins":1,"checkouts":0,"date":"2024-02-02"},{"avg_mins":60,"checkins":1,"checkouts":1,"date":"2024-02-03"}],"day_count":3,"total_checkins":4,"total_checkouts":3,"unique_students":3},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: metrics-default-window
+  status: verified
+  critical: false
+  effort: 2
+  intent: Attendance metrics default to a 7-day window ending today, returning zero totals and null daily breakdown when empty.
+  acceptance:
+    - >-
+      cg-attendance metrics owner --json => {"body":{"avg_duration_mins":0,"by_day":null,"day_count":0,"total_checkins":0,"total_checkouts":0,"unique_students":0},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: metrics-range
+  status: verified
+  critical: false
+  effort: 3
+  intent: Attendance metrics for an explicit date range computes student check-ins, unique students, checkouts, average duration and daily breakdown.
+  acceptance:
+    - >-
+      cg-attendance metrics owner 'from=2024-02-01&to=2024-02-03' --json => {"body":{"avg_duration_mins":60,"by_day":[{"avg_mins":60,"checkins":2,"checkouts":2,"date":"2024-02-01"},{"avg_mins":0,"checkins":1,"checkouts":0,"date":"2024-02-02"},{"avg_mins":60,"checkins":1,"checkouts":1,"date":"2024-02-03"}],"day_count":3,"total_checkins":4,"total_checkouts":3,"unique_students":3},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-attendance metrics owner 'from=2024-02-10&to=2024-02-15' --json => {"body":{"avg_duration_mins":0,"by_day":null,"day_count":0,"total_checkins":0,"total_checkouts":0,"unique_students":0},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: edit-gate
+  status: verified
+  critical: true
+  effort: 2
+  intent: Admin API gate protects /api/v1/attendance/edit requiring POST and admin access on LAN and cloud.
+  acceptance:
+    - >-
+      cg-attendance gates anonymous --json => {"GET /api/attendees":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"GET /api/attendees/metrics":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"},"POST /api/v1/attendance/edit":{"body":{"error":"Authentication required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":401,"type":"application/json"}}
+    - >-
+      cg-attendance gates student --json => {"GET /api/attendees":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"GET /api/attendees/metrics":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"},"POST /api/v1/attendance/edit":{"body":{"error":"Admin access required"},"cache":"no-cache, no-store, must-revalidate","location":null,"status":403,"type":"application/json"}}
+    - >-
+      cg-attendance request owner GET /api/v1/attendance/edit --json => {"body":"Method not allowed","cache":"no-cache, no-store, must-revalidate","location":null,"status":405,"type":"text/plain; charset=utf-8"}
+    - >-
+      cg-attendance edit-file admin examples/edit-student-both.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: edit-validation
+  status: verified
+  critical: false
+  effort: 5
+  intent: Validate attendance edit payloads for malformed JSON, invalid IDs, unknown user types, missing times, blank reasons, invalid formats, and future/out-of-order timestamps.
+  acceptance:
+    - >-
+      cg-attendance request owner POST /api/v1/attendance/edit '{' --json => {"body":{"error":"Invalid request","ok":false},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+    - >-
+      cg-attendance edit-file owner examples/edit-invalid-id.json --json => {"body":{"error":"id is required","ok":false},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+    - >-
+      cg-attendance edit-file owner examples/edit-invalid-user.json --json => {"body":{"error":"user_type must be 'student' or 'teacher'","ok":false},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+    - >-
+      cg-attendance edit-file owner examples/edit-missing-times.json --json => {"body":{"error":"Provide check_in_time and/or check_out_time","ok":false},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+    - >-
+      cg-attendance edit-file owner examples/edit-empty-reason.json --json => {"body":{"error":"Reason is required","ok":false},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+    - >-
+      cg-attendance edit-file owner examples/edit-clear-checkin.json --json => {"body":{"error":"check_in_time cannot be cleared","ok":false},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+    - >-
+      cg-attendance edit-file owner examples/edit-unparseable-time.json --json => {"body":{"error":"Invalid check_in_time: expected YYYY-MM-DD HH:MM[:SS]","ok":false},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+    - >-
+      cg-attendance edit-file owner examples/edit-unordered-times.json --json => {"body":{"error":"check_out_time must be on or after check_in_time","ok":false},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+    - >-
+      cg-attendance edit-file owner examples/edit-future-time.json --json => {"body":{"error":"check_in_time cannot be in the future","ok":false},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+    - >-
+      cg-attendance edit-file owner examples/edit-nonexistent-id.json --json => {"body":{"error":"Attendance row not found","ok":false},"cache":"no-cache, no-store, must-revalidate","location":null,"status":404,"type":"application/json"}
+    - >-
+      cg-attendance edit-file owner examples/edit-no-changes.json --json => {"body":{"error":"No changes provided","ok":false},"cache":"no-cache, no-store, must-revalidate","location":null,"status":400,"type":"application/json"}
+- id: edit-student-records
+  status: verified
+  critical: false
+  effort: 3
+  intent: Correct student check-in and check-out times, or clear check-out time, updating attendance and marking row as edited.
+  acceptance:
+    - >-
+      cg-attendance edit-file owner examples/edit-student-checkin.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-attendance edit-file owner examples/edit-student-checkout.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-attendance edit-file owner examples/edit-student-clear-checkout.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-attendance edit-file admin examples/edit-student-both.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: edit-teacher-records
+  status: verified
+  critical: false
+  effort: 3
+  intent: Correct teacher check-in and check-out times, or clear check-out time, updating teacher_attendance and marking row as edited.
+  acceptance:
+    - >-
+      cg-attendance edit-file owner examples/edit-teacher-both.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+    - >-
+      cg-attendance edit-file owner examples/edit-teacher-clear-checkout.json --json => {"body":{"ok":true},"cache":"no-cache, no-store, must-revalidate","location":null,"status":200,"type":"application/json"}
+- id: edit-audit-trail
+  status: verified
+  critical: false
+  effort: 3
+  intent: Every attendance correction records old and new times, user type, reason, editor username and timestamp in attendance_edits.
+  acceptance:
+    - >-
+      cg-attendance audit-log --json => [{"attendance_id":1,"edited_by":"<USER>","new_check_in_time":"2024-02-01 09:10:00","new_check_out_time":"2024-02-01 09:30:00","old_check_in_time":"2024-02-01 09:00:00","old_check_out_time":"2024-02-01 09:30:00","reason":"Student arrived 10 mins late","user_type":"student"},{"attendance_id":3,"edited_by":"<USER>","new_check_in_time":"2024-02-02 09:15:00","new_check_out_time":"2024-02-02 11:45:00","old_check_in_time":"2024-02-02 09:15:00","old_check_out_time":null,"reason":"Forgot to tap checkout at kiosk","user_type":"student"},{"attendance_id":2,"edited_by":"<USER>","new_check_in_time":"2024-02-01 10:00:00","new_check_out_time":null,"old_check_in_time":"2024-02-01 10:00:00","old_check_out_time":"2024-02-01 11:30:00","reason":"Premature checkout tap by student","user_type":"student"},{"attendance_id":1,"edited_by":"adm-spec","new_check_in_time":"2024-02-01 09:15:00","new_check_out_time":"2024-02-01 10:00:00","old_check_in_time":"2024-02-01 09:10:00","old_check_out_time":"2024-02-01 09:30:00","reason":"Adjusted kiosk check-in and check-out","user_type":"student"},{"attendance_id":1,"edited_by":"<USER>","new_check_in_time":"2024-02-01 08:30:00","new_check_out_time":"2024-02-01 12:15:00","old_check_in_time":"2024-02-01 08:45:00","old_check_out_time":"2024-02-01 12:00:00","reason":"Corrected staff arrival and departure times","user_type":"teacher"},{"attendance_id":1,"edited_by":"<USER>","new_check_in_time":"2024-02-01 08:30:00","new_check_out_time":null,"old_check_in_time":"2024-02-01 08:30:00","old_check_out_time":"2024-02-01 12:15:00","reason":"Teacher returned for afternoon session","user_type":"teacher"}]
