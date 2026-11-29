@@ -1,13 +1,13 @@
 {
   "conform_version": "0.1.1",
-  "contract_sha256": "cbb3fc2bc6d2fe7bfd416a9a6565920233925b71242218983b0e5b972d604398",
+  "contract_sha256": "50984f8f2fc85dedbefca9ec8590cae98e41a82cc06a1988e9a75c2c9f50f451",
   "candidate": {
     "name": "cg-schedule",
-    "digest": "sha256:87d2bbd817faf83bc8b4d1b3ffe5f2650293b21cc7b12460a506f15670910ee7"
+    "digest": "sha256:1d7df69f62d4397a4d9e9c1c2bcdcdc67d13585557c23fe96c6a5952c87a7338"
   },
   "reference": {
     "name": "cg-schedule",
-    "digest": "sha256:87d2bbd817faf83bc8b4d1b3ffe5f2650293b21cc7b12460a506f15670910ee7"
+    "digest": "sha256:1d7df69f62d4397a4d9e9c1c2bcdcdc67d13585557c23fe96c6a5952c87a7338"
   },
   "environment": {
     "os": "darwin",
@@ -1053,6 +1053,6 @@
       "freshness": "fresh"
     }
   ],
-  "timestamp": "2026-11-29T02:19:55Z",
-  "seal": "a4c9c25c2235d70be3431a04ae103134173df712632531c6a93c2b6fb8ff1d12"
+  "timestamp": "2026-11-29T04:48:16Z",
+  "seal": "c3c4c97058266723d75aa60267d80a60e8453fc014c89b55ec5022fcc144c77a"
 }

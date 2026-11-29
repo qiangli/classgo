@@ -12,9 +12,10 @@ redirects.
 - The launcher assigns an initial loopback port on `127.0.0.1` and prints
   `http://localhost:{PORT}/` (`{PORT}` matches the chosen port).
 - HTTP summary objects are closed and compared structurally as JSON (`--json`).
-  Summary objects carry `status`, `type`, `cache`, `location`, and either `body`
-  or `count` (for 200 JSON arrays in `gates`). Error text bodies are stripped
-  of a trailing newline.
+  Summary objects carry `status`, `type`, `cache`, `location`, and either `body`,
+  `count` (for calendar-invariant 200 JSON arrays in `gates`), or `non_empty`
+  (for calendar-dependent `/api/v1/schedule/today` and `/api/v1/schedule/conflicts`
+  in `gates`). Error text bodies are stripped of a trailing newline.
 - `week` masks each session's `date_str` as `<WEEK+k>` and `date` as
   `<WEEK+k>T00:00:00Z` where `k` is `0..6` from Monday of the current UTC week,
   after verifying the raw date equals `monday + k`.
@@ -24,8 +25,8 @@ redirects.
   sorts unique conflicts by `(type, session1.schedule_id, session2.schedule_id,
   detail)` because the server iterates a Go map in non-deterministic order
   (KI-2).
-- Every rule that names a set states the decision rule and is paired with an
-  accepted case and a refused near-miss in the assertions below.
+- Every route or state rule that names a set states the decision rule and is
+  paired with an accepted case and a refused near-miss in the assertions below.
 
 ## Fixture and actors
 
@@ -361,7 +362,7 @@ Cloud SSO admin callers access all /api/v1/schedule/* endpoints with 200 JSON.
 
 ```console
 $ cg-schedule gates admin admin-api --json
-{"/api/v1/schedule/conflicts":{"cache":"no-cache, no-store, must-revalidate","count":12,"location":null,"status":200,"type":"application/json"},"/api/v1/schedule/today":{"cache":"no-cache, no-store, must-revalidate","count":1,"location":null,"status":200,"type":"application/json"},"/api/v1/schedule/week":{"cache":"no-cache, no-store, must-revalidate","count":17,"location":null,"status":200,"type":"application/json"}}
+{"/api/v1/schedule/conflicts":{"cache":"no-cache, no-store, must-revalidate","location":null,"non_empty":true,"status":200,"type":"application/json"},"/api/v1/schedule/today":{"cache":"no-cache, no-store, must-revalidate","location":null,"non_empty":true,"status":200,"type":"application/json"},"/api/v1/schedule/week":{"cache":"no-cache, no-store, must-revalidate","count":17,"location":null,"status":200,"type":"application/json"}}
 ```
 exit: 0
 
@@ -371,7 +372,7 @@ LAN superadmin callers access all /api/v1/schedule/* endpoints with 200 JSON.
 
 ```console
 $ cg-schedule gates owner admin-api --json
-{"/api/v1/schedule/conflicts":{"cache":"no-cache, no-store, must-revalidate","count":12,"location":null,"status":200,"type":"application/json"},"/api/v1/schedule/today":{"cache":"no-cache, no-store, must-revalidate","count":1,"location":null,"status":200,"type":"application/json"},"/api/v1/schedule/week":{"cache":"no-cache, no-store, must-revalidate","count":17,"location":null,"status":200,"type":"application/json"}}
+{"/api/v1/schedule/conflicts":{"cache":"no-cache, no-store, must-revalidate","location":null,"non_empty":true,"status":200,"type":"application/json"},"/api/v1/schedule/today":{"cache":"no-cache, no-store, must-revalidate","location":null,"non_empty":true,"status":200,"type":"application/json"},"/api/v1/schedule/week":{"cache":"no-cache, no-store, must-revalidate","count":17,"location":null,"status":200,"type":"application/json"}}
 ```
 exit: 0
 

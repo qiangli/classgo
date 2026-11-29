@@ -311,10 +311,14 @@ def http_view(response, body):
     return result
 
 
-def gate_view(response, body):
+def gate_view(path, response, body):
     view = http_view(response, body)
     if response.status == 200 and isinstance(view.get("body"), list):
-        view["count"] = len(view.pop("body"))
+        items = view.pop("body")
+        if path in {"/api/v1/schedule/today", "/api/v1/schedule/conflicts"}:
+            view["non_empty"] = len(items) > 0
+        else:
+            view["count"] = len(items)
     return view
 
 
@@ -509,7 +513,7 @@ def main():
             out = {}
             for method, path in SECTIONS[section]:
                 body = b"{}" if method == "POST" else None
-                out[path] = gate_view(*request(role, method, path, body))
+                out[path] = gate_view(path, *request(role, method, path, body))
             emit(out)
         case ["class-item", role, schedule_id, "--json"]:
             resp, body = request(role, "GET", "/api/dashboard/classes")
